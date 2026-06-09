@@ -679,6 +679,19 @@ async def get_pricing_config():
 @api.put("/pricing/config")
 async def update_pricing_config(payload: Dict[str, Any], user: dict = Depends(require_admin)):
     allowed = {k: v for k, v in payload.items() if k in {"currency", "tax_rate", "min_quote", "services", "bundles"}}
+
+    # Validate bundle service_keys reference real services
+    if "bundles" in allowed and allowed["bundles"]:
+        services_list = allowed.get("services")
+        if services_list is None:
+            current = await db.pricing_config.find_one({"id": "default"}, {"services": 1}) or {}
+            services_list = current.get("services", DEFAULT_SERVICES)
+        valid_keys = {s["key"] for s in services_list}
+        for b in allowed["bundles"]:
+            unknown = [k for k in (b.get("service_keys") or []) if k not in valid_keys]
+            if unknown:
+                raise HTTPException(status_code=400, detail=f"Bundle '{b.get('label', b.get('key'))}' references unknown service keys: {unknown}")
+
     await db.pricing_config.update_one({"id": "default"}, {"$set": allowed}, upsert=True)
     return await get_pricing_doc()
 
@@ -792,6 +805,10 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         line_items.append({"key": k, "label": s["label"], "price": round(price, 2)})
     subtotal = sum(li["price"] for li in line_items)
 
+    # Enforce minimum quote BEFORE discount so the saving is always real
+    if line_items:
+        subtotal = max(subtotal, float(pricing.get("min_quote") or 0))
+
     # Bundle discount if applicable + bundle services fully covered by selection
     bundle = find_bundle(pricing, req.bundle_key) if req.bundle_key else None
     bundle_valid = False
@@ -799,11 +816,10 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
     if bundle:
         needed = set(bundle.get("service_keys") or [])
         chosen = set(req.services)
-        if needed.issubset(chosen):
+        if needed.issubset(chosen) and needed:
             bundle_valid = True
             discount, subtotal = apply_bundle_discount(subtotal, bundle)
 
-    subtotal = max(subtotal, float(pricing.get("min_quote") or 0)) if line_items else 0.0
     tax = round(subtotal * float(pricing.get("tax_rate") or 0), 2)
     total = round(subtotal + tax, 2)
 

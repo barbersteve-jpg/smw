@@ -329,9 +329,9 @@ export default function Quote() {
             <h2 className="font-display font-black text-3xl text-firefox-deep">Save more when you bundle</h2>
             <p className="text-firefox-deep/65 mt-1 text-sm">Add a few more services and unlock a discount — or continue with what you picked.</p>
 
-            <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
               {matchingBundles.map((b) => (
-                <article key={b.key} className={`relative rounded-2xl border-2 p-6 flex flex-col bg-white card-lift ${b.badge ? "border-firefox-orange" : "border-firefox-deep/10"}`}>
+                <article key={b.key} className={`relative rounded-2xl border-2 p-6 flex flex-col bg-white card-lift h-full ${b.badge ? "border-firefox-orange" : "border-firefox-deep/10"}`}>
                   {b.badge && (
                     <span className="absolute -top-3 left-6 bg-firefox-orange text-white text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded-full">
                       {b.badge}
