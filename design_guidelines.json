@@ -1,0 +1,100 @@
+{
+  "brand_name": "BlueCollar IQ",
+  "app_type": "hybrid_fullstack",
+  "theme": "light",
+  "archetype": "4 (Swiss & High-Contrast)",
+  "color_palette": {
+    "primary": "#FF7139",
+    "primary_hover": "#E66000",
+    "secondary": "#0060DF",
+    "secondary_hover": "#002B7F",
+    "background": "#F8F9FA",
+    "surface": "#FFFFFF",
+    "text_primary": "#0A192F",
+    "text_secondary": "#4B5563",
+    "border": "#E2E8F0",
+    "accent_success": "#10B981",
+    "accent_warning": "#F59E0B"
+  },
+  "typography": {
+    "headings": {
+      "family": "Cabinet Grotesk",
+      "weight": "800",
+      "tracking": "tracking-tight",
+      "rules": "Never exceed text-6xl for Hero. Use font-black for maximum impact. Left-align most headings to maintain a modern Swiss grid feel."
+    },
+    "body": {
+      "family": "Outfit",
+      "weight": "400",
+      "rules": "Generous line height (leading-relaxed). Left-align dense content."
+    },
+    "labels": {
+      "family": "Outfit",
+      "weight": "600",
+      "tracking": "tracking-[0.2em]",
+      "transform": "uppercase"
+    }
+  },
+  "spacing_and_layout": {
+    "philosophy": "Generous Spacing (p-8 to p-24) for marketing pages to allow imagery to breathe, Dense Bento grids for the SaaS dashboard.",
+    "marketing_grid": "Mode A: Tetris Grid. Asymmetry, mix 3 shapes, gap-8 to gap-12.",
+    "dashboard_grid": "Mode B: Control Room Grid. 3-4 columns, gap-4 to gap-6, height stretch.",
+    "borders": "1px solid border-border, no soft muddy shadows. Crisp, Swiss aesthetic.",
+    "containers": "Always apply p-6 or p-8 inside bordered containers."
+  },
+  "components": {
+    "buttons": "Primary CTA uses #FF7139 (Vibrant Orange). Sharp corners or max rounded-md. High contrast text.",
+    "cards": "Flat background, 1px subtle border, no heavy shadow unless hovered (-translate-y-1).",
+    "navigation": "Sticky nav with glassmorphism (backdrop-blur-xl bg-white/70) + 1px bottom border.",
+    "forms": "Use Shadcn customized primitives. Sharp borders, high focus contrast ring-secondary.",
+    "testing": "All interactive elements MUST have data-testid attributes (kebab-case, role-based)."
+  },
+  "pages_structure": {
+    "marketing_landing": [
+      "Hero: Big bold headline, subtitle, Orange CTA button, dominant image of pressure washing in action.",
+      "Social Proof: Ticker of trusted contractors or review stats.",
+      "Bento Feature Grid 1 (Quote & Schedule): Dynamic cards detailing estimates, optional line items, map routing, and push notifications.",
+      "Bento Feature Grid 2 (Do the Job & Get Paid): Cards highlighting checklists, on-the-way texts, and Stripe invoicing features.",
+      "Testimonials: 3-column grid of positive reviews.",
+      "Pricing: 3-tier layout, highlighted middle tier, direct Stripe integration.",
+      "FAQ: Accordion style structure.",
+      "Footer: Deep Blue (#0A192F) background, white text, large logo, generous padding."
+    ],
+    "saas_dashboard": {
+      "sidebar": "Fixed left, Deep Blue background with high-contrast white active links. Links: Dashboard, Customers, Jobs, Quotes, Invoices, Calendar, Team, Settings, Billing.",
+      "overview_widgets": [
+        "Revenue Stats (Line chart/Bar chart via Recharts)",
+        "Upcoming Jobs (List view)",
+        "Recent Customers (Table preview)",
+        "Quick Actions (Bento blocks: New Quote, New Job)"
+      ],
+      "data_views": "Shadcn tables for Customers/Jobs CRUD operations. Strict grid hierarchy."
+    }
+  },
+  "media_and_images": {
+    "hero_background": {
+      "url": "https://images.pexels.com/photos/9667643/pexels-photo-9667643.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Dynamic water splash used as a subtle background texture behind the Hero or CTA section."
+    },
+    "hero_main": {
+      "url": "https://images.unsplash.com/photo-1707897283727-31befe824066?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTF8MHwxfHNlYXJjaHwzfHxwcmVzc3VyZSUyMHdhc2hpbmclMjBob3VzZSUyMGV4dGVyaW9yfGVufDB8fHx8MTc4MDk5Nzg5Nnww&ixlib=rb-4.1.0&q=85",
+      "description": "Worker in blue shirt pressure washing driveway. Primary hero visual."
+    },
+    "feature_job_completion": {
+      "url": "https://images.unsplash.com/photo-1779517226302-029fb0f68ba1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzB8MHwxfHNlYXJjaHwyfHx3b3JrZXIlMjBjbGVhbmluZyUyMHdhdGVyJTIwc3ByYXl8ZW58MHx8fHwxNzgwOTk3ODk2fDA&ixlib=rb-4.1.0&q=85",
+      "description": "Worker spraying water. Use alongside the 'Complete Job' or 'Execution' feature block."
+    },
+    "testimonial_avatar": {
+      "url": "https://images.unsplash.com/photo-1648269391629-31005b493b7b?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTF8MHwxfHNlYXJjaHwxfHxwcmVzc3VyZSUyMHdhc2hpbmclMjBob3VzZSUyMGV4dGVyaW9yfGVufDB8fHx8MTc4MDk5Nzg5Nnww&ixlib=rb-4.1.0&q=85",
+      "description": "Placeholder for a customer standing in front of house for testimonial imagery."
+    }
+  },
+  "instructions_to_main_agent": [
+    "Install 'lucide-react' for icons.",
+    "Use Fontshare or Google Fonts to import 'Cabinet Grotesk' and 'Outfit' into the index.css file.",
+    "Marketing pages MUST be standard React/Tailwind (avoid rigid Shadcn wrappers for marketing layouts to maintain creative flexibility). Dashboard pages MUST use Shadcn.",
+    "Implement the 'Firefox-style' color palette aggressively on the marketing side to show brand personality (Vibrant Orange buttons, Deep Blue backgrounds/headers). Keep the SaaS dashboard sterile, clean, and function-first, using the brand colors only for interactive/active states.",
+    "All actionable elements and forms MUST include kebab-case data-testid attributes.",
+    "Avoid generic Bootstrap-style centering. Use asymmetrical grids (Bento style) for feature breakdowns."
+  ]
+}
