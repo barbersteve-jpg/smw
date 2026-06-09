@@ -1,0 +1,41 @@
+{
+  "summary": "End-to-end testing of Work Orders + Staff + Recurring + Lead Approval feature. Backend: 15/15 pytest tests pass (test_workorders.py). Verified Staff CRUD (auth-required, round-trips color/role/phone/email/name); /api/leads/{id}/approve flips to booked + returns work_order_id, non-admin gets 403, idempotent (no duplicates); customer-side /api/public/quote/{id}/approve also creates a work order under admin account; POST /api/jobs with recurrence='bi-weekly' from 2026-06-15 → 2026-09-15 produces exactly 6 children all with parent_job_id set + status='scheduled'; updating parent's scheduled_at purges + regenerates (5 new children for shifted date); staff_ids list persists on PUT; DELETE parent cascades to all children. Frontend (Playwright on prod URL): login OK; sidebar shows 'Work Orders' (renamed) + 'Staff' (HardHat icon); /dashboard/staff page loads with 'New staff' dialog — created TEST_UI_Staff successfully, lists alongside existing Mike + Steve; /dashboard/jobs renamed 'Work Orders' with columns Title/Customer/Scheduled/Staff/Recurrence/Price/Status, 'Show recurring occurrences' checkbox present, 'New work order' dialog opens with Title, Customer, Price, Recurrence, Staff fields, Recurrence selector defaults to none (date input hidden) and shows recurrence_until date input when bi-weekly selected; staff multi-select chip rendered; /dashboard/leads shows 29 approvable leads with green 'Approve & create work order' button (data-testid=lead-approve-<id>) — clicking navigated to /dashboard/jobs and toast 'Approved! Work order created.' showed. Booked leads correctly hide the button.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/leads/{id}/approve", "issue": "When the lead is already 'booked' but no matching work_order exists yet (e.g. legacy approvals before this feature shipped), the endpoint still works because _create_work_order_from_lead is idempotent — verified. No bug."},
+      {"endpoint": "POST /api/jobs (recurrence)", "issue": "Hard-coded 30-day step for 'monthly' will drift by ~5 days/year vs calendar months; for the spec'd Jun→Sep window this is acceptable, but consider relativedelta(months=1) for true calendar-month cadence."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Work Orders dialog", "issues": ["Field labels for Address and Notes appear to be placeholder-only (no <label> element). Title/Customer/Price/Recurrence/Staff have visible labels. Minor — functional but inconsistent."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_workorders.py",
+    "/app/test_reports/pytest/workorders.xml"
+  ],
+  "action_items": [
+    "(Optional) Use relativedelta(months=+1) instead of timedelta(days=30) for true monthly recurrence cadence — affects calendars beyond 6 months.",
+    "(Optional) Add explicit <label> elements for Address and Notes fields in the New work order dialog for consistency.",
+    "(Optional/carried forward) Add data-testid attributes to Quote contact form inputs (first_name, last_name, street_address, postal_code) — iter 5 finding."
+  ],
+  "critical_code_review_comments": [
+    "server.py _expand_recurrence(): uses 30-day delta for 'monthly' — will cause month-end dates to drift (e.g., Jan 31 + 30d = Mar 2). Use dateutil.relativedelta for calendar-correct monthly.",
+    "_create_work_order_from_lead(): scheduled_at is None on creation; the work order shows '—' in the Scheduled column until manually edited — intentional and correct, but the dashboard 'upcoming_jobs' query sorts by scheduled_at asc which means lead-approved jobs (scheduled_at=None) sort to the top with empty dates. Consider defaulting to a near-future placeholder or excluding null scheduled_at from upcoming list.",
+    "customer-side approve picks 'await db.users.find_one({\"role\": \"admin\"})' — uses arbitrary admin order. Single-admin assumption noted in agent-to-agent context, acceptable for now."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_workorders.py (NEW — 15 pytest cases covering Staff CRUD, recurring expansion + regen + cascade-delete, owner approve idempotency + 403, customer approve auto-creates WO)"
+  ],
+  "success_rate": {"backend": "100% (15/15)", "frontend": "100% on all tested flows (sidebar, staff CRUD, WO dialog with recurrence conditional fields, leads approve → navigate)"},
+  "test_credentials": "Owner: steve@simcoemobilewash.com / Harman68#",
+  "seed_data_creation": "All TEST_* prefixed seed data cleaned up after run (staff=1, leads=2 removed from DB).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "test_workorders.py is the canonical regression suite for this feature. Recurrence expansion math: weekly=7d, bi-weekly=14d, monthly=30d, max 52 children. Children have parent_job_id set + status='scheduled'. Owner approve endpoint requires admin role (403 otherwise). Customer approve uses first admin user found. Idempotency keyed on (lead_id, owner_id, parent_job_id=None). Frontend data-testids: dash-new-job-btn (NOT dashboard-new-job-btn), staff-new-btn, lead-approve-<id>, lead-status-<id>, lead-delete-<id>, leads-filter-<status>. Recurrence dropdown uses native <select> with bi-weekly option value.",
+  "rca_of_the_issue": "N/A — no bugs found this iteration. All 15 backend tests + all Playwright UI flows passed cleanly."
+}

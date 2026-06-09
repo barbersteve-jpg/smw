@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Trash2, Mail, Phone, Building2 } from "lucide-react";
+import { Trash2, Mail, Phone, Building2, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
+import { useNavigate } from "react-router-dom";
 
 const STATUSES = ["new", "contacted", "quoted", "booked", "lost"];
 const STATUS_TONE = {
@@ -15,6 +16,7 @@ const STATUS_TONE = {
 export default function Leads() {
   const [items, setItems] = useState([]);
   const [filter, setFilter] = useState("all");
+  const nav = useNavigate();
 
   const load = () => api.get("/leads").then((r) => setItems(r.data));
   useEffect(() => { load(); }, []);
@@ -25,6 +27,15 @@ export default function Leads() {
       toast.success("Lead updated");
       load();
     } catch { toast.error("Could not update"); }
+  };
+
+  const approveAndConvert = async (lead) => {
+    try {
+      const { data } = await api.post(`/leads/${lead.id}/approve`);
+      toast.success("Approved! Work order created.");
+      load();
+      if (data.work_order_id) nav("/dashboard/jobs");
+    } catch { toast.error("Could not approve"); }
   };
 
   const remove = async (id) => {
@@ -80,7 +91,7 @@ export default function Leads() {
 
               {l.message && <p className="mt-3 text-sm text-firefox-deep/75 whitespace-pre-wrap border-t border-firefox-deep/10 pt-3">{l.message}</p>}
 
-              <div className="mt-4 flex items-center justify-between gap-2">
+              <div className="mt-4 flex items-center justify-between gap-2 flex-wrap">
                 <select
                   value={l.status || "new"}
                   onChange={(e) => setStatus(l.id, e.target.value)}
@@ -89,9 +100,20 @@ export default function Leads() {
                 >
                   {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
-                <button onClick={() => remove(l.id)} data-testid={`lead-delete-${l.id}`} className="p-2 rounded hover:bg-destructive/10 text-destructive">
-                  <Trash2 size={14} />
-                </button>
+                <div className="flex items-center gap-2">
+                  {l.status !== "booked" && l.type === "residential" && (l.total || 0) > 0 && (
+                    <button onClick={() => approveAndConvert(l)} data-testid={`lead-approve-${l.id}`}
+                      className="btn-primary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1">
+                      <CheckCircle2 size={14} /> Approve &amp; create work order
+                    </button>
+                  )}
+                  {l.status === "booked" && (
+                    <span className="text-xs font-bold uppercase tracking-widest text-emerald-700 inline-flex items-center gap-1"><CheckCircle2 size={14} /> Booked</span>
+                  )}
+                  <button onClick={() => remove(l.id)} data-testid={`lead-delete-${l.id}`} className="p-2 rounded hover:bg-destructive/10 text-destructive">
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               </div>
             </article>
           ))}

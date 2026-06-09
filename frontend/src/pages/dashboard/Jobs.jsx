@@ -1,53 +1,88 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Plus, Trash2, Pencil } from "lucide-react";
+import { Plus, Trash2, Pencil, RepeatIcon, Users } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 
-const EMPTY = { title: "", customer_id: "", customer_name: "", description: "", scheduled_at: "", status: "scheduled", price: 0, address: "" };
+const EMPTY = { title: "", customer_id: "", customer_name: "", description: "", scheduled_at: "", status: "scheduled", price: 0, address: "", staff_ids: [], recurrence: "none", recurrence_until: "", lead_id: "", line_items: [] };
 const STATUSES = ["scheduled", "in_progress", "completed", "cancelled"];
+const RECURRENCES = [
+  { id: "none", label: "One-time" },
+  { id: "weekly", label: "Weekly" },
+  { id: "bi-weekly", label: "Bi-weekly" },
+  { id: "monthly", label: "Monthly (every 30 days)" },
+];
 
 export default function Jobs() {
   const [items, setItems] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [staff, setStaff] = useState([]);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
+  const [showOccurrences, setShowOccurrences] = useState(false);
 
   const load = async () => {
-    const [j, c] = await Promise.all([api.get("/jobs"), api.get("/customers")]);
-    setItems(j.data); setCustomers(c.data);
+    const [j, c, st] = await Promise.all([api.get("/jobs"), api.get("/customers"), api.get("/staff")]);
+    setItems(j.data); setCustomers(c.data); setStaff(st.data);
   };
   useEffect(() => { load(); }, []);
 
+  const staffById = useMemo(() => Object.fromEntries(staff.map((s) => [s.id, s])), [staff]);
+
+  const parents = items.filter((j) => !j.parent_job_id);
+  const childrenByParent = useMemo(() => {
+    const out = {};
+    for (const j of items) if (j.parent_job_id) (out[j.parent_job_id] ||= []).push(j);
+    return out;
+  }, [items]);
+  const visible = showOccurrences ? items : parents;
+
   const upd = (k) => (e) => setForm((s) => ({ ...s, [k]: e.target.value }));
+
+  const toggleStaff = (sid) => setForm((f) => ({
+    ...f,
+    staff_ids: (f.staff_ids || []).includes(sid)
+      ? f.staff_ids.filter((x) => x !== sid)
+      : [...(f.staff_ids || []), sid],
+  }));
 
   const save = async (e) => {
     e.preventDefault();
     const payload = { ...form, price: parseFloat(form.price) || 0 };
     if (form.customer_id) {
       const c = customers.find((x) => x.id === form.customer_id);
-      payload.customer_name = c?.name || "";
+      payload.customer_name = c?.name || payload.customer_name;
     }
+    // Convert datetime-local string to ISO
+    if (payload.scheduled_at && payload.scheduled_at.length === 16) {
+      payload.scheduled_at = new Date(payload.scheduled_at).toISOString();
+    }
+    if (payload.recurrence_until && payload.recurrence_until.length === 10) {
+      payload.recurrence_until = new Date(payload.recurrence_until + "T23:59:59").toISOString();
+    }
+    if (payload.recurrence === "none") payload.recurrence_until = "";
     try {
-      if (editing) await api.put(`/jobs/${editing.id}`, payload);
-      else await api.post("/jobs", payload);
-      toast.success(editing ? "Job updated" : "Job created");
+      const { data } = editing
+        ? await api.put(`/jobs/${editing.id}`, payload)
+        : await api.post("/jobs", payload);
+      const childCount = data?.children_created;
+      toast.success(editing ? "Work order updated" : (childCount ? `Work order + ${childCount} recurring occurrences created` : "Work order created"));
       setOpen(false); setEditing(null); setForm(EMPTY); load();
-    } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail));
-    }
+    } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
   };
 
   const startEdit = (j) => {
     setEditing(j);
-    setForm({ ...EMPTY, ...j });
+    const sa = j.scheduled_at ? j.scheduled_at.slice(0, 16) : "";
+    const ru = j.recurrence_until ? j.recurrence_until.slice(0, 10) : "";
+    setForm({ ...EMPTY, ...j, scheduled_at: sa, recurrence_until: ru });
     setOpen(true);
   };
   const remove = async (id) => {
-    if (!window.confirm("Delete this job?")) return;
-    await api.delete(`/jobs/${id}`); toast.success("Job deleted"); load();
+    if (!window.confirm("Delete this work order? All future recurring occurrences will also be deleted.")) return;
+    await api.delete(`/jobs/${id}`); toast.success("Deleted"); load();
   };
 
   const statusBadge = (s) => {
@@ -57,56 +92,119 @@ export default function Jobs() {
 
   return (
     <div className="p-8 max-w-7xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
         <div>
-          <span className="label-eyebrow text-firefox-orange">Jobs</span>
-          <h1 className="font-display font-black text-3xl text-firefox-deep mt-1">Crew jobs</h1>
+          <span className="label-eyebrow text-firefox-orange">Work Orders</span>
+          <h1 className="font-display font-black text-3xl text-firefox-deep mt-1">Scheduled work</h1>
+          <p className="text-sm text-firefox-deep/60 mt-1">Approved quotes land here automatically. Assign staff, schedule a date, set recurrence.</p>
         </div>
-        <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setEditing(null); setForm(EMPTY); } }}>
-          <DialogTrigger asChild>
-            <button data-testid={DASH.newJobBtn} className="btn-primary px-4 py-2.5 rounded-md text-sm inline-flex items-center gap-2"><Plus size={16} /> New job</button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader><DialogTitle>{editing ? "Edit job" : "New job"}</DialogTitle></DialogHeader>
-            <form onSubmit={save} className="space-y-3">
-              <input required placeholder="Title" value={form.title} onChange={upd("title")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <select required value={form.customer_id} onChange={upd("customer_id")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
-                <option value="">— Select customer —</option>
-                {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-              <input type="datetime-local" value={form.scheduled_at} onChange={upd("scheduled_at")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <input placeholder="Address" value={form.address} onChange={upd("address")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <input type="number" step="0.01" placeholder="Price ($)" value={form.price} onChange={upd("price")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <select value={form.status} onChange={upd("status")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
-                {STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
-              </select>
-              <textarea rows={3} placeholder="Description" value={form.description} onChange={upd("description")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <button data-testid={DASH.saveBtn} className="btn-primary w-full py-2.5 rounded-md font-bold">Save</button>
-            </form>
-          </DialogContent>
-        </Dialog>
+        <div className="flex items-center gap-2">
+          <label className="text-xs font-semibold text-firefox-deep/65 inline-flex items-center gap-2 select-none">
+            <input type="checkbox" checked={showOccurrences} onChange={(e) => setShowOccurrences(e.target.checked)} className="accent-firefox-orange" />
+            Show recurring occurrences
+          </label>
+          <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setEditing(null); setForm(EMPTY); } }}>
+            <DialogTrigger asChild>
+              <button data-testid={DASH.newJobBtn} className="btn-primary px-4 py-2.5 rounded-md text-sm inline-flex items-center gap-2"><Plus size={16} /> New work order</button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader><DialogTitle>{editing ? "Edit work order" : "New work order"}</DialogTitle></DialogHeader>
+              <form onSubmit={save} className="space-y-3 max-h-[70vh] overflow-y-auto pr-1">
+                <input required placeholder="Title" value={form.title} onChange={upd("title")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                <select value={form.customer_id} onChange={upd("customer_id")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
+                  <option value="">— Customer (optional) —</option>
+                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+                <input placeholder="Or type customer name" value={form.customer_name} onChange={upd("customer_name")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                <input type="datetime-local" value={form.scheduled_at} onChange={upd("scheduled_at")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                <input placeholder="Address" value={form.address} onChange={upd("address")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                <input type="number" step="0.01" placeholder="Price ($)" value={form.price} onChange={upd("price")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60 flex items-center gap-1"><Users size={12} /> Assign staff</label>
+                  {staff.length === 0 ? (
+                    <p className="text-xs text-firefox-deep/50 mt-1">No staff yet. Add crew under Staff.</p>
+                  ) : (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {staff.map((s) => {
+                        const on = (form.staff_ids || []).includes(s.id);
+                        return (
+                          <button key={s.id} type="button" onClick={() => toggleStaff(s.id)}
+                            style={on ? { background: s.color, color: "white", borderColor: s.color } : {}}
+                            className={`px-3 py-1.5 rounded-full text-xs font-bold border-2 transition ${on ? "" : "border-firefox-deep/15 text-firefox-deep/70 hover:border-firefox-orange"}`}>
+                            {s.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60 flex items-center gap-1"><RepeatIcon size={12} /> Recurrence</label>
+                  <select value={form.recurrence} onChange={upd("recurrence")} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
+                    {RECURRENCES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+                  </select>
+                </div>
+                {form.recurrence !== "none" && (
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Repeat until (optional, defaults to 6 months)</label>
+                    <input type="date" value={form.recurrence_until || ""} onChange={upd("recurrence_until")} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                  </div>
+                )}
+
+                <select value={form.status} onChange={upd("status")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
+                  {STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
+                </select>
+                <textarea rows={3} placeholder="Notes" value={form.description} onChange={upd("description")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                <button data-testid={DASH.saveBtn} className="btn-primary w-full py-2.5 rounded-md font-bold">Save</button>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
       <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
-            <tr><th className="p-4">Title</th><th className="p-4">Customer</th><th className="p-4">Scheduled</th><th className="p-4">Price</th><th className="p-4">Status</th><th className="p-4 w-28"></th></tr>
+            <tr><th className="p-4">Title</th><th className="p-4">Customer</th><th className="p-4">Scheduled</th><th className="p-4">Staff</th><th className="p-4">Recurrence</th><th className="p-4">Price</th><th className="p-4">Status</th><th className="p-4 w-28"></th></tr>
           </thead>
           <tbody>
-            {items.length === 0 ? <tr><td colSpan={6} className="p-8 text-center text-firefox-deep/55">No jobs yet.</td></tr> :
-              items.map((j) => (
-                <tr key={j.id} className="border-t border-firefox-deep/10">
-                  <td className="p-4 font-semibold text-firefox-deep">{j.title}</td>
-                  <td className="p-4 text-firefox-deep/75">{j.customer_name}</td>
-                  <td className="p-4 text-firefox-deep/75">{j.scheduled_at?.slice(0,16).replace("T"," ") || "—"}</td>
-                  <td className="p-4 font-semibold text-firefox-deep">${(j.price || 0).toFixed(2)}</td>
-                  <td className="p-4">{statusBadge(j.status)}</td>
-                  <td className="p-4 flex gap-2">
-                    <button data-testid={DASH.editBtn(j.id)} onClick={() => startEdit(j)} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
-                    <button data-testid={DASH.deleteBtn(j.id)} onClick={() => remove(j.id)} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
-                  </td>
-                </tr>
-              ))}
+            {visible.length === 0 ? <tr><td colSpan={8} className="p-8 text-center text-firefox-deep/55">No work orders yet.</td></tr> :
+              visible.map((j) => {
+                const occ = childrenByParent[j.id] || [];
+                return (
+                  <tr key={j.id} className={`border-t border-firefox-deep/10 ${j.parent_job_id ? "bg-firefox-deep/[0.02]" : ""}`}>
+                    <td className="p-4 font-semibold text-firefox-deep">
+                      {j.parent_job_id && <span className="text-firefox-deep/40 mr-1">↳</span>}
+                      {j.title}
+                      {j.lead_id && <span className="ml-2 text-[10px] uppercase tracking-widest text-firefox-orange">From lead</span>}
+                    </td>
+                    <td className="p-4 text-firefox-deep/75">{j.customer_name}</td>
+                    <td className="p-4 text-firefox-deep/75">{j.scheduled_at ? new Date(j.scheduled_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—"}</td>
+                    <td className="p-4">
+                      <div className="flex flex-wrap gap-1">
+                        {(j.staff_ids || []).map((sid) => {
+                          const s = staffById[sid]; if (!s) return null;
+                          return <span key={sid} style={{ background: s.color }} className="inline-block text-white text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full">{s.name}</span>;
+                        })}
+                        {(!j.staff_ids || j.staff_ids.length === 0) && <span className="text-firefox-deep/40 text-xs">Unassigned</span>}
+                      </div>
+                    </td>
+                    <td className="p-4 text-firefox-deep/75 text-xs">
+                      {j.recurrence && j.recurrence !== "none"
+                        ? <span className="inline-flex items-center gap-1"><RepeatIcon size={12} /> {j.recurrence}{!j.parent_job_id && occ.length > 0 ? ` · ${occ.length} more` : ""}</span>
+                        : <span className="text-firefox-deep/45">—</span>}
+                    </td>
+                    <td className="p-4 font-semibold text-firefox-deep">${(j.price || 0).toFixed(2)}</td>
+                    <td className="p-4">{statusBadge(j.status)}</td>
+                    <td className="p-4 flex gap-2">
+                      <button onClick={() => startEdit(j)} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
+                      <button onClick={() => remove(j.id)} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
+                    </td>
+                  </tr>
+                );
+              })}
           </tbody>
         </table>
       </div>

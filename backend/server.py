@@ -136,13 +136,26 @@ class CustomerIn(BaseModel):
 
 class JobIn(BaseModel):
     title: str
-    customer_id: str
+    customer_id: Optional[str] = ""
     customer_name: Optional[str] = ""
     description: Optional[str] = ""
     scheduled_at: Optional[str] = None  # ISO date
     status: str = "scheduled"  # scheduled | in_progress | completed | cancelled
     price: float = 0.0
     address: Optional[str] = ""
+    staff_ids: List[str] = []
+    recurrence: str = "none"  # none | weekly | bi-weekly | monthly
+    recurrence_until: Optional[str] = None  # ISO date — last occurrence (inclusive)
+    lead_id: Optional[str] = ""
+    line_items: List[Dict[str, Any]] = []
+
+class StaffIn(BaseModel):
+    name: str
+    role: Optional[str] = "Tech"
+    email: Optional[str] = ""
+    phone: Optional[str] = ""
+    color: Optional[str] = "#FF7139"
+    active: bool = True
 
 class QuoteIn(BaseModel):
     customer_id: str
@@ -276,10 +289,83 @@ async def delete_customer(customer_id: str, user: dict = Depends(get_current_use
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
 
-# ---------------------------- Jobs CRUD ----------------------------
+# ---------------------------- Staff (Resources) ----------------------------
+@api.get("/staff")
+async def list_staff(user: dict = Depends(get_current_user)):
+    docs = await db.staff.find({"owner_id": user["id"]}, {"_id": 0}).sort("name", 1).to_list(500)
+    return docs
+
+@api.post("/staff")
+async def create_staff(body: StaffIn, user: dict = Depends(get_current_user)):
+    doc = body.model_dump()
+    doc["id"] = str(uuid.uuid4())
+    doc["owner_id"] = user["id"]
+    doc["created_at"] = datetime.now(timezone.utc).isoformat()
+    await db.staff.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+@api.put("/staff/{sid}")
+async def update_staff(sid: str, body: StaffIn, user: dict = Depends(get_current_user)):
+    res = await db.staff.update_one({"id": sid, "owner_id": user["id"]}, {"$set": body.model_dump()})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Not found")
+    return await db.staff.find_one({"id": sid}, {"_id": 0})
+
+@api.delete("/staff/{sid}")
+async def delete_staff(sid: str, user: dict = Depends(get_current_user)):
+    res = await db.staff.delete_one({"id": sid, "owner_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"ok": True}
+
+# ---------------------------- Jobs (Work Orders) CRUD ----------------------------
+RECURRENCE_DAYS = {"weekly": 7, "bi-weekly": 14, "monthly": 30}
+
+def _expand_recurrence(base: dict) -> List[dict]:
+    """Generate child occurrences for a recurring work order. Returns list of child docs (parent kept as-is)."""
+    if base.get("recurrence") in (None, "", "none"):
+        return []
+    step_days = RECURRENCE_DAYS.get(base["recurrence"])
+    if not step_days or not base.get("scheduled_at"):
+        return []
+    try:
+        start = datetime.fromisoformat(base["scheduled_at"].replace("Z", "+00:00"))
+    except Exception:
+        return []
+    until = None
+    if base.get("recurrence_until"):
+        try:
+            until = datetime.fromisoformat(base["recurrence_until"].replace("Z", "+00:00"))
+        except Exception:
+            until = None
+    if not until:
+        until = start + timedelta(days=180)
+    children = []
+    next_dt = start + timedelta(days=step_days)
+    max_count = 52  # safety cap
+    while next_dt <= until and len(children) < max_count:
+        child = dict(base)
+        child.pop("_id", None)
+        child["id"] = str(uuid.uuid4())
+        child["scheduled_at"] = next_dt.isoformat()
+        child["parent_job_id"] = base["id"]
+        child["status"] = "scheduled"
+        children.append(child)
+        next_dt = next_dt + timedelta(days=step_days)
+    return children
+
+async def _purge_future_children(parent_id: str, owner_id: str):
+    """Delete future children of a recurring parent (used on update)."""
+    await db.jobs.delete_many({
+        "owner_id": owner_id,
+        "parent_job_id": parent_id,
+        "status": {"$in": ["scheduled"]},
+    })
+
 @api.get("/jobs")
 async def list_jobs(user: dict = Depends(get_current_user)):
-    docs = await db.jobs.find({"owner_id": user["id"]}, {"_id": 0}).sort("scheduled_at", 1).to_list(1000)
+    docs = await db.jobs.find({"owner_id": user["id"]}, {"_id": 0}).sort("scheduled_at", 1).to_list(2000)
     return docs
 
 @api.post("/jobs")
@@ -288,26 +374,93 @@ async def create_job(body: JobIn, user: dict = Depends(get_current_user)):
     doc["id"] = str(uuid.uuid4())
     doc["owner_id"] = user["id"]
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
+    doc["parent_job_id"] = None
     await db.jobs.insert_one(doc)
+    # Expand recurrence
+    children = _expand_recurrence(doc)
+    if children:
+        for c in children:
+            c["owner_id"] = user["id"]
+            c["created_at"] = datetime.now(timezone.utc).isoformat()
+        await db.jobs.insert_many(children)
     doc.pop("_id", None)
-    return doc
+    return {**doc, "children_created": len(children)}
 
 @api.put("/jobs/{job_id}")
 async def update_job(job_id: str, body: JobIn, user: dict = Depends(get_current_user)):
-    res = await db.jobs.update_one(
-        {"id": job_id, "owner_id": user["id"]},
-        {"$set": body.model_dump()},
-    )
-    if res.matched_count == 0:
+    existing = await db.jobs.find_one({"id": job_id, "owner_id": user["id"]})
+    if not existing:
         raise HTTPException(status_code=404, detail="Not found")
-    return await db.jobs.find_one({"id": job_id}, {"_id": 0})
+    new_data = body.model_dump()
+    # If recurrence/scheduled changed AND this is a parent (not a child), regenerate future children
+    is_parent = not existing.get("parent_job_id")
+    recurrence_changed = existing.get("recurrence") != new_data.get("recurrence") or existing.get("scheduled_at") != new_data.get("scheduled_at") or existing.get("recurrence_until") != new_data.get("recurrence_until")
+    await db.jobs.update_one({"id": job_id, "owner_id": user["id"]}, {"$set": new_data})
+    updated = await db.jobs.find_one({"id": job_id}, {"_id": 0})
+    if is_parent and recurrence_changed:
+        await _purge_future_children(job_id, user["id"])
+        children = _expand_recurrence(updated)
+        if children:
+            for c in children:
+                c["owner_id"] = user["id"]
+                c["created_at"] = datetime.now(timezone.utc).isoformat()
+            await db.jobs.insert_many(children)
+    return updated
 
 @api.delete("/jobs/{job_id}")
 async def delete_job(job_id: str, user: dict = Depends(get_current_user)):
+    # Also delete all children if this is a parent
+    await db.jobs.delete_many({"owner_id": user["id"], "parent_job_id": job_id})
     res = await db.jobs.delete_one({"id": job_id, "owner_id": user["id"]})
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
+
+async def _create_work_order_from_lead(lead: dict, owner_id: str) -> Optional[dict]:
+    """Idempotently create a scheduled work order from an approved lead."""
+    if not lead:
+        return None
+    existing = await db.jobs.find_one({"lead_id": lead["id"], "owner_id": owner_id, "parent_job_id": None})
+    if existing:
+        return existing
+    now = datetime.now(timezone.utc)
+    services_summary = ", ".join(li.get("label", "") for li in (lead.get("line_items") or []))
+    job = {
+        "id": str(uuid.uuid4()),
+        "owner_id": owner_id,
+        "lead_id": lead["id"],
+        "customer_id": "",
+        "customer_name": lead.get("name") or "",
+        "title": services_summary or "Pressure washing service",
+        "description": lead.get("message") or "",
+        "address": lead.get("address") or "",
+        "price": float(lead.get("total") or 0),
+        "line_items": lead.get("line_items") or [],
+        "staff_ids": [],
+        "scheduled_at": None,
+        "status": "scheduled",
+        "recurrence": "none",
+        "recurrence_until": None,
+        "parent_job_id": None,
+        "created_at": now.isoformat(),
+    }
+    await db.jobs.insert_one(job)
+    job.pop("_id", None)
+    return job
+
+# Owner-side: approve a lead → flips status + auto-creates work order
+@api.post("/leads/{lead_id}/approve")
+async def owner_approve_lead(lead_id: str, user: dict = Depends(require_admin)):
+    lead = await db.demo_requests.find_one({"id": lead_id})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if lead.get("status") != "booked":
+        await db.demo_requests.update_one({"id": lead_id}, {"$set": {"status": "booked", "approved_at": now_iso}})
+        lead["status"] = "booked"
+        lead["approved_at"] = now_iso
+    job = await _create_work_order_from_lead(lead, user["id"])
+    return {"ok": True, "lead_id": lead_id, "work_order_id": job["id"] if job else None}
 
 # ---------------------------- Quotes ----------------------------
 @api.get("/quotes")
@@ -1074,6 +1227,12 @@ async def approve_public_quote(lead_id: str, payload: ApproveQuoteIn, background
         {"id": lead_id},
         {"$set": {"status": "booked", "approved_at": now_iso}},
     )
+    lead["status"] = "booked"
+    lead["approved_at"] = now_iso
+    # Auto-create the work order under the admin's account
+    admin = await db.users.find_one({"role": "admin"})
+    if admin:
+        await _create_work_order_from_lead(lead, admin["id"])
     # Notify owner of approval
     background.add_task(
         _send_owner_email,

@@ -19,6 +19,7 @@ import Schedule from "@/pages/dashboard/Schedule";
 import Billing from "@/pages/dashboard/Billing";
 import Leads from "@/pages/dashboard/Leads";
 import PricingAdmin from "@/pages/dashboard/PricingAdmin";
+import Staff from "@/pages/dashboard/Staff";
 import Settings from "@/pages/dashboard/Settings";
 
 function App() {
@@ -44,6 +45,7 @@ function App() {
                 <Route path="schedule" element={<Schedule />} />
                 <Route path="billing" element={<Billing />} />
                 <Route path="pricing" element={<PricingAdmin />} />
+                <Route path="staff" element={<Staff />} />
                 <Route path="settings" element={<Settings />} />
               </Route>
             </Route>
