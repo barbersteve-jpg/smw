@@ -49,8 +49,8 @@ export default function Hero() {
         <div className="lg:col-span-5 relative fade-up" style={{ animationDelay: "120ms" }}>
           <div className="relative rounded-2xl overflow-hidden border border-firefox-deep/10 shadow-[0_30px_80px_-30px_rgba(10,25,47,0.45)] aspect-[4/5] bg-firefox-deep">
             <img
-              src="https://images.unsplash.com/photo-1707897283727-31befe824066?crop=entropy&cs=srgb&fm=jpg&w=900&q=85"
-              alt="Simcoe Mobile Wash crew pressure washing"
+              src="https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/ko3dxts4_SWM%20truck%20and%20trailer.jpg"
+              alt="Simcoe Mobile Wash truck and trailer on the road"
               className="absolute inset-0 w-full h-full object-cover"
               loading="eager"
             />

@@ -5,7 +5,6 @@ import FeatureBento from "@/components/marketing/FeatureBento";
 import Testimonials from "@/components/marketing/Testimonials";
 import ServiceArea from "@/components/marketing/ServiceArea";
 import FAQSection from "@/components/marketing/FAQSection";
-import DemoCTA from "@/components/marketing/DemoCTA";
 import Footer from "@/components/marketing/Footer";
 
 export default function Landing() {
@@ -18,7 +17,6 @@ export default function Landing() {
       <Testimonials />
       <ServiceArea />
       <FAQSection />
-      <DemoCTA />
       <Footer />
     </div>
   );
