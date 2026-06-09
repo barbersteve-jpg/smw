@@ -567,60 +567,14 @@ class DemoRequestIn(BaseModel):
 # Each service has a `unit`: "sqft" | "linear_ft" | "none"
 # Tiers use field `max_sqft` (legacy name) but semantically = "max value of unit".
 DEFAULT_SERVICES: List[Dict[str, Any]] = [
-    {"key": "house_washing",    "label": "House Washing",     "icon": "home",     "unit": "sqft",      "pricing_mode": "tiers", "price_per_sqft": 0.20, "fixed_price": 240.0,
-     "tiers": [
-         {"label": "Small House",  "max_sqft": 1200, "price": 240.0},
-         {"label": "Medium House", "max_sqft": 1800, "price": 360.0},
-         {"label": "Large House",  "max_sqft": 2500, "price": 500.0},
-         {"label": "XL House",     "max_sqft": 2999, "price": 599.80},
-         {"label": "XXL House",    "max_sqft": 3999, "price": 799.80},
-     ]},
-    {"key": "gutter_cleaning",  "label": "Gutter Cleaning",   "icon": "droplets", "unit": "linear_ft", "pricing_mode": "tiers", "price_per_sqft": 1.50, "fixed_price": 150.0,
-     "tiers": [
-         {"label": "Up to 80 ft",   "max_sqft": 80,  "price": 150.0},
-         {"label": "81 – 120 ft",   "max_sqft": 120, "price": 200.0},
-         {"label": "121 – 160 ft",  "max_sqft": 160, "price": 260.0},
-         {"label": "161 – 220 ft",  "max_sqft": 220, "price": 320.0},
-         {"label": "221+ ft",       "max_sqft": 9999, "price": 400.0},
-     ]},
-    {"key": "window_cleaning",  "label": "Window Cleaning",   "icon": "sparkles", "unit": "sqft",      "pricing_mode": "tiers", "price_per_sqft": 0.08, "fixed_price": 180.0,
-     "tiers": [
-         {"label": "Small House",  "max_sqft": 1200, "price": 180.0},
-         {"label": "Medium House", "max_sqft": 1800, "price": 240.0},
-         {"label": "Large House",  "max_sqft": 2500, "price": 320.0},
-         {"label": "XL House",     "max_sqft": 2999, "price": 400.0},
-         {"label": "XXL House",    "max_sqft": 3999, "price": 520.0},
-     ]},
-    {"key": "roof_cleaning",    "label": "Roof Cleaning",     "icon": "home",     "unit": "sqft",      "pricing_mode": "tiers", "price_per_sqft": 0.30, "fixed_price": 350.0,
-     "tiers": [
-         {"label": "Small House",  "max_sqft": 1200, "price": 350.0},
-         {"label": "Medium House", "max_sqft": 1800, "price": 500.0},
-         {"label": "Large House",  "max_sqft": 2500, "price": 680.0},
-         {"label": "XL House",     "max_sqft": 2999, "price": 820.0},
-         {"label": "XXL House",    "max_sqft": 3999, "price": 1050.0},
-     ]},
-    {"key": "concrete_cleaning","label": "Concrete / Driveway","icon": "square",  "unit": "sqft",      "pricing_mode": "tiers", "price_per_sqft": 0.15, "fixed_price": 200.0,
-     "tiers": [
-         {"label": "Small drive (<600 sqft)",   "max_sqft": 600,  "price": 200.0},
-         {"label": "Medium drive (600-1000)",   "max_sqft": 1000, "price": 280.0},
-         {"label": "Large drive (1000-1600)",   "max_sqft": 1600, "price": 360.0},
-         {"label": "XL drive (1600+)",          "max_sqft": 9999, "price": 440.0},
-     ]},
-    {"key": "dryer_vent",       "label": "Dryer Vent Cleaning","icon": "wind",    "unit": "none",      "pricing_mode": "fixed", "price_per_sqft": 0.0,  "fixed_price": 89.0,
-     "tiers": []},
-    {"key": "deck_cleaning",    "label": "Deck Cleaning",     "icon": "trees",    "unit": "sqft",      "pricing_mode": "tiers", "price_per_sqft": 0.85, "fixed_price": 220.0,
-     "tiers": [
-         {"label": "Small Deck (<300 sqft)",     "max_sqft": 300,  "price": 220.0},
-         {"label": "Medium Deck (300-600 sqft)", "max_sqft": 600,  "price": 360.0},
-         {"label": "Large Deck (600+ sqft)",     "max_sqft": 9999, "price": 520.0},
-     ]},
-    {"key": "fence_cleaning",   "label": "Fence Cleaning",    "icon": "fence",    "unit": "linear_ft", "pricing_mode": "tiers", "price_per_sqft": 2.50, "fixed_price": 280.0,
-     "tiers": [
-         {"label": "Up to 50 ft",   "max_sqft": 50,  "price": 180.0},
-         {"label": "51 – 100 ft",   "max_sqft": 100, "price": 280.0},
-         {"label": "101 – 200 ft",  "max_sqft": 200, "price": 420.0},
-         {"label": "201+ ft",       "max_sqft": 9999, "price": 600.0},
-     ]},
+    {"key": "house_washing",    "label": "House Washing",     "icon": "home",     "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.20, "fixed_price": 240.0, "tiers": []},
+    {"key": "gutter_cleaning",  "label": "Gutter Cleaning",   "icon": "droplets", "unit": "linear_ft", "pricing_mode": "sqft", "price_per_sqft": 1.50, "fixed_price": 150.0, "tiers": []},
+    {"key": "window_cleaning",  "label": "Window Cleaning",   "icon": "sparkles", "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.15, "fixed_price": 180.0, "tiers": []},
+    {"key": "roof_cleaning",    "label": "Roof Cleaning",     "icon": "home",     "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.30, "fixed_price": 350.0, "tiers": []},
+    {"key": "concrete_cleaning","label": "Concrete / Driveway","icon": "square",  "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.25, "fixed_price": 200.0, "tiers": []},
+    {"key": "dryer_vent",       "label": "Dryer Vent Cleaning","icon": "wind",    "unit": "none",      "pricing_mode": "fixed", "price_per_sqft": 0.0,  "fixed_price": 89.0,  "tiers": []},
+    {"key": "deck_cleaning",    "label": "Deck Cleaning",     "icon": "trees",    "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.85, "fixed_price": 220.0, "tiers": []},
+    {"key": "fence_cleaning",   "label": "Fence Cleaning",    "icon": "fence",    "unit": "linear_ft", "pricing_mode": "sqft", "price_per_sqft": 2.50, "fixed_price": 280.0, "tiers": []},
 ]
 
 # Sensible unit fallbacks for migration of existing docs missing the field
@@ -662,7 +616,7 @@ async def get_pricing_doc() -> Dict[str, Any]:
             {"$set": {"bundles": DEFAULT_BUNDLES}},
         )
         doc["bundles"] = DEFAULT_BUNDLES
-    # Migration: per-service units (schema v2). Triggers when 'unit' missing OR a linear_ft service has stale tiers.
+    # Migration: per-service units (schema v2). Triggers when 'unit' missing OR a linear_ft service has stale tiers OR any service still uses 'tiers' mode (schema v3 — per-unit only).
     services = doc.get("services") or []
     def _needs_lf_reseed(s):
         if s.get("unit") != "linear_ft":
@@ -671,7 +625,9 @@ async def get_pricing_doc() -> Dict[str, Any]:
         return (not tiers) or any(int(t.get("max_sqft") or 0) > 500 for t in tiers)
 
     needs_migration = bool(services) and (
-        any("unit" not in s for s in services) or any(_needs_lf_reseed(s) for s in services)
+        any("unit" not in s for s in services)
+        or any(_needs_lf_reseed(s) for s in services)
+        or any(s.get("pricing_mode") == "tiers" for s in services)
     )
     if needs_migration:
         default_by_key = {s["key"]: s for s in DEFAULT_SERVICES}
@@ -680,10 +636,16 @@ async def get_pricing_doc() -> Dict[str, Any]:
                 s["unit"] = SERVICE_UNIT_FALLBACKS.get(s["key"], "sqft")
             if _needs_lf_reseed(s):
                 fresh = default_by_key.get(s["key"])
-                if fresh and fresh.get("tiers"):
-                    s["tiers"] = list(fresh["tiers"])
+                if fresh:
                     s["price_per_sqft"] = fresh.get("price_per_sqft", s.get("price_per_sqft", 0))
-                    s["pricing_mode"] = "tiers"
+            # Schema v3: flip tiers → sqft per-unit. Ensure a sane per-unit rate is set.
+            if s.get("pricing_mode") == "tiers":
+                s["pricing_mode"] = "sqft" if s.get("unit") != "none" else "fixed"
+                if (not s.get("price_per_sqft")) and s.get("unit") != "none":
+                    fresh = default_by_key.get(s["key"])
+                    if fresh:
+                        s["price_per_sqft"] = fresh.get("price_per_sqft", 0.0)
+            s["tiers"] = []  # tiers no longer used
         await db.pricing_config.update_one(
             {"id": "default"},
             {"$set": {"services": services}},

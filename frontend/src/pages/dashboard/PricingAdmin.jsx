@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { Plus, Trash2, Save } from "lucide-react";
 
 const MODES = [
-  { id: "tiers", label: "Tiered (by quantity)" },
   { id: "sqft", label: "Per-unit rate" },
   { id: "fixed", label: "Fixed price" },
 ];
@@ -122,33 +121,8 @@ export default function PricingAdmin() {
                   <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Price per {unitShort} ($)</label>
                   <input type="number" step="0.01" value={s.price_per_sqft} onChange={(e) => updateService(idx, { price_per_sqft: Number(e.target.value) })}
                     className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                  <p className="text-xs text-firefox-deep/50 mt-2">Customers enter their measurement and the price is calculated as <span className="font-semibold text-firefox-deep">rate × {unitShort}</span>.</p>
                 </div>
-              )}
-              {s.pricing_mode === "tiers" && unit !== "none" && (
-                <>
-                  <div className="grid grid-cols-12 gap-2 text-xs font-semibold uppercase tracking-widest text-firefox-deep/55 mb-2 px-1">
-                    <div className="col-span-5">Tier label</div>
-                    <div className="col-span-3">Max {unitShort}</div>
-                    <div className="col-span-3">Price ($)</div>
-                    <div className="col-span-1"></div>
-                  </div>
-                  <div className="space-y-2">
-                    {(s.tiers || []).map((t, tIdx) => (
-                      <div key={tIdx} className="grid grid-cols-12 gap-2 items-center">
-                        <input value={t.label} onChange={(e) => updateTier(idx, tIdx, { label: e.target.value })} className="col-span-5 px-3 py-2 rounded-md border border-firefox-deep/15" />
-                        <input type="number" value={t.max_sqft} onChange={(e) => updateTier(idx, tIdx, { max_sqft: Number(e.target.value) })} className="col-span-3 px-3 py-2 rounded-md border border-firefox-deep/15" />
-                        <input type="number" step="0.01" value={t.price} onChange={(e) => updateTier(idx, tIdx, { price: Number(e.target.value) })} className="col-span-3 px-3 py-2 rounded-md border border-firefox-deep/15" />
-                        <button onClick={() => removeTier(idx, tIdx)} className="col-span-1 p-2 rounded hover:bg-destructive/10 text-destructive justify-self-end"><Trash2 size={14} /></button>
-                      </div>
-                    ))}
-                  </div>
-                  <button onClick={() => addTier(idx)} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-firefox-orange"><Plus size={14} /> Add tier</button>
-                  <div className="mt-5 max-w-sm">
-                    <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Fallback per-{unitShort} rate (used if no tier matches)</label>
-                    <input type="number" step="0.01" value={s.price_per_sqft} onChange={(e) => updateService(idx, { price_per_sqft: Number(e.target.value) })}
-                      className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-                  </div>
-                </>
               )}
             </div>
           </section>
