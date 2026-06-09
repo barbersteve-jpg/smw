@@ -1,0 +1,67 @@
+import { useState } from "react";
+import { useAuth } from "@/context/AuthContext";
+import { api, formatApiError } from "@/lib/api";
+import { toast } from "sonner";
+import { DASH } from "@/constants/testIds";
+
+export default function Settings() {
+  const { user } = useAuth();
+  const [sms, setSms] = useState({ to: "", message: "" });
+  const [email, setEmail] = useState({ to: "", subject: "", body: "" });
+
+  const sendSms = async (e) => {
+    e.preventDefault();
+    try {
+      const { data } = await api.post("/notifications/sms", sms);
+      if (data.ok) toast.success("SMS sent");
+      else toast.info(data.message || "SMS not configured");
+    } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
+  };
+
+  const sendEmail = async (e) => {
+    e.preventDefault();
+    try {
+      const { data } = await api.post("/notifications/email", email);
+      if (data.ok) toast.success("Email sent");
+      else toast.info(data.message || "Email not configured");
+    } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
+  };
+
+  return (
+    <div className="p-8 max-w-5xl mx-auto">
+      <span className="label-eyebrow text-firefox-orange">Settings</span>
+      <h1 className="font-display font-black text-3xl text-firefox-deep mt-1 mb-6">Account & notifications</h1>
+
+      <section className="rounded-xl border border-firefox-deep/10 bg-white p-6">
+        <h3 className="font-display font-bold text-lg text-firefox-deep">Profile</h3>
+        <div className="mt-4 grid grid-cols-2 gap-4 text-sm">
+          <div><div className="label-eyebrow text-firefox-deep/55">Name</div><div className="mt-1 font-medium">{user?.name}</div></div>
+          <div><div className="label-eyebrow text-firefox-deep/55">Email</div><div className="mt-1 font-medium">{user?.email}</div></div>
+          <div><div className="label-eyebrow text-firefox-deep/55">Business</div><div className="mt-1 font-medium">{user?.business_name || "—"}</div></div>
+          <div><div className="label-eyebrow text-firefox-deep/55">Plan</div><div className="mt-1 font-medium uppercase">{user?.plan}</div></div>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-firefox-deep/10 bg-white p-6 mt-6">
+        <h3 className="font-display font-bold text-lg text-firefox-deep">Send a test SMS (Twilio)</h3>
+        <p className="text-sm text-firefox-deep/65 mt-1">Configured via TWILIO_* env vars. Will queue if not configured.</p>
+        <form onSubmit={sendSms} className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
+          <input required placeholder="+15551234567" value={sms.to} onChange={(e) => setSms((s) => ({ ...s, to: e.target.value }))} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          <input required placeholder="Message" value={sms.message} onChange={(e) => setSms((s) => ({ ...s, message: e.target.value }))} className="md:col-span-2 px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          <button data-testid="test-sms-btn" className="btn-primary md:col-span-3 py-2.5 rounded-md font-bold">Send SMS</button>
+        </form>
+      </section>
+
+      <section className="rounded-xl border border-firefox-deep/10 bg-white p-6 mt-6">
+        <h3 className="font-display font-bold text-lg text-firefox-deep">Send a test email (Microsoft 365)</h3>
+        <p className="text-sm text-firefox-deep/65 mt-1">Configured via MS_TENANT_ID / MS_CLIENT_ID / MS_CLIENT_SECRET / MS_FROM_ADDRESS. Will queue if not configured.</p>
+        <form onSubmit={sendEmail} className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4">
+          <input required type="email" placeholder="to@customer.com" value={email.to} onChange={(e) => setEmail((s) => ({ ...s, to: e.target.value }))} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          <input required placeholder="Subject" value={email.subject} onChange={(e) => setEmail((s) => ({ ...s, subject: e.target.value }))} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          <textarea rows={3} required placeholder="Body (HTML supported)" value={email.body} onChange={(e) => setEmail((s) => ({ ...s, body: e.target.value }))} className="md:col-span-2 px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          <button data-testid="test-email-btn" className="btn-primary md:col-span-2 py-2.5 rounded-md font-bold">Send email</button>
+        </form>
+      </section>
+    </div>
+  );
+}
