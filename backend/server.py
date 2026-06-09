@@ -976,6 +976,18 @@ async def startup():
 
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@bluecollariq.com")
     admin_password = os.environ.get("ADMIN_PASSWORD", "Admin@12345")
+
+    # Migrate any existing admin to current ADMIN_EMAIL (rename + reset password)
+    other_admin = await db.users.find_one({"role": "admin", "email": {"$ne": admin_email}})
+    if other_admin:
+        try:
+            await db.users.update_one(
+                {"id": other_admin["id"]},
+                {"$set": {"email": admin_email, "password_hash": hash_password(admin_password)}},
+            )
+        except Exception as e:
+            logging.warning(f"Admin email migration skipped: {e}")
+
     existing = await db.users.find_one({"email": admin_email})
     if not existing:
         await db.users.insert_one({
@@ -996,7 +1008,7 @@ async def startup():
     # Keep admin profile fields in sync with current brand
     await db.users.update_one(
         {"email": admin_email},
-        {"$set": {"name": "Owner", "business_name": "Simcoe Mobile Wash"}},
+        {"$set": {"name": "Owner", "business_name": "Simcoe Mobile Wash", "role": "admin"}},
     )
 
 @app.on_event("shutdown")
