@@ -470,14 +470,14 @@ export default function Quote() {
             <h2 className="font-display font-black text-3xl text-firefox-deep">Where should we send the quote?</h2>
 
             <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <input data-testid="contact-first" required placeholder="First name *" value={contact.first_name} onChange={(e) => setContact({ ...contact, first_name: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <input data-testid="contact-last" required placeholder="Last name *" value={contact.last_name} onChange={(e) => setContact({ ...contact, last_name: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <input data-testid="contact-street" required placeholder="Street address *" value={contact.street_address} onChange={(e) => setContact({ ...contact, street_address: e.target.value })} className="md:col-span-2 px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <select value={contact.city} onChange={(e) => setContact({ ...contact, city: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
+              <input data-testid="contact-first_name" required placeholder="First name *" value={contact.first_name} onChange={(e) => setContact({ ...contact, first_name: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+              <input data-testid="contact-last_name" required placeholder="Last name *" value={contact.last_name} onChange={(e) => setContact({ ...contact, last_name: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+              <input data-testid="contact-street_address" required placeholder="Street address *" value={contact.street_address} onChange={(e) => setContact({ ...contact, street_address: e.target.value })} className="md:col-span-2 px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+              <select data-testid="contact-city" value={contact.city} onChange={(e) => setContact({ ...contact, city: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
                 {BIZ.cities.map((c) => <option key={c}>{c}</option>)}
                 <option>Other / nearby</option>
               </select>
-              <input data-testid="contact-postal" required placeholder="Postal code *" value={contact.postal_code} onChange={(e) => setContact({ ...contact, postal_code: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+              <input data-testid="contact-postal_code" required placeholder="Postal code *" value={contact.postal_code} onChange={(e) => setContact({ ...contact, postal_code: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
               <input data-testid="contact-phone" required type="tel" placeholder="Primary phone *" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
               <input data-testid="contact-email" required type="email" placeholder="Email *" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
               <textarea data-testid="contact-notes" rows={3} placeholder="Additional notes (gates, parking, pets, surfaces, photos)" value={contact.notes} onChange={(e) => setContact({ ...contact, notes: e.target.value })} className="md:col-span-2 px-3 py-2.5 rounded-md border border-firefox-deep/15" />

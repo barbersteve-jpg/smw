@@ -662,21 +662,28 @@ async def get_pricing_doc() -> Dict[str, Any]:
             {"$set": {"bundles": DEFAULT_BUNDLES}},
         )
         doc["bundles"] = DEFAULT_BUNDLES
-    # Migration: per-service units (schema v2)
+    # Migration: per-service units (schema v2). Triggers when 'unit' missing OR a linear_ft service has stale tiers.
     services = doc.get("services") or []
-    if services and any("unit" not in s for s in services):
+    def _needs_lf_reseed(s):
+        if s.get("unit") != "linear_ft":
+            return False
+        tiers = s.get("tiers") or []
+        return (not tiers) or any(int(t.get("max_sqft") or 0) > 500 for t in tiers)
+
+    needs_migration = bool(services) and (
+        any("unit" not in s for s in services) or any(_needs_lf_reseed(s) for s in services)
+    )
+    if needs_migration:
         default_by_key = {s["key"]: s for s in DEFAULT_SERVICES}
         for s in services:
             if "unit" not in s:
                 s["unit"] = SERVICE_UNIT_FALLBACKS.get(s["key"], "sqft")
-            # If service is linear_ft but tiers look like sqft (max > 500), replace with linear_ft defaults
-            if s["unit"] == "linear_ft":
-                tiers = s.get("tiers") or []
-                if tiers and any(int(t.get("max_sqft") or 0) > 500 for t in tiers):
-                    fresh = default_by_key.get(s["key"])
-                    if fresh and fresh.get("tiers"):
-                        s["tiers"] = list(fresh["tiers"])
-                        s["price_per_sqft"] = fresh.get("price_per_sqft", s.get("price_per_sqft", 0))
+            if _needs_lf_reseed(s):
+                fresh = default_by_key.get(s["key"])
+                if fresh and fresh.get("tiers"):
+                    s["tiers"] = list(fresh["tiers"])
+                    s["price_per_sqft"] = fresh.get("price_per_sqft", s.get("price_per_sqft", 0))
+                    s["pricing_mode"] = "tiers"
         await db.pricing_config.update_one(
             {"id": "default"},
             {"$set": {"services": services}},
@@ -689,8 +696,11 @@ def compute_service_price(service: Dict[str, Any], qty: int) -> float:
     mode = service.get("pricing_mode", "tiers")
     if mode == "fixed":
         return float(service.get("fixed_price") or 0)
+    # For non-fixed services, qty == 0 means no measurement → no charge yet
+    if qty <= 0:
+        return 0.0
     if mode == "sqft":
-        return round(float(service.get("price_per_sqft") or 0) * max(qty, 0), 2)
+        return round(float(service.get("price_per_sqft") or 0) * qty, 2)
     # tiers — field name is `max_sqft` for legacy, but actually = max value of the service unit
     tiers = sorted(service.get("tiers") or [], key=lambda t: int(t.get("max_sqft") or 0))
     for t in tiers:
@@ -699,7 +709,7 @@ def compute_service_price(service: Dict[str, Any], qty: int) -> float:
     if tiers:
         return float(tiers[-1].get("price") or 0)
     rate = float(service.get("price_per_sqft") or 0)
-    return round(rate * max(qty, 0), 2) if rate > 0 else 0.0
+    return round(rate * qty, 2) if rate > 0 else 0.0
 
 @api.get("/pricing/config")
 async def get_pricing_config():
