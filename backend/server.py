@@ -548,7 +548,7 @@ async def dashboard_overview(user: dict = Depends(get_current_user)):
         series.append({"month": label, "revenue": round(amt, 2)})
 
     upcoming = await db.jobs.find(
-        {"owner_id": user["id"], "status": "scheduled"}, {"_id": 0}
+        {"owner_id": user["id"], "status": "scheduled", "scheduled_at": {"$ne": None, "$gt": ""}}, {"_id": 0}
     ).sort("scheduled_at", 1).to_list(5)
 
     return {

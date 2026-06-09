@@ -116,9 +116,18 @@ export default function Jobs() {
                   {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
                 <input placeholder="Or type customer name" value={form.customer_name} onChange={upd("customer_name")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-                <input type="datetime-local" value={form.scheduled_at} onChange={upd("scheduled_at")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-                <input placeholder="Address" value={form.address} onChange={upd("address")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-                <input type="number" step="0.01" placeholder="Price ($)" value={form.price} onChange={upd("price")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Scheduled date &amp; time</label>
+                  <input type="datetime-local" value={form.scheduled_at} onChange={upd("scheduled_at")} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Address</label>
+                  <input placeholder="123 Main St, Barrie" value={form.address} onChange={upd("address")} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Price ($)</label>
+                  <input type="number" step="0.01" placeholder="0.00" value={form.price} onChange={upd("price")} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                </div>
 
                 <div>
                   <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60 flex items-center gap-1"><Users size={12} /> Assign staff</label>
@@ -156,7 +165,10 @@ export default function Jobs() {
                 <select value={form.status} onChange={upd("status")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
                   {STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
                 </select>
-                <textarea rows={3} placeholder="Notes" value={form.description} onChange={upd("description")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Notes</label>
+                  <textarea rows={3} placeholder="Gates, parking, pets, surfaces, photos..." value={form.description} onChange={upd("description")} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                </div>
                 <button data-testid={DASH.saveBtn} className="btn-primary w-full py-2.5 rounded-md font-bold">Save</button>
               </form>
             </DialogContent>
