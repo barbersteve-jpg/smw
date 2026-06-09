@@ -564,8 +564,10 @@ class DemoRequestIn(BaseModel):
     message: Optional[str] = ""
 
 # ---------------------------- Quote Pricing Config ----------------------------
+# Each service has a `unit`: "sqft" | "linear_ft" | "none"
+# Tiers use field `max_sqft` (legacy name) but semantically = "max value of unit".
 DEFAULT_SERVICES: List[Dict[str, Any]] = [
-    {"key": "house_washing",    "label": "House Washing",     "icon": "home",        "pricing_mode": "tiers", "price_per_sqft": 0.20, "fixed_price": 240.0,
+    {"key": "house_washing",    "label": "House Washing",     "icon": "home",     "unit": "sqft",      "pricing_mode": "tiers", "price_per_sqft": 0.20, "fixed_price": 240.0,
      "tiers": [
          {"label": "Small House",  "max_sqft": 1200, "price": 240.0},
          {"label": "Medium House", "max_sqft": 1800, "price": 360.0},
@@ -573,15 +575,15 @@ DEFAULT_SERVICES: List[Dict[str, Any]] = [
          {"label": "XL House",     "max_sqft": 2999, "price": 599.80},
          {"label": "XXL House",    "max_sqft": 3999, "price": 799.80},
      ]},
-    {"key": "gutter_cleaning",  "label": "Gutter Cleaning",   "icon": "droplets",    "pricing_mode": "tiers", "price_per_sqft": 0.10, "fixed_price": 150.0,
+    {"key": "gutter_cleaning",  "label": "Gutter Cleaning",   "icon": "droplets", "unit": "linear_ft", "pricing_mode": "tiers", "price_per_sqft": 1.50, "fixed_price": 150.0,
      "tiers": [
-         {"label": "Small House",  "max_sqft": 1200, "price": 150.0},
-         {"label": "Medium House", "max_sqft": 1800, "price": 200.0},
-         {"label": "Large House",  "max_sqft": 2500, "price": 260.0},
-         {"label": "XL House",     "max_sqft": 2999, "price": 320.0},
-         {"label": "XXL House",    "max_sqft": 3999, "price": 400.0},
+         {"label": "Up to 80 ft",   "max_sqft": 80,  "price": 150.0},
+         {"label": "81 – 120 ft",   "max_sqft": 120, "price": 200.0},
+         {"label": "121 – 160 ft",  "max_sqft": 160, "price": 260.0},
+         {"label": "161 – 220 ft",  "max_sqft": 220, "price": 320.0},
+         {"label": "221+ ft",       "max_sqft": 9999, "price": 400.0},
      ]},
-    {"key": "window_cleaning",  "label": "Window Cleaning",   "icon": "sparkles",    "pricing_mode": "tiers", "price_per_sqft": 0.08, "fixed_price": 180.0,
+    {"key": "window_cleaning",  "label": "Window Cleaning",   "icon": "sparkles", "unit": "sqft",      "pricing_mode": "tiers", "price_per_sqft": 0.08, "fixed_price": 180.0,
      "tiers": [
          {"label": "Small House",  "max_sqft": 1200, "price": 180.0},
          {"label": "Medium House", "max_sqft": 1800, "price": 240.0},
@@ -589,7 +591,7 @@ DEFAULT_SERVICES: List[Dict[str, Any]] = [
          {"label": "XL House",     "max_sqft": 2999, "price": 400.0},
          {"label": "XXL House",    "max_sqft": 3999, "price": 520.0},
      ]},
-    {"key": "roof_cleaning",    "label": "Roof Cleaning",     "icon": "home",        "pricing_mode": "tiers", "price_per_sqft": 0.30, "fixed_price": 350.0,
+    {"key": "roof_cleaning",    "label": "Roof Cleaning",     "icon": "home",     "unit": "sqft",      "pricing_mode": "tiers", "price_per_sqft": 0.30, "fixed_price": 350.0,
      "tiers": [
          {"label": "Small House",  "max_sqft": 1200, "price": 350.0},
          {"label": "Medium House", "max_sqft": 1800, "price": 500.0},
@@ -597,25 +599,32 @@ DEFAULT_SERVICES: List[Dict[str, Any]] = [
          {"label": "XL House",     "max_sqft": 2999, "price": 820.0},
          {"label": "XXL House",    "max_sqft": 3999, "price": 1050.0},
      ]},
-    {"key": "concrete_cleaning","label": "Concrete / Driveway","icon": "square",     "pricing_mode": "tiers", "price_per_sqft": 0.15, "fixed_price": 200.0,
+    {"key": "concrete_cleaning","label": "Concrete / Driveway","icon": "square",  "unit": "sqft",      "pricing_mode": "tiers", "price_per_sqft": 0.15, "fixed_price": 200.0,
      "tiers": [
-         {"label": "Small House",  "max_sqft": 1200, "price": 200.0},
-         {"label": "Medium House", "max_sqft": 1800, "price": 280.0},
-         {"label": "Large House",  "max_sqft": 2500, "price": 360.0},
-         {"label": "XL House",     "max_sqft": 2999, "price": 440.0},
-         {"label": "XXL House",    "max_sqft": 3999, "price": 560.0},
+         {"label": "Small drive (<600 sqft)",   "max_sqft": 600,  "price": 200.0},
+         {"label": "Medium drive (600-1000)",   "max_sqft": 1000, "price": 280.0},
+         {"label": "Large drive (1000-1600)",   "max_sqft": 1600, "price": 360.0},
+         {"label": "XL drive (1600+)",          "max_sqft": 9999, "price": 440.0},
      ]},
-    {"key": "dryer_vent",       "label": "Dryer Vent Cleaning","icon": "wind",       "pricing_mode": "fixed", "price_per_sqft": 0.0,  "fixed_price": 89.0,
+    {"key": "dryer_vent",       "label": "Dryer Vent Cleaning","icon": "wind",    "unit": "none",      "pricing_mode": "fixed", "price_per_sqft": 0.0,  "fixed_price": 89.0,
      "tiers": []},
-    {"key": "deck_cleaning",    "label": "Deck Cleaning",     "icon": "trees",       "pricing_mode": "tiers", "price_per_sqft": 0.50, "fixed_price": 220.0,
+    {"key": "deck_cleaning",    "label": "Deck Cleaning",     "icon": "trees",    "unit": "sqft",      "pricing_mode": "tiers", "price_per_sqft": 0.85, "fixed_price": 220.0,
      "tiers": [
-         {"label": "Small Deck (<300 sqft)",  "max_sqft": 300,  "price": 220.0},
-         {"label": "Medium Deck (300-600 sqft)", "max_sqft": 600, "price": 360.0},
-         {"label": "Large Deck (600+ sqft)",  "max_sqft": 999999, "price": 520.0},
+         {"label": "Small Deck (<300 sqft)",     "max_sqft": 300,  "price": 220.0},
+         {"label": "Medium Deck (300-600 sqft)", "max_sqft": 600,  "price": 360.0},
+         {"label": "Large Deck (600+ sqft)",     "max_sqft": 9999, "price": 520.0},
      ]},
-    {"key": "fence_cleaning",   "label": "Fence Cleaning",    "icon": "fence",       "pricing_mode": "fixed", "price_per_sqft": 0.0,  "fixed_price": 280.0,
-     "tiers": []},
+    {"key": "fence_cleaning",   "label": "Fence Cleaning",    "icon": "fence",    "unit": "linear_ft", "pricing_mode": "tiers", "price_per_sqft": 2.50, "fixed_price": 280.0,
+     "tiers": [
+         {"label": "Up to 50 ft",   "max_sqft": 50,  "price": 180.0},
+         {"label": "51 – 100 ft",   "max_sqft": 100, "price": 280.0},
+         {"label": "101 – 200 ft",  "max_sqft": 200, "price": 420.0},
+         {"label": "201+ ft",       "max_sqft": 9999, "price": 600.0},
+     ]},
 ]
+
+# Sensible unit fallbacks for migration of existing docs missing the field
+SERVICE_UNIT_FALLBACKS = {s["key"]: s["unit"] for s in DEFAULT_SERVICES}
 
 DEFAULT_BUNDLES: List[Dict[str, Any]] = [
     {"key": "house_window", "label": "House + Window Cleaning",
@@ -646,31 +655,51 @@ async def get_pricing_doc() -> Dict[str, Any]:
     if not doc:
         await db.pricing_config.insert_one(dict(DEFAULT_PRICING_DOC))
         return dict(DEFAULT_PRICING_DOC)
-    # Migration: seed bundles if missing (for existing installs)
+    # Migration: seed bundles if missing
     if "bundles" not in doc:
         await db.pricing_config.update_one(
             {"id": "default"},
             {"$set": {"bundles": DEFAULT_BUNDLES}},
         )
         doc["bundles"] = DEFAULT_BUNDLES
+    # Migration: per-service units (schema v2)
+    services = doc.get("services") or []
+    if services and any("unit" not in s for s in services):
+        default_by_key = {s["key"]: s for s in DEFAULT_SERVICES}
+        for s in services:
+            if "unit" not in s:
+                s["unit"] = SERVICE_UNIT_FALLBACKS.get(s["key"], "sqft")
+            # If service is linear_ft but tiers look like sqft (max > 500), replace with linear_ft defaults
+            if s["unit"] == "linear_ft":
+                tiers = s.get("tiers") or []
+                if tiers and any(int(t.get("max_sqft") or 0) > 500 for t in tiers):
+                    fresh = default_by_key.get(s["key"])
+                    if fresh and fresh.get("tiers"):
+                        s["tiers"] = list(fresh["tiers"])
+                        s["price_per_sqft"] = fresh.get("price_per_sqft", s.get("price_per_sqft", 0))
+        await db.pricing_config.update_one(
+            {"id": "default"},
+            {"$set": {"services": services}},
+        )
+        doc["services"] = services
     return doc
 
-def compute_service_price(service: Dict[str, Any], sqft: int) -> float:
+def compute_service_price(service: Dict[str, Any], qty: int) -> float:
+    """qty = sqft or linear feet, depending on service.unit. Ignored for fixed-priced services."""
     mode = service.get("pricing_mode", "tiers")
     if mode == "fixed":
         return float(service.get("fixed_price") or 0)
     if mode == "sqft":
-        return round(float(service.get("price_per_sqft") or 0) * max(sqft, 0), 2)
-    # tiers — sort ascending defensively
+        return round(float(service.get("price_per_sqft") or 0) * max(qty, 0), 2)
+    # tiers — field name is `max_sqft` for legacy, but actually = max value of the service unit
     tiers = sorted(service.get("tiers") or [], key=lambda t: int(t.get("max_sqft") or 0))
     for t in tiers:
-        if sqft <= int(t.get("max_sqft", 0)):
+        if qty <= int(t.get("max_sqft", 0)):
             return float(t.get("price") or 0)
     if tiers:
         return float(tiers[-1].get("price") or 0)
-    # fallback to per-sqft rate if tiers are empty
     rate = float(service.get("price_per_sqft") or 0)
-    return round(rate * max(sqft, 0), 2) if rate > 0 else 0.0
+    return round(rate * max(qty, 0), 2) if rate > 0 else 0.0
 
 @api.get("/pricing/config")
 async def get_pricing_config():
@@ -721,7 +750,8 @@ def find_bundle(pricing: Dict[str, Any], key: Optional[str]) -> Optional[Dict[st
 # ---------------------------- Public Quote Submission ----------------------------
 class ResidentialQuoteIn(BaseModel):
     services: List[str]
-    sqft: int = Field(ge=100, le=20000)
+    sqft: Optional[int] = Field(default=None, ge=0, le=20000)  # legacy global field
+    measurements: Optional[Dict[str, int]] = None  # per-service qty (sqft or linear ft)
     bundle_key: Optional[str] = None
     first_name: str
     last_name: str
@@ -796,13 +826,25 @@ def _quote_html(title: str, fields: List[tuple], line_items: Optional[List[Dict[
 async def submit_residential_quote(req: ResidentialQuoteIn, background: BackgroundTasks):
     pricing = await get_pricing_doc()
     services_by_key = {s["key"]: s for s in pricing.get("services", [])}
+    measurements = dict(req.measurements or {})
+    legacy_sqft = int(req.sqft) if req.sqft is not None else 0
     line_items = []
+    measurements_out = {}
     for k in req.services:
         s = services_by_key.get(k)
         if not s:
             continue
-        price = compute_service_price(s, req.sqft)
-        line_items.append({"key": k, "label": s["label"], "price": round(price, 2)})
+        unit = s.get("unit", "sqft")
+        if unit == "none":
+            qty = 0
+        else:
+            qty = int(measurements.get(k) or 0)
+            # Fallback to legacy global sqft for sqft-unit services if no per-service value was sent
+            if qty == 0 and unit == "sqft" and legacy_sqft:
+                qty = legacy_sqft
+        price = compute_service_price(s, qty)
+        line_items.append({"key": k, "label": s["label"], "unit": unit, "qty": qty, "price": round(price, 2)})
+        measurements_out[k] = qty
     subtotal = sum(li["price"] for li in line_items)
 
     # Enforce minimum quote BEFORE discount so the saving is always real
@@ -833,7 +875,8 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         "business_name": "",
         "address": f"{req.street_address}, {req.city}, {req.postal_code}",
         "city": req.city,
-        "sqft": req.sqft,
+        "sqft": legacy_sqft,
+        "measurements": measurements_out,
         "services": req.services,
         "bundle_key": bundle.get("key") if bundle_valid else None,
         "bundle_label": bundle.get("label") if bundle_valid else None,
@@ -849,12 +892,15 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
     await db.demo_requests.insert_one(lead_doc)
 
     # fire-and-forget owner email
+    measurement_lines = ", ".join(
+        f"{li['label']}: {li['qty']} {li['unit']}" for li in line_items if li.get("unit") != "none"
+    ) or "—"
     fields = [
         ("Name", lead_doc["name"]),
         ("Email", req.email),
         ("Phone", req.phone),
         ("Address", lead_doc["address"]),
-        ("Square footage", f"{req.sqft} sqft"),
+        ("Measurements", measurement_lines),
         ("Email consent", "Yes" if req.email_ok else "No"),
         ("Notes", req.notes or "—"),
     ]
@@ -868,6 +914,7 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         "ok": True,
         "id": lead_doc["id"],
         "line_items": line_items,
+        "measurements": measurements_out,
         "bundle_key": lead_doc["bundle_key"],
         "bundle_label": lead_doc["bundle_label"],
         "discount": lead_doc["discount"],

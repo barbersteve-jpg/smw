@@ -4,10 +4,17 @@ import { toast } from "sonner";
 import { Plus, Trash2, Save } from "lucide-react";
 
 const MODES = [
-  { id: "tiers", label: "Tiered (by house size)" },
-  { id: "sqft", label: "Per-sqft rate" },
+  { id: "tiers", label: "Tiered (by quantity)" },
+  { id: "sqft", label: "Per-unit rate" },
   { id: "fixed", label: "Fixed price" },
 ];
+
+const UNITS = [
+  { id: "sqft", label: "Square feet", short: "sqft" },
+  { id: "linear_ft", label: "Linear feet", short: "lin ft" },
+  { id: "none", label: "Fixed / no measurement", short: "—" },
+];
+const UNIT_SHORT = Object.fromEntries(UNITS.map((u) => [u.id, u.short]));
 
 export default function PricingAdmin() {
   const [doc, setDoc] = useState(null);
@@ -78,39 +85,50 @@ export default function PricingAdmin() {
       </section>
 
       <div className="mt-8 space-y-5">
-        {doc.services.map((s, idx) => (
+        {doc.services.map((s, idx) => {
+          const unit = s.unit || "sqft";
+          const unitShort = UNIT_SHORT[unit] || "sqft";
+          return (
           <section key={s.key} className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
-            <header className="px-6 py-4 bg-firefox-deep text-white flex items-center justify-between">
+            <header className="px-6 py-4 bg-firefox-deep text-white flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <div className="font-display font-bold text-lg">{s.label}</div>
                 <div className="text-xs text-white/65">Key: {s.key}</div>
               </div>
-              <select value={s.pricing_mode} onChange={(e) => updateService(idx, { pricing_mode: e.target.value })}
-                className="text-sm rounded-md px-3 py-1.5 text-firefox-deep">
-                {MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-              </select>
+              <div className="flex items-center gap-2 flex-wrap">
+                <label className="text-[10px] uppercase tracking-widest text-white/65">Unit</label>
+                <select value={unit} onChange={(e) => updateService(idx, { unit: e.target.value, pricing_mode: e.target.value === "none" ? "fixed" : s.pricing_mode })}
+                  className="text-sm rounded-md px-3 py-1.5 text-firefox-deep" data-testid={`svc-unit-${s.key}`}>
+                  {UNITS.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
+                </select>
+                <label className="text-[10px] uppercase tracking-widest text-white/65 ml-2">Mode</label>
+                <select value={s.pricing_mode} onChange={(e) => updateService(idx, { pricing_mode: e.target.value })}
+                  className="text-sm rounded-md px-3 py-1.5 text-firefox-deep" data-testid={`svc-mode-${s.key}`}>
+                  {MODES.filter((m) => unit !== "none" || m.id === "fixed").map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </select>
+              </div>
             </header>
 
             <div className="p-6">
-              {s.pricing_mode === "fixed" && (
+              {(s.pricing_mode === "fixed" || unit === "none") && (
                 <div className="max-w-sm">
                   <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Fixed price ($)</label>
                   <input type="number" step="0.01" value={s.fixed_price} onChange={(e) => updateService(idx, { fixed_price: Number(e.target.value) })}
                     className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
                 </div>
               )}
-              {s.pricing_mode === "sqft" && (
+              {s.pricing_mode === "sqft" && unit !== "none" && (
                 <div className="max-w-sm">
-                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Price per sqft ($)</label>
+                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Price per {unitShort} ($)</label>
                   <input type="number" step="0.01" value={s.price_per_sqft} onChange={(e) => updateService(idx, { price_per_sqft: Number(e.target.value) })}
                     className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
                 </div>
               )}
-              {s.pricing_mode === "tiers" && (
+              {s.pricing_mode === "tiers" && unit !== "none" && (
                 <>
                   <div className="grid grid-cols-12 gap-2 text-xs font-semibold uppercase tracking-widest text-firefox-deep/55 mb-2 px-1">
                     <div className="col-span-5">Tier label</div>
-                    <div className="col-span-3">Max sqft</div>
+                    <div className="col-span-3">Max {unitShort}</div>
                     <div className="col-span-3">Price ($)</div>
                     <div className="col-span-1"></div>
                   </div>
@@ -126,7 +144,7 @@ export default function PricingAdmin() {
                   </div>
                   <button onClick={() => addTier(idx)} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-firefox-orange"><Plus size={14} /> Add tier</button>
                   <div className="mt-5 max-w-sm">
-                    <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Fallback per-sqft rate (used if no tier matches)</label>
+                    <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Fallback per-{unitShort} rate (used if no tier matches)</label>
                     <input type="number" step="0.01" value={s.price_per_sqft} onChange={(e) => updateService(idx, { price_per_sqft: Number(e.target.value) })}
                       className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
                   </div>
@@ -134,7 +152,8 @@ export default function PricingAdmin() {
               )}
             </div>
           </section>
-        ))}
+          );
+        })}
       </div>
 
       <div className="mt-12">

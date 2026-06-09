@@ -1,0 +1,47 @@
+{
+  "summary": "Tested per-service measurement feature end-to-end. Backend pytest (test_measurements.py): 8/9 passing. Verified GET /api/pricing/config returns 'unit' on every service (house/window/roof/concrete/deck=sqft, gutter/fence=linear_ft, dryer_vent=none); gutter tiers correctly seeded with linear_ft values (80/120/160/220/9999 -> 150/200/260/320/400); golden test house_washing=1800 + gutter_cleaning=120 + deck_cleaning=400 -> line_items $360/$200/$360, subtotal=920, tax=119.60, total=1039.60 CAD; legacy 'sqft' field still works for sqft-unit services and yields qty=0 for linear_ft (gutter falls to first tier $150 since qty<=80); dryer_vent ignores measurement and returns flat $89 (then floored by min_quote $240); non-admin PUT /api/pricing/config returns 401/403; admin can flip a service's unit and it persists; PUT validates bundle.service_keys and returns 400 for unknown keys. Frontend: /quote -> Residential -> select 3 services -> Step 2 renders per-service measurement rows with data-testid='measure-<key>' (verified for house_washing, gutter_cleaning, deck_cleaning), unit labels 'square feet' and 'linear feet' visible, LIVE PRICE updates per service ($360/$200/$360), live ESTIMATE TOTAL recomputes to $1039.60 (incl. HST). Continue button is correctly disabled when any qty=0 and enables once all filled. Bundle step is skipped (no superset bundle for these 3 services) -> jumps to Contact step. Contact step shows 'Your estimated total (incl. HST) $1039.60'. Backend Python test_measurements.py file added; existing test suites still in place.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/pricing/config (migration)", "issue": "fence_cleaning currently has tiers=[] and pricing_mode='fixed' in the live DB. The schema-v2 migration in get_pricing_doc() only swaps to linear_ft default tiers when existing tiers have max>500 (line 675); when tiers are empty it leaves them empty. Result: fence is unit='linear_ft' but with no tiers and fixed mode — so a fence quote returns $280 flat regardless of linear feet, violating the spec's '50/100/200/201+' tiers. Either (a) extend migration to seed default tiers when tiers is empty for linear_ft services, or (b) reset the live pricing_config doc."},
+      {"endpoint": "POST /api/public/quote/residential", "issue": "Legacy sqft fallback fires for linear_ft services too only in the sense that they get qty=0 and hit the first tier — for gutter that's $150 even when the customer never specified gutters' linear ft. That is the documented backward-compat behavior, but it silently charges $150 for 0 ft. Consider returning $0 when qty==0 for non-fixed services."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Quote contact step (Step 4)", "issue": "Inputs 'First name', 'Last name', 'Street address', 'Postal code' have NO name or data-testid attribute (Email + Primary phone have testable selectors and Phone/Email auto-filled in test). This blocks reliable Playwright automation of the full submit flow and is inconsistent with the explicit data-testid contract used at Step 2. Add data-testid='contact-first_name', 'contact-last_name', 'contact-street_address', 'contact-postal_code'.", "selector": "input[placeholder='First name *'] etc.", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Quote Step 2", "issues": ["Live preview at bottom is clean and aligns with per-service LIVE PRICE chips — looks good."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_measurements.py",
+    "/app/test_reports/pytest/measurements.xml",
+    "/app/backend/tests/test_bundles.py",
+    "/app/backend/tests/test_quote_pricing.py"
+  ],
+  "action_items": [
+    "Fix fence_cleaning migration in get_pricing_doc(): if unit=='linear_ft' AND (tiers is empty OR pricing_mode=='fixed' with no proper tiers), copy default linear_ft tiers + set pricing_mode='tiers'. Or one-off: drop the pricing_config doc so DEFAULT_SERVICES re-seeds.",
+    "Add data-testid attributes to contact form inputs at Step 4 (first_name, last_name, street_address, postal_code) to match the data-testid contract already used in Step 2 measure inputs.",
+    "(Optional) Make per-service price $0 when qty==0 for non-fixed services rather than first-tier price (avoids charging $150 for a 0 ft gutter).",
+    "(Optional) Carried forward from iter 4: equalize bundle card heights; add role==admin guard to /api/leads."
+  ],
+  "critical_code_review_comments": [
+    "server.py line 673-679 migration is too narrow: condition `any(int(t.get('max_sqft') or 0) > 500 for t in tiers)` fails when tiers is [] (empty), so linear_ft services that previously got their tiers wiped or sat in fixed mode never get the new tiers. Add `if not tiers: s['tiers'] = list(fresh['tiers']); s['pricing_mode']='tiers'`.",
+    "compute_service_price() returns the first-tier price when qty==0 (because qty<=max_sqft of first tier). Likely unintended for linear_ft fallback case; consider an explicit `if qty == 0 and mode != 'fixed': return 0.0`.",
+    "Quote.jsx contact-step inputs miss data-testid (Step 2 has them, Step 4 does not) — testability regression.",
+    "ResidentialQuoteIn.sqft has ge=0/le=20000 but measurements dict values are not bounded; an attacker can post measurements={house_washing: 10**9} and tier lookup will simply return the last tier price — harmless but worth validating to <=20000 per value."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_measurements.py (new — 9 tests)"
+  ],
+  "success_rate": {"backend": "89% (8/9 — fence tier seeding fails)", "frontend": "Step 1, Step 2 measurements UI, live preview, bundle-skip routing — 100% on tested flows; Step 4 submit not auto-verifiable due to missing testids."},
+  "test_credentials": "Owner: steve@simcoemobilewash.com / Harman68# (from /app/memory/test_credentials.md). Auth login verified 200.",
+  "seed_data_creation": "test_measurements.py POSTs ephemeral /api/public/quote/residential leads (TEST_Measure first_name) — they persist in db.demo_requests and can be cleaned via /dashboard/leads.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Use pytest /app/backend/tests/test_measurements.py for the canonical golden math (house 1800 + gutter 120 + deck 400 = $1039.60 CAD). Live fence_cleaning DB is corrupt (tiers=[] + mode='fixed') — once main agent fixes the migration, re-run test_fence_linear_ft_tiers. Step 2 testids: measure-house_washing, measure-gutter_cleaning, measure-window_cleaning, measure-deck_cleaning, measure-roof_cleaning, measure-concrete_cleaning, measure-fence_cleaning. quote-step1-next, quote-step2-next exist. Step 4 contact inputs need testids added.",
+  "rca_of_the_issue": "Fence linear_ft tiers missing — RCA: pricing_config doc was written by an earlier iteration that had fence_cleaning with empty tiers (pricing_mode=fixed). Schema-v2 migration only triggers when (a) 'unit' field missing on a service OR (b) existing linear_ft tiers have max_sqft>500. Because tiers=[] satisfies neither condition for replacement, the seed never ran for fence. Mitigation: drop pricing_config doc OR extend migration condition `if s['unit']=='linear_ft' and (not s.get('tiers') or any(t['max_sqft']>500))`. Reproduction: curl GET /api/pricing/config | jq '.services[]|select(.key==\"fence_cleaning\")' shows tiers:[]."
+}

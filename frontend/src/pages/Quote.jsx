@@ -7,15 +7,13 @@ import { BIZ } from "@/constants/business";
 
 const ICONS = { home: Home, droplets: Droplets, sparkles: Sparkles, square: Square, wind: Wind, trees: Trees, fence: Shrub };
 
-const SQFT_TIERS = [
-  { label: "Small House", max_sqft: 1200, value: 1200 },
-  { label: "Medium House", max_sqft: 1800, value: 1800 },
-  { label: "Large House", max_sqft: 2500, value: 2500 },
-  { label: "XL House", max_sqft: 2999, value: 2999 },
-  { label: "XXL House (3,000+ sqft)", max_sqft: 3999, value: 3999 },
-];
-
 const FREQUENCIES = ["one-time", "weekly", "bi-weekly", "monthly"];
+
+const UNIT_LABEL = {
+  sqft: { full: "square feet", short: "sqft", placeholder: "e.g. 1800", help: "Enter the building's exterior square footage." },
+  linear_ft: { full: "linear feet", short: "lin ft", placeholder: "e.g. 120", help: "Enter total linear feet (perimeter)." },
+  none: { full: "fixed price", short: "", placeholder: "", help: "Flat-rate service, no measurement needed." },
+};
 
 const Step = ({ n, label, active, done }) => (
   <div className="flex items-center gap-2">
@@ -32,8 +30,7 @@ export default function Quote() {
   const [kind, setKind] = useState(null); // 'residential' | 'commercial'
   const [step, setStep] = useState(0); // 0=choose, 1=services, 2=property, 25=bundles, 3=contact, 4=result
   const [services, setServices] = useState([]); // keys
-  const [sqft, setSqft] = useState(1800);
-  const [useCustomSqft, setUseCustomSqft] = useState(false);
+  const [measurements, setMeasurements] = useState({}); // {service_key: qty}
   const [bundleKey, setBundleKey] = useState(null);
   const [contact, setContact] = useState({
     first_name: "", last_name: "", email: "", phone: "",
@@ -48,13 +45,15 @@ export default function Quote() {
   const enabledServices = pricing?.services || [];
   const toggleService = (key) => setServices((s) => s.includes(key) ? s.filter((k) => k !== key) : [...s, key]);
 
-  // Helper: price one service at sqft
+  // Helper: price one service at its own measurement
   const priceFor = (s) => {
     if (!s) return 0;
-    if (s.pricing_mode === "fixed") return Number(s.fixed_price || 0);
-    if (s.pricing_mode === "sqft") return Number(s.price_per_sqft || 0) * (sqft || 0);
+    const unit = s.unit || "sqft";
+    if (s.pricing_mode === "fixed" || unit === "none") return Number(s.fixed_price || 0);
+    const qty = Number(measurements[s.key] || 0);
+    if (s.pricing_mode === "sqft") return Number(s.price_per_sqft || 0) * qty;
     const sorted = [...(s.tiers || [])].sort((a, b) => Number(a.max_sqft) - Number(b.max_sqft));
-    const t = sorted.find((x) => sqft <= Number(x.max_sqft));
+    const t = sorted.find((x) => qty <= Number(x.max_sqft));
     return t ? Number(t.price) : Number(sorted.slice(-1)[0]?.price || 0);
   };
 
@@ -69,7 +68,10 @@ export default function Quote() {
       // Bundle must include ALL of user's selection (superset or equal) and have valid services
       const isSuperset = [...selectedSet].every((k) => bundleSet.has(k));
       if (!isSuperset) continue;
-      const items = (b.service_keys || []).map((k) => ({ key: k, label: map[k]?.label || k, price: Math.round(priceFor(map[k]) * 100) / 100 }));
+      const items = (b.service_keys || []).map((k) => {
+        const sv = map[k];
+        return { key: k, label: sv?.label || k, unit: sv?.unit || "sqft", qty: Number(measurements[k] || 0), price: Math.round(priceFor(sv) * 100) / 100 };
+      });
       const original = items.reduce((s, i) => s + i.price, 0);
       const dtype = (b.discount_type || "percent").toLowerCase();
       const dval = Number(b.discount_value || 0);
@@ -80,7 +82,8 @@ export default function Quote() {
     // Sort: current selection match first, then by savings desc
     out.sort((a, b) => (b.discount - a.discount));
     return out;
-  }, [pricing, services, sqft]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pricing, services, measurements]);
 
   // Live preview total for residential (applies selected bundle discount if any)
   const livePreview = useMemo(() => {
@@ -114,10 +117,19 @@ export default function Quote() {
     const tax = subtotal * Number(pricing.tax_rate || 0);
     return { items, discount, bundle, subtotal, tax, total: subtotal + tax };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, services, sqft, pricing, enabledServices, bundleKey]);
+  }, [kind, services, measurements, pricing, enabledServices, bundleKey]);
 
   const canProceed1 = services.length > 0;
-  const canProceed2 = kind === "residential" ? sqft >= 100 : true;
+  // Step 2 valid when every non-fixed selected service has a qty > 0
+  const canProceed2 = kind === "residential"
+    ? services.every((k) => {
+        const s = enabledServices.find((x) => x.key === k);
+        if (!s) return false;
+        const unit = s.unit || "sqft";
+        if (unit === "none" || s.pricing_mode === "fixed") return true;
+        return Number(measurements[k] || 0) > 0;
+      })
+    : true;
   const canProceed3 = contact.first_name && contact.last_name && contact.email && contact.phone && contact.street_address && contact.postal_code && (kind !== "commercial" || commercial.company_name);
 
   const submit = async () => {
@@ -125,7 +137,7 @@ export default function Quote() {
     try {
       if (kind === "residential") {
         const { data } = await api.post("/public/quote/residential", {
-          services, sqft, bundle_key: bundleKey, ...contact,
+          services, measurements, bundle_key: bundleKey, ...contact,
         });
         setResult({ kind, ...data });
       } else {
@@ -269,30 +281,50 @@ export default function Quote() {
               <button onClick={() => setStep(1)} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
               <span className="label-eyebrow text-firefox-blue">Property information</span>
             </div>
-            <h2 className="font-display font-black text-3xl text-firefox-deep">How big is your property?</h2>
-            <p className="text-firefox-deep/65 mt-1 text-sm">Pick the closest size — we&apos;ll confirm during the site visit.</p>
+            <h2 className="font-display font-black text-3xl text-firefox-deep">Enter your measurements</h2>
+            <p className="text-firefox-deep/65 mt-1 text-sm">Approximate is fine — we&apos;ll confirm during the site visit.</p>
 
-            <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {SQFT_TIERS.map((t) => (
-                <button key={t.label} data-testid={`sqft-${t.value}`} onClick={() => { setSqft(t.value); setUseCustomSqft(false); }}
-                  className={`text-left rounded-md border-2 p-4 transition ${sqft === t.value && !useCustomSqft ? "border-firefox-orange bg-firefox-orange/5" : "border-firefox-deep/10 hover:border-firefox-deep/30"}`}>
-                  <div className="font-display font-bold text-firefox-deep">{t.label}</div>
-                  <div className="text-xs text-firefox-deep/55 mt-1">Up to {t.max_sqft.toLocaleString()} sqft</div>
-                </button>
-              ))}
-              <button onClick={() => setUseCustomSqft(true)}
-                className={`text-left rounded-md border-2 p-4 transition ${useCustomSqft ? "border-firefox-orange bg-firefox-orange/5" : "border-firefox-deep/10 hover:border-firefox-deep/30"}`}>
-                <div className="font-display font-bold text-firefox-deep">Custom</div>
-                <div className="text-xs text-firefox-deep/55 mt-1">Enter exact square footage</div>
-              </button>
+            <div className="mt-6 space-y-4">
+              {services.map((k) => {
+                const s = enabledServices.find((x) => x.key === k);
+                if (!s) return null;
+                const unit = s.unit || "sqft";
+                const meta = UNIT_LABEL[unit] || UNIT_LABEL.sqft;
+                const qty = measurements[k] || "";
+                const fixed = unit === "none" || s.pricing_mode === "fixed";
+                const livePrice = priceFor(s);
+                return (
+                  <div key={k} className="rounded-xl border border-firefox-deep/10 p-5">
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div>
+                        <div className="font-display font-bold text-lg text-firefox-deep">{s.label}</div>
+                        <div className="text-xs text-firefox-deep/55 mt-0.5">{fixed ? "Flat-rate service" : meta.help}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] uppercase tracking-widest text-firefox-deep/50">Live price</div>
+                        <div className="font-display font-black text-xl text-firefox-orange">${livePrice.toFixed(2)}</div>
+                      </div>
+                    </div>
+                    {!fixed && (
+                      <div className="mt-4 flex items-center gap-3">
+                        <input
+                          data-testid={`measure-${k}`}
+                          type="number"
+                          min={1}
+                          step={1}
+                          inputMode="numeric"
+                          placeholder={meta.placeholder}
+                          value={qty}
+                          onChange={(e) => setMeasurements((m) => ({ ...m, [k]: Math.max(0, Number(e.target.value || 0)) }))}
+                          className="w-48 px-3 py-2.5 rounded-md border border-firefox-deep/15"
+                        />
+                        <span className="text-sm font-semibold text-firefox-deep/65">{meta.full}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-            {useCustomSqft && (
-              <div className="mt-4">
-                <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Building square footage</label>
-                <input data-testid="sqft-custom-input" type="number" min={100} max={20000} value={sqft} onChange={(e) => setSqft(Math.max(100, Number(e.target.value || 0)))}
-                  className="mt-1.5 w-48 px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              </div>
-            )}
 
             {livePreview && livePreview.items.length > 0 && (
               <div className="mt-7 p-5 rounded-xl bg-firefox-deep/[0.03] border border-firefox-deep/10">
@@ -303,7 +335,7 @@ export default function Quote() {
                   ))}
                 </div>
                 <div className="mt-3 pt-3 border-t border-firefox-deep/10 flex justify-between items-baseline">
-                  <span className="text-sm text-firefox-deep/65">Estimated total (incl. tax)</span>
+                  <span className="text-sm text-firefox-deep/65">Estimated total (incl. HST)</span>
                   <span className="font-display font-black text-2xl text-firefox-orange">${livePreview.total.toFixed(2)}</span>
                 </div>
                 <p className="text-xs text-firefox-deep/50 mt-2">Final price confirmed after a quick site visit or photos.</p>
@@ -483,7 +515,7 @@ export default function Quote() {
 
             {result.kind === "residential" ? (
               <>
-                <p className="text-firefox-deep/65 mt-2">Estimated total based on {sqft.toLocaleString()} sqft. We&apos;ll confirm during a quick site visit.</p>
+                <p className="text-firefox-deep/65 mt-2">Estimated total based on the measurements you provided. We&apos;ll confirm during a quick site visit.</p>
                 <div className="mt-7 max-w-md mx-auto text-left">
                   {result.bundle_label && (
                     <div className="mb-4 rounded-md bg-firefox-orange/10 border border-firefox-orange/30 px-3 py-2 text-sm font-semibold text-firefox-orange">
@@ -492,7 +524,15 @@ export default function Quote() {
                   )}
                   <div className="space-y-2">
                     {result.line_items.map((i) => (
-                      <div key={i.label} className="flex justify-between text-sm"><span className="text-firefox-deep/75">{i.label}</span><span className="font-semibold text-firefox-deep">${i.price.toFixed(2)}</span></div>
+                      <div key={i.label} className="flex justify-between text-sm">
+                        <span className="text-firefox-deep/75">
+                          {i.label}
+                          {i.unit && i.unit !== "none" && i.qty > 0 && (
+                            <span className="text-firefox-deep/45 ml-1.5 text-xs">({i.qty.toLocaleString()} {(UNIT_LABEL[i.unit] || {}).short})</span>
+                          )}
+                        </span>
+                        <span className="font-semibold text-firefox-deep">${i.price.toFixed(2)}</span>
+                      </div>
                     ))}
                   </div>
                   <div className="mt-4 pt-4 border-t border-firefox-deep/10 space-y-1">
