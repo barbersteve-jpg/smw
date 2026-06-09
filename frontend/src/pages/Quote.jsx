@@ -30,10 +30,11 @@ export default function Quote() {
   const nav = useNavigate();
   const [pricing, setPricing] = useState(null);
   const [kind, setKind] = useState(null); // 'residential' | 'commercial'
-  const [step, setStep] = useState(0); // 0=choose, 1=services, 2=property, 3=contact, 4=result
+  const [step, setStep] = useState(0); // 0=choose, 1=services, 2=property, 25=bundles, 3=contact, 4=result
   const [services, setServices] = useState([]); // keys
   const [sqft, setSqft] = useState(1800);
   const [useCustomSqft, setUseCustomSqft] = useState(false);
+  const [bundleKey, setBundleKey] = useState(null);
   const [contact, setContact] = useState({
     first_name: "", last_name: "", email: "", phone: "",
     street_address: "", city: BIZ.cities[0], postal_code: "", email_ok: true, notes: "",
@@ -47,7 +48,41 @@ export default function Quote() {
   const enabledServices = pricing?.services || [];
   const toggleService = (key) => setServices((s) => s.includes(key) ? s.filter((k) => k !== key) : [...s, key]);
 
-  // Live preview total for residential
+  // Helper: price one service at sqft
+  const priceFor = (s) => {
+    if (!s) return 0;
+    if (s.pricing_mode === "fixed") return Number(s.fixed_price || 0);
+    if (s.pricing_mode === "sqft") return Number(s.price_per_sqft || 0) * (sqft || 0);
+    const sorted = [...(s.tiers || [])].sort((a, b) => Number(a.max_sqft) - Number(b.max_sqft));
+    const t = sorted.find((x) => sqft <= Number(x.max_sqft));
+    return t ? Number(t.price) : Number(sorted.slice(-1)[0]?.price || 0);
+  };
+
+  // Bundles where ALL bundle services overlap with user's selection — show ones that ADD value (more services than user has)
+  const matchingBundles = useMemo(() => {
+    if (!pricing || !services.length) return [];
+    const map = Object.fromEntries((pricing.services || []).map((s) => [s.key, s]));
+    const selectedSet = new Set(services);
+    const out = [];
+    for (const b of (pricing.bundles || [])) {
+      const bundleSet = new Set(b.service_keys || []);
+      // Bundle must include ALL of user's selection (superset or equal) and have valid services
+      const isSuperset = [...selectedSet].every((k) => bundleSet.has(k));
+      if (!isSuperset) continue;
+      const items = (b.service_keys || []).map((k) => ({ key: k, label: map[k]?.label || k, price: Math.round(priceFor(map[k]) * 100) / 100 }));
+      const original = items.reduce((s, i) => s + i.price, 0);
+      const dtype = (b.discount_type || "percent").toLowerCase();
+      const dval = Number(b.discount_value || 0);
+      const discount = Math.min(original, dtype === "percent" ? Math.round(original * (dval / 100) * 100) / 100 : Math.round(dval * 100) / 100);
+      const bundle_total = Math.round((original - discount) * 100) / 100;
+      out.push({ ...b, items, original, discount, bundle_total, is_current: bundleSet.size === selectedSet.size });
+    }
+    // Sort: current selection match first, then by savings desc
+    out.sort((a, b) => (b.discount - a.discount));
+    return out;
+  }, [pricing, services, sqft]);
+
+  // Live preview total for residential (applies selected bundle discount if any)
   const livePreview = useMemo(() => {
     if (kind !== "residential" || !pricing) return null;
     const map = Object.fromEntries(enabledServices.map((s) => [s.key, s]));
@@ -55,20 +90,31 @@ export default function Quote() {
     const items = [];
     for (const k of services) {
       const s = map[k]; if (!s) continue;
-      let p = 0;
-      if (s.pricing_mode === "fixed") p = Number(s.fixed_price || 0);
-      else if (s.pricing_mode === "sqft") p = Number(s.price_per_sqft || 0) * (sqft || 0);
-      else {
-        const t = (s.tiers || []).find((t) => sqft <= Number(t.max_sqft));
-        p = t ? Number(t.price) : Number((s.tiers || []).slice(-1)[0]?.price || 0);
-      }
+      const p = priceFor(s);
       items.push({ label: s.label, price: Math.round(p * 100) / 100 });
       subtotal += p;
     }
+    // apply bundle discount if applicable
+    let discount = 0;
+    let bundle = null;
+    if (bundleKey) {
+      bundle = (pricing.bundles || []).find((b) => b.key === bundleKey);
+      if (bundle) {
+        const needed = new Set(bundle.service_keys || []);
+        const has = services.length && [...needed].every((k) => services.includes(k));
+        if (has) {
+          const dtype = (bundle.discount_type || "percent").toLowerCase();
+          const dval = Number(bundle.discount_value || 0);
+          discount = Math.min(subtotal, dtype === "percent" ? subtotal * (dval / 100) : dval);
+          subtotal = subtotal - discount;
+        }
+      }
+    }
     subtotal = Math.max(subtotal, items.length ? Number(pricing.min_quote || 0) : 0);
     const tax = subtotal * Number(pricing.tax_rate || 0);
-    return { items, subtotal, tax, total: subtotal + tax };
-  }, [kind, services, sqft, pricing, enabledServices]);
+    return { items, discount, bundle, subtotal, tax, total: subtotal + tax };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, services, sqft, pricing, enabledServices, bundleKey]);
 
   const canProceed1 = services.length > 0;
   const canProceed2 = kind === "residential" ? sqft >= 100 : true;
@@ -79,7 +125,7 @@ export default function Quote() {
     try {
       if (kind === "residential") {
         const { data } = await api.post("/public/quote/residential", {
-          services, sqft, ...contact,
+          services, sqft, bundle_key: bundleKey, ...contact,
         });
         setResult({ kind, ...data });
       } else {
@@ -102,6 +148,14 @@ export default function Quote() {
       toast.error(formatApiError(e.response?.data?.detail) || "Submission failed.");
     } finally { setSubmitting(false); }
   };
+
+  // Accept a bundle: expand services to bundle's services + remember key, then go to contact
+  const acceptBundle = (b) => {
+    setServices(b.service_keys || []);
+    setBundleKey(b.key);
+    setStep(3);
+  };
+  const skipBundle = () => { setBundleKey(null); setStep(3); };
 
   // ---------------- UI ----------------
   return (
@@ -127,8 +181,20 @@ export default function Quote() {
             <Step n={1} label="Services" active={step === 1} done={step > 1} />
             <div className="h-px w-8 bg-firefox-deep/15" />
             <Step n={2} label={kind === "residential" ? "Property" : "Business"} active={step === 2} done={step > 2} />
-            <div className="h-px w-8 bg-firefox-deep/15" />
-            <Step n={3} label="Contact" active={step === 3} done={step > 3} />
+            {kind === "residential" && (
+              <>
+                <div className="h-px w-8 bg-firefox-deep/15" />
+                <Step n={3} label="Bundle" active={step === 25} done={step > 25 && step !== 2} />
+                <div className="h-px w-8 bg-firefox-deep/15" />
+                <Step n={4} label="Contact" active={step === 3} done={step > 3} />
+              </>
+            )}
+            {kind === "commercial" && (
+              <>
+                <div className="h-px w-8 bg-firefox-deep/15" />
+                <Step n={3} label="Contact" active={step === 3} done={step > 3} />
+              </>
+            )}
           </div>
         )}
 
@@ -245,9 +311,76 @@ export default function Quote() {
             )}
 
             <div className="mt-7 flex justify-end">
-              <button data-testid="quote-step2-next" disabled={!canProceed2} onClick={() => setStep(3)}
+              <button data-testid="quote-step2-next" disabled={!canProceed2} onClick={() => setStep(kind === "residential" && matchingBundles.length > 0 ? 25 : 3)}
                 className="btn-primary disabled:opacity-40 disabled:cursor-not-allowed px-6 py-3 rounded-md font-bold inline-flex items-center gap-2">
                 Continue <ArrowRight size={16} />
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* STEP 2.5 — BUNDLE AND SAVE */}
+        {step === 25 && kind === "residential" && (
+          <section className="rounded-2xl border border-firefox-deep/10 bg-white p-7">
+            <div className="flex items-center justify-between mb-5">
+              <button onClick={() => setStep(2)} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
+              <span className="label-eyebrow text-firefox-orange">Bundle &amp; Save</span>
+            </div>
+            <h2 className="font-display font-black text-3xl text-firefox-deep">Save more when you bundle</h2>
+            <p className="text-firefox-deep/65 mt-1 text-sm">Add a few more services and unlock a discount — or continue with what you picked.</p>
+
+            <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {matchingBundles.map((b) => (
+                <article key={b.key} className={`relative rounded-2xl border-2 p-6 flex flex-col bg-white card-lift ${b.badge ? "border-firefox-orange" : "border-firefox-deep/10"}`}>
+                  {b.badge && (
+                    <span className="absolute -top-3 left-6 bg-firefox-orange text-white text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded-full">
+                      {b.badge}
+                    </span>
+                  )}
+                  <div className="inline-flex items-center self-start bg-firefox-orange/15 text-firefox-orange text-xs font-bold uppercase tracking-widest rounded-full px-3 py-1">
+                    You save ${b.discount.toFixed(2)}
+                  </div>
+                  <h3 className="font-display font-black text-xl text-firefox-deep mt-4">{b.label}</h3>
+
+                  <ul className="mt-4 space-y-2 flex-1">
+                    {b.items.map((it) => (
+                      <li key={it.key} className="flex items-center justify-between text-sm">
+                        <span className="flex items-center gap-2 text-firefox-deep">
+                          <Check size={14} className="text-firefox-orange" />
+                          {it.label}
+                        </span>
+                        <span className="text-firefox-deep/55 text-xs">${it.price.toFixed(2)}</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="mt-5 pt-4 border-t border-firefox-deep/10">
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-xs text-firefox-deep/55">Original</span>
+                      <span className="text-firefox-deep/55 text-sm line-through">${b.original.toFixed(2)}</span>
+                    </div>
+                    <div className="flex items-baseline justify-between mt-1">
+                      <span className="text-sm font-semibold text-firefox-deep">Bundle price</span>
+                      <span className="font-display font-black text-3xl text-firefox-orange">${b.bundle_total.toFixed(2)}</span>
+                    </div>
+                    <p className="text-[10px] uppercase tracking-widest text-firefox-deep/45 mt-1">Before tax</p>
+                  </div>
+
+                  <button data-testid={`bundle-select-${b.key}`} onClick={() => acceptBundle(b)}
+                    className="mt-5 w-full btn-secondary py-3 rounded-md font-bold inline-flex items-center justify-center gap-2">
+                    Select bundle <ArrowRight size={16} />
+                  </button>
+                </article>
+              ))}
+            </div>
+
+            <div className="mt-8 flex flex-col sm:flex-row gap-3 items-center justify-between p-5 rounded-xl bg-firefox-deep/[0.03] border border-firefox-deep/10">
+              <div>
+                <div className="font-display font-bold text-firefox-deep">No thanks — continue with my selection</div>
+                <div className="text-xs text-firefox-deep/55 mt-0.5">Stick with what you picked at full price.</div>
+              </div>
+              <button data-testid="bundle-skip" onClick={skipBundle} className="px-5 py-2.5 rounded-md text-sm font-bold border-2 border-firefox-deep/15 text-firefox-deep hover:border-firefox-orange hover:text-firefox-orange transition">
+                Continue without bundle
               </button>
             </div>
           </section>
@@ -299,7 +432,7 @@ export default function Quote() {
         {step === 3 && (
           <section className="rounded-2xl border border-firefox-deep/10 bg-white p-7">
             <div className="flex items-center justify-between mb-5">
-              <button onClick={() => setStep(2)} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
+              <button onClick={() => setStep(kind === "residential" && matchingBundles.length > 0 ? 25 : 2)} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
               <span className="label-eyebrow text-firefox-blue">Contact information</span>
             </div>
             <h2 className="font-display font-black text-3xl text-firefox-deep">Where should we send the quote?</h2>
@@ -352,12 +485,20 @@ export default function Quote() {
               <>
                 <p className="text-firefox-deep/65 mt-2">Estimated total based on {sqft.toLocaleString()} sqft. We&apos;ll confirm during a quick site visit.</p>
                 <div className="mt-7 max-w-md mx-auto text-left">
+                  {result.bundle_label && (
+                    <div className="mb-4 rounded-md bg-firefox-orange/10 border border-firefox-orange/30 px-3 py-2 text-sm font-semibold text-firefox-orange">
+                      Bundle applied: {result.bundle_label} (saved ${(result.discount || 0).toFixed(2)})
+                    </div>
+                  )}
                   <div className="space-y-2">
                     {result.line_items.map((i) => (
                       <div key={i.label} className="flex justify-between text-sm"><span className="text-firefox-deep/75">{i.label}</span><span className="font-semibold text-firefox-deep">${i.price.toFixed(2)}</span></div>
                     ))}
                   </div>
                   <div className="mt-4 pt-4 border-t border-firefox-deep/10 space-y-1">
+                    {result.discount > 0 && (
+                      <div className="flex justify-between text-sm text-firefox-orange font-semibold"><span>Bundle discount</span><span>− ${result.discount.toFixed(2)}</span></div>
+                    )}
                     <div className="flex justify-between text-sm text-firefox-deep/65"><span>Subtotal</span><span>${result.subtotal.toFixed(2)}</span></div>
                     <div className="flex justify-between text-sm text-firefox-deep/65"><span>HST</span><span>${result.tax.toFixed(2)}</span></div>
                     <div className="flex justify-between items-baseline mt-2">

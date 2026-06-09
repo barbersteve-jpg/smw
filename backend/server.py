@@ -617,12 +617,28 @@ DEFAULT_SERVICES: List[Dict[str, Any]] = [
      "tiers": []},
 ]
 
+DEFAULT_BUNDLES: List[Dict[str, Any]] = [
+    {"key": "house_window", "label": "House + Window Cleaning",
+     "service_keys": ["house_washing", "window_cleaning"],
+     "discount_type": "percent", "discount_value": 10.0, "badge": ""},
+    {"key": "house_window_gutter", "label": "House, Window + Gutters",
+     "service_keys": ["house_washing", "window_cleaning", "gutter_cleaning"],
+     "discount_type": "percent", "discount_value": 12.0, "badge": "Most Popular"},
+    {"key": "exterior_complete", "label": "Complete Exterior Package",
+     "service_keys": ["house_washing", "window_cleaning", "gutter_cleaning", "dryer_vent"],
+     "discount_type": "percent", "discount_value": 8.0, "badge": "Best Value"},
+    {"key": "house_concrete", "label": "House + Concrete Refresh",
+     "service_keys": ["house_washing", "concrete_cleaning"],
+     "discount_type": "percent", "discount_value": 10.0, "badge": ""},
+]
+
 DEFAULT_PRICING_DOC = {
     "id": "default",
     "currency": "CAD",
     "tax_rate": 0.13,
     "min_quote": 240.0,
     "services": DEFAULT_SERVICES,
+    "bundles": DEFAULT_BUNDLES,
 }
 
 async def get_pricing_doc() -> Dict[str, Any]:
@@ -630,6 +646,13 @@ async def get_pricing_doc() -> Dict[str, Any]:
     if not doc:
         await db.pricing_config.insert_one(dict(DEFAULT_PRICING_DOC))
         return dict(DEFAULT_PRICING_DOC)
+    # Migration: seed bundles if missing (for existing installs)
+    if "bundles" not in doc:
+        await db.pricing_config.update_one(
+            {"id": "default"},
+            {"$set": {"bundles": DEFAULT_BUNDLES}},
+        )
+        doc["bundles"] = DEFAULT_BUNDLES
     return doc
 
 def compute_service_price(service: Dict[str, Any], sqft: int) -> float:
@@ -655,14 +678,38 @@ async def get_pricing_config():
 
 @api.put("/pricing/config")
 async def update_pricing_config(payload: Dict[str, Any], user: dict = Depends(require_admin)):
-    allowed = {k: v for k, v in payload.items() if k in {"currency", "tax_rate", "min_quote", "services"}}
+    allowed = {k: v for k, v in payload.items() if k in {"currency", "tax_rate", "min_quote", "services", "bundles"}}
     await db.pricing_config.update_one({"id": "default"}, {"$set": allowed}, upsert=True)
     return await get_pricing_doc()
+
+
+def apply_bundle_discount(subtotal: float, bundle: Optional[Dict[str, Any]]) -> tuple:
+    """Returns (discount_amount, discounted_subtotal)."""
+    if not bundle:
+        return 0.0, subtotal
+    dtype = (bundle.get("discount_type") or "percent").lower()
+    value = float(bundle.get("discount_value") or 0)
+    if dtype == "percent":
+        disc = round(subtotal * (value / 100.0), 2)
+    else:
+        disc = round(value, 2)
+    disc = min(disc, subtotal)
+    return disc, round(subtotal - disc, 2)
+
+
+def find_bundle(pricing: Dict[str, Any], key: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not key:
+        return None
+    for b in (pricing.get("bundles") or []):
+        if b.get("key") == key:
+            return b
+    return None
 
 # ---------------------------- Public Quote Submission ----------------------------
 class ResidentialQuoteIn(BaseModel):
     services: List[str]
     sqft: int = Field(ge=100, le=20000)
+    bundle_key: Optional[str] = None
     first_name: str
     last_name: str
     email: EmailStr
@@ -744,6 +791,18 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         price = compute_service_price(s, req.sqft)
         line_items.append({"key": k, "label": s["label"], "price": round(price, 2)})
     subtotal = sum(li["price"] for li in line_items)
+
+    # Bundle discount if applicable + bundle services fully covered by selection
+    bundle = find_bundle(pricing, req.bundle_key) if req.bundle_key else None
+    bundle_valid = False
+    discount = 0.0
+    if bundle:
+        needed = set(bundle.get("service_keys") or [])
+        chosen = set(req.services)
+        if needed.issubset(chosen):
+            bundle_valid = True
+            discount, subtotal = apply_bundle_discount(subtotal, bundle)
+
     subtotal = max(subtotal, float(pricing.get("min_quote") or 0)) if line_items else 0.0
     tax = round(subtotal * float(pricing.get("tax_rate") or 0), 2)
     total = round(subtotal + tax, 2)
@@ -760,6 +819,9 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         "city": req.city,
         "sqft": req.sqft,
         "services": req.services,
+        "bundle_key": bundle.get("key") if bundle_valid else None,
+        "bundle_label": bundle.get("label") if bundle_valid else None,
+        "discount": round(discount, 2),
         "line_items": line_items,
         "subtotal": round(subtotal, 2),
         "tax": tax,
@@ -790,6 +852,9 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         "ok": True,
         "id": lead_doc["id"],
         "line_items": line_items,
+        "bundle_key": lead_doc["bundle_key"],
+        "bundle_label": lead_doc["bundle_label"],
+        "discount": lead_doc["discount"],
         "subtotal": round(subtotal, 2),
         "tax": tax,
         "total": total,

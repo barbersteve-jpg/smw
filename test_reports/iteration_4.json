@@ -1,0 +1,46 @@
+{
+  "summary": "Tested 'Bundle & Save' upsell system end-to-end. Backend: 39/39 pytest passing (added 8 new tests in /app/backend/tests/test_bundles.py: GET /api/pricing/config exposes 4 DEFAULT_BUNDLES with correct discount_type/value/badges/service_keys; PUT bundles requires admin (403 for non-admin), admin add+persist+restore round-trip; residential math at sqft=1800 for house_washing+window+gutter with bundle_key=house_window_gutter returns line_items summing $800, discount=$96, subtotal=$704, tax=$91.52, total=$795.52 and bundle_label='House, Window + Gutters'; bundle is IGNORED when user services don't cover bundle.service_keys; no bundle_key → no discount; fixed discount_type applies min(value, subtotal); /api/leads doc carries bundle_key/bundle_label/discount). Existing 31 tests still pass. Frontend: full /quote wizard verified — Step 2.5 (matchingBundles) shows ONLY superset bundles (picking house_washing+window_cleaning shows house_window, house_window_gutter, exterior_complete; does NOT show house_concrete since concrete isn't selected). Each card renders MOST POPULAR / BEST VALUE badge, 'You save $XX.XX' chip, services list with per-line price, $800.00 strikethrough original, $704.00 bundle_total in orange, 'Select bundle' button with data-testid=bundle-select-<key>. Clicking Most Popular expands services to bundle's service_keys and advances to Step 3 contact form. Step 4 result page shows orange 'Bundle applied: House, Window + Gutters (saved $96.00)' banner, line items ($360+$240+$200), 'Bundle discount −$96.00' in orange, Subtotal $704.00, HST $91.52, Total $795.52 CAD. 'Continue without bundle' (bundle-skip) clears bundleKey and goes to Step 3, result page shows $600 subtotal, $78 HST, $678 total with no bundle banner. Admin /dashboard/pricing: 'Upsell & bundle discounts' section renders 4 default bundles with editable label input, Discount type select (Percent/Fixed), Discount value input, Badge optional input, Included services pill chips (orange when toggled on), trash delete and 'Add bundle' button. PUT /api/pricing/config from the Save button confirmed (200) and newly-added bundle_<ts> persists.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/pricing/config (PUT)", "issue": "Carried from iter 3: whitelist silently drops unknown keys without 422; still applies for typos in bundle keys."},
+      {"endpoint": "/api/leads (GET/PATCH/DELETE)", "issue": "Carried from iter 3: no role==admin gate; bundle leads contain customer PII + price data."},
+      {"endpoint": "/api/public/quote/residential", "issue": "Order of operations: bundle discount is applied BEFORE min_quote enforcement (line 806). That means a steep bundle discount can drop subtotal below min_quote and the floor will lift it back up, silently negating part of the saving. Document this intent or apply discount AFTER floor. Edge case — current defaults never trigger it."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/quote Step 2.5 bundle cards", "issues": ["Card heights are not equalized when a bundle (e.g. exterior_complete) has 4 services vs another with 2 — minor visual misalignment; flex/grid auto-rows could even them out."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_bundles.py",
+    "/app/backend/tests/test_quote_pricing.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/pytest/bundles.xml"
+  ],
+  "action_items": [
+    "(Optional) Equalize bundle card heights at Step 2.5 (flex/grid items-stretch + h-full on card).",
+    "(Optional, security) Add role==admin guard to /api/leads GET/PATCH/DELETE — bundle leads now carry quote totals.",
+    "(Optional) Reorder min_quote vs bundle discount in /public/quote/residential or document intent."
+  ],
+  "critical_code_review_comments": [
+    "DEFAULT_BUNDLES are seeded via migration in get_pricing_doc (lines 649-655). Good. But there is no validation that bundle.service_keys reference real service keys; an admin could persist a bundle keyed to a deleted service and the bundle would silently never match. Consider validating service_keys against pricing.services on PUT.",
+    "Quote.jsx matchingBundles useMemo re-implements percent/fixed math client-side. If admin adds a future 'tiered_discount' or stacked-discount type, server and client will diverge. Consider returning a preview total via POST /api/public/quote/residential?preview=1.",
+    "PricingAdmin.jsx bundle 'key' is generated as `bundle_<Date.now()>` and is editable nowhere in the UI — once saved the only way to rename is to delete + recreate (losing discount math history). Acceptable for v1 but worth surfacing key in a small uneditable badge for the admin.",
+    "Bundle discount in apply_bundle_discount uses round(..., 2) before subtracting — correct. min(disc, subtotal) prevents negative subtotals. Good."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_bundles.py (new — 8 tests)"
+  ],
+  "success_rate": {"backend": "100% (39/39)", "frontend": "100% on tested flows"},
+  "test_credentials": "admin@bluecollariq.com / Admin@12345 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Tests create lead docs via /api/public/quote/residential (TEST_BundlePW + TEST_SkipPW from playwright + ephemeral bld_/inv_/nob_/bund_ from pytest); pytest cleans its own residentials. Two TEST_*@example.com leads remain from playwright runs — main agent can delete via /dashboard/leads.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Bundle system fully wired. Use bundle_key='house_window_gutter' + services=[house_washing,window_cleaning,gutter_cleaning] @ sqft=1800 as the canonical golden test → $795.52 total. UI testids: bundle-select-<key>, bundle-skip, quote-step2-next (routes to step=25 when matchingBundles.length>0 for residential). Innerly the admin Bundles label is an <input value=...> so document.body.innerText won't find it — use evaluate or query the actual input. Cross-user requests must use cookieless requests.* (cookies clobber Bearer).",
+  "rca_of_the_issue": "N/A — no bugs found this iteration. One assertion glitch in playwright (Most Popular vs MOST POPULAR) was a tailwind .uppercase class — fixed in test by lowercasing both sides."
+}
