@@ -620,8 +620,8 @@ async def startup():
             "id": str(uuid.uuid4()),
             "email": admin_email,
             "password_hash": hash_password(admin_password),
-            "name": "Admin",
-            "business_name": "BlueCollar IQ Demo",
+            "name": "Owner",
+            "business_name": "Simcoe Mobile Wash",
             "role": "admin",
             "plan": "grow",
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -631,6 +631,11 @@ async def startup():
             {"email": admin_email},
             {"$set": {"password_hash": hash_password(admin_password)}},
         )
+    # Keep admin profile fields in sync with current brand
+    await db.users.update_one(
+        {"email": admin_email},
+        {"$set": {"name": "Owner", "business_name": "Simcoe Mobile Wash"}},
+    )
 
 @app.on_event("shutdown")
 async def shutdown():
