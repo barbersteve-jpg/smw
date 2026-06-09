@@ -1,16 +1,15 @@
-import { Droplets, Phone, Mail, Clock, MapPin } from "lucide-react";
+import { Phone, Mail, Clock, MapPin } from "lucide-react";
 import { Link } from "react-router-dom";
 import { BIZ } from "@/constants/business";
+import BrandMark from "@/components/BrandMark";
 
 export default function Footer() {
   return (
     <footer className="bg-firefox-deep text-white">
       <div className="max-w-7xl mx-auto px-6 py-16 grid grid-cols-1 md:grid-cols-5 gap-10">
         <div className="md:col-span-2">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded-md bg-firefox-orange">
-              <Droplets size={18} />
-            </span>
+          <div className="flex items-center gap-3">
+            <BrandMark size={56} />
             <div>
               <div className="font-display font-extrabold text-xl">{BIZ.name}</div>
               <div className="text-[10px] uppercase tracking-[0.2em] text-firefox-orange font-semibold">Since {BIZ.servingSince}</div>

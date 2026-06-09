@@ -972,7 +972,7 @@ def _customer_quote_html(first_name: str, lead_id: str, approve_token: str, line
     <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
       <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E5E7EB">
         <div style="background:#0A192F;padding:24px 28px">
-          <div style="display:inline-block;width:36px;height:36px;background:#FF7139;border-radius:8px;text-align:center;line-height:36px;color:#fff;font-weight:800;font-family:Arial">SMW</div>
+          <div style="display:inline-block;width:44px;height:44px;background:#FF7139;border-radius:10px;text-align:center;line-height:44px;color:#fff;font-weight:800;font-size:18px;font-family:Arial">SMW</div>
           <div style="color:#FFFFFF;font-size:18px;font-weight:800;margin-top:10px">Simcoe Mobile Wash</div>
           <div style="color:rgba(255,255,255,0.7);font-size:12px;letter-spacing:0.12em;text-transform:uppercase">Your free quote</div>
         </div>

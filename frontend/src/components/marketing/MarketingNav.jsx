@@ -1,8 +1,9 @@
 import { Link, useNavigate } from "react-router-dom";
-import { Phone, Droplets } from "lucide-react";
+import { Phone } from "lucide-react";
 import { NAV } from "@/constants/testIds";
 import { BIZ } from "@/constants/business";
 import { useAuth } from "@/context/AuthContext";
+import BrandMark from "@/components/BrandMark";
 
 export default function MarketingNav() {
   const { user } = useAuth();
@@ -10,17 +11,11 @@ export default function MarketingNav() {
   return (
     <header className="glass-nav sticky top-0 z-40">
       <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-        <Link to="/" data-testid={NAV.brand} className="flex items-center gap-2.5">
-          <span className="inline-flex items-center justify-center w-9 h-9 rounded-md bg-firefox-orange text-white">
-            <Droplets size={18} />
-          </span>
+        <Link to="/" data-testid={NAV.brand} className="flex items-center gap-3">
+          <BrandMark size={48} />
           <div className="leading-tight">
-            <div className="font-display font-extrabold text-lg text-firefox-deep tracking-tight">
-              {BIZ.name}
-            </div>
-            <div className="text-[10px] uppercase tracking-[0.18em] text-firefox-blue font-semibold">
-              Serving Simcoe County since {BIZ.servingSince}
-            </div>
+            <div className="font-display font-extrabold text-lg text-firefox-deep tracking-tight">{BIZ.name}</div>
+            <div className="text-[10px] uppercase tracking-[0.18em] text-firefox-blue font-semibold">Hot &amp; cold water pressure washing</div>
           </div>
         </Link>
         <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-firefox-deep/80">

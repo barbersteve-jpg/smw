@@ -5,6 +5,7 @@ import { AUTH } from "@/constants/testIds";
 import { Droplets } from "lucide-react";
 import { toast } from "sonner";
 import { BIZ } from "@/constants/business";
+import BrandMark from "@/components/BrandMark";
 
 export default function Login() {
   const { user, login, loading } = useAuth();
@@ -34,8 +35,8 @@ export default function Login() {
         <img src="https://images.unsplash.com/photo-1707897283727-31befe824066?crop=entropy&cs=srgb&fm=jpg&w=900&q=85" alt="" className="absolute inset-0 w-full h-full object-cover opacity-70" />
         <div className="absolute inset-0 bg-gradient-to-tr from-firefox-deep via-firefox-deep/60 to-transparent" />
         <div className="relative h-full flex flex-col justify-between p-12 text-white">
-          <Link to="/" className="flex items-center gap-2.5">
-            <span className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-firefox-orange"><Droplets size={18} /></span>
+          <Link to="/" className="flex items-center gap-3">
+            <BrandMark size={48} />
             <span className="font-display font-extrabold text-xl">{BIZ.name}</span>
           </Link>
           <blockquote className="max-w-md">

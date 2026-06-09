@@ -174,8 +174,8 @@ export default function Quote() {
     <div className="min-h-screen bg-background">
       <header className="glass-nav sticky top-0 z-40">
         <div className="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2.5">
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded-md bg-firefox-orange text-white"><Droplets size={18} /></span>
+          <Link to="/" className="flex items-center gap-3">
+            <BrandMark size={44} />
             <div className="leading-tight">
               <div className="font-display font-extrabold text-lg text-firefox-deep tracking-tight">{BIZ.name}</div>
               <div className="text-[10px] uppercase tracking-[0.18em] text-firefox-blue font-semibold">Free online quote</div>

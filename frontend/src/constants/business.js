@@ -8,6 +8,7 @@ export const BIZ = {
   hours: "Mon–Fri 7:00 am – 6:00 pm · After-hours by appointment",
   servingSince: 2012,
   serviceCounties: "Simcoe County · Muskoka · York Region",
+  logoUrl: "",  // TODO: paste real logo URL here once uploaded
   cities: [
     "Barrie", "Collingwood", "Innisfil", "Gravenhurst", "Wasaga Beach",
     "Orillia", "Penetanguishene", "Midland", "Tay", "Bradford", "Stroud",

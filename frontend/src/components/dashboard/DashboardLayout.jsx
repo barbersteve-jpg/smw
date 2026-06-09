@@ -4,6 +4,7 @@ import { useAuth } from "@/context/AuthContext";
 import { DASH, AUTH } from "@/constants/testIds";
 import { Toaster } from "@/components/ui/sonner";
 import { BIZ } from "@/constants/business";
+import BrandMark from "@/components/BrandMark";
 
 const NAV = [
   { to: "/dashboard", end: true, label: "Overview", icon: LayoutDashboard, key: "overview" },
@@ -31,9 +32,9 @@ export default function DashboardLayout() {
   return (
     <div className="min-h-screen bg-background flex">
       <aside className="w-64 shrink-0 bg-firefox-deep text-white flex flex-col sticky top-0 h-screen">
-        <div className="px-5 py-5 flex items-center gap-2.5 border-b border-white/10">
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-firefox-orange"><Droplets size={18} /></span>
-          <span className="font-display font-extrabold text-lg">{BIZ.name}</span>
+        <div className="px-5 py-5 flex items-center gap-3 border-b border-white/10">
+          <BrandMark size={40} />
+          <span className="font-display font-extrabold text-base leading-tight">{BIZ.name}</span>
         </div>
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-auto">
           {NAV.map((n) => (
