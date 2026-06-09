@@ -14,7 +14,7 @@ import httpx
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional, Dict, Any
 
-from fastapi import FastAPI, APIRouter, Request, Response, HTTPException, Depends
+from fastapi import FastAPI, APIRouter, Request, Response, HTTPException, Depends, BackgroundTasks
 from fastapi.responses import JSONResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -110,6 +110,11 @@ async def get_current_user(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="Token expired")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
+
+async def require_admin(user: dict = Depends(get_current_user)) -> dict:
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin only")
+    return user
 
 # ---------------------------- Models ----------------------------
 class RegisterRequest(BaseModel):
@@ -633,23 +638,23 @@ def compute_service_price(service: Dict[str, Any], sqft: int) -> float:
         return float(service.get("fixed_price") or 0)
     if mode == "sqft":
         return round(float(service.get("price_per_sqft") or 0) * max(sqft, 0), 2)
-    # tiers
-    tiers = service.get("tiers") or []
+    # tiers — sort ascending defensively
+    tiers = sorted(service.get("tiers") or [], key=lambda t: int(t.get("max_sqft") or 0))
     for t in tiers:
         if sqft <= int(t.get("max_sqft", 0)):
             return float(t.get("price") or 0)
     if tiers:
         return float(tiers[-1].get("price") or 0)
-    return 0.0
+    # fallback to per-sqft rate if tiers are empty
+    rate = float(service.get("price_per_sqft") or 0)
+    return round(rate * max(sqft, 0), 2) if rate > 0 else 0.0
 
 @api.get("/pricing/config")
 async def get_pricing_config():
     return await get_pricing_doc()
 
 @api.put("/pricing/config")
-async def update_pricing_config(payload: Dict[str, Any], user: dict = Depends(get_current_user)):
-    if user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Admin only")
+async def update_pricing_config(payload: Dict[str, Any], user: dict = Depends(require_admin)):
     allowed = {k: v for k, v in payload.items() if k in {"currency", "tax_rate", "min_quote", "services"}}
     await db.pricing_config.update_one({"id": "default"}, {"$set": allowed}, upsert=True)
     return await get_pricing_doc()
@@ -728,7 +733,7 @@ def _quote_html(title: str, fields: List[tuple], line_items: Optional[List[Dict[
     """
 
 @api.post("/public/quote/residential")
-async def submit_residential_quote(req: ResidentialQuoteIn):
+async def submit_residential_quote(req: ResidentialQuoteIn, background: BackgroundTasks):
     pricing = await get_pricing_doc()
     services_by_key = {s["key"]: s for s in pricing.get("services", [])}
     line_items = []
@@ -775,7 +780,8 @@ async def submit_residential_quote(req: ResidentialQuoteIn):
         ("Email consent", "Yes" if req.email_ok else "No"),
         ("Notes", req.notes or "—"),
     ]
-    await _send_owner_email(
+    background.add_task(
+        _send_owner_email,
         f"New residential quote — ${total:.2f} ({lead_doc['name']})",
         _quote_html("Residential quote request", fields, line_items, total),
     )
@@ -791,7 +797,7 @@ async def submit_residential_quote(req: ResidentialQuoteIn):
     }
 
 @api.post("/public/quote/commercial")
-async def submit_commercial_quote(req: CommercialQuoteIn):
+async def submit_commercial_quote(req: CommercialQuoteIn, background: BackgroundTasks):
     pricing = await get_pricing_doc()
     services_labels = {s["key"]: s["label"] for s in pricing.get("services", [])}
     selected_labels = [services_labels.get(k, k) for k in req.services]
@@ -825,7 +831,8 @@ async def submit_commercial_quote(req: CommercialQuoteIn):
         ("Services", ", ".join(selected_labels) or "—"),
         ("Notes", req.notes or "—"),
     ]
-    await _send_owner_email(
+    background.add_task(
+        _send_owner_email,
         f"New commercial quote request — {req.company_name}",
         _quote_html("Commercial quote request", fields),
     )

@@ -326,7 +326,7 @@ export default function Quote() {
 
             {kind === "residential" && livePreview && livePreview.items.length > 0 && (
               <div className="mt-6 p-4 rounded-xl bg-firefox-orange/5 border border-firefox-orange/20 flex items-center justify-between">
-                <span className="text-sm text-firefox-deep/75">Your estimated total</span>
+                <span className="text-sm text-firefox-deep/75">Your estimated total (incl. HST)</span>
                 <span className="font-display font-black text-2xl text-firefox-orange">${livePreview.total.toFixed(2)}</span>
               </div>
             )}
