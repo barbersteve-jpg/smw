@@ -4,6 +4,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { Toaster } from "@/components/ui/sonner";
 
 import Landing from "@/pages/Landing";
+import Quote from "@/pages/Quote";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -16,6 +17,7 @@ import Invoices from "@/pages/dashboard/Invoices";
 import Schedule from "@/pages/dashboard/Schedule";
 import Billing from "@/pages/dashboard/Billing";
 import Leads from "@/pages/dashboard/Leads";
+import PricingAdmin from "@/pages/dashboard/PricingAdmin";
 import Settings from "@/pages/dashboard/Settings";
 
 function App() {
@@ -25,6 +27,7 @@ function App() {
         <AuthProvider>
           <Routes>
             <Route path="/" element={<Landing />} />
+            <Route path="/quote" element={<Quote />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
 
@@ -38,6 +41,7 @@ function App() {
                 <Route path="invoices" element={<Invoices />} />
                 <Route path="schedule" element={<Schedule />} />
                 <Route path="billing" element={<Billing />} />
+                <Route path="pricing" element={<PricingAdmin />} />
                 <Route path="settings" element={<Settings />} />
               </Route>
             </Route>

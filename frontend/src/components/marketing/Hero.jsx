@@ -22,7 +22,7 @@ export default function Hero() {
 
           <div className="mt-8 flex flex-col sm:flex-row gap-4">
             <a
-              href="#quote"
+              href="/quote"
               data-testid={HERO.cta}
               className="btn-primary px-7 py-4 rounded-md text-base inline-flex items-center justify-center gap-2"
             >

@@ -558,6 +558,280 @@ class DemoRequestIn(BaseModel):
     business_name: Optional[str] = ""
     message: Optional[str] = ""
 
+# ---------------------------- Quote Pricing Config ----------------------------
+DEFAULT_SERVICES: List[Dict[str, Any]] = [
+    {"key": "house_washing",    "label": "House Washing",     "icon": "home",        "pricing_mode": "tiers", "price_per_sqft": 0.20, "fixed_price": 240.0,
+     "tiers": [
+         {"label": "Small House",  "max_sqft": 1200, "price": 240.0},
+         {"label": "Medium House", "max_sqft": 1800, "price": 360.0},
+         {"label": "Large House",  "max_sqft": 2500, "price": 500.0},
+         {"label": "XL House",     "max_sqft": 2999, "price": 599.80},
+         {"label": "XXL House",    "max_sqft": 3999, "price": 799.80},
+     ]},
+    {"key": "gutter_cleaning",  "label": "Gutter Cleaning",   "icon": "droplets",    "pricing_mode": "tiers", "price_per_sqft": 0.10, "fixed_price": 150.0,
+     "tiers": [
+         {"label": "Small House",  "max_sqft": 1200, "price": 150.0},
+         {"label": "Medium House", "max_sqft": 1800, "price": 200.0},
+         {"label": "Large House",  "max_sqft": 2500, "price": 260.0},
+         {"label": "XL House",     "max_sqft": 2999, "price": 320.0},
+         {"label": "XXL House",    "max_sqft": 3999, "price": 400.0},
+     ]},
+    {"key": "window_cleaning",  "label": "Window Cleaning",   "icon": "sparkles",    "pricing_mode": "tiers", "price_per_sqft": 0.08, "fixed_price": 180.0,
+     "tiers": [
+         {"label": "Small House",  "max_sqft": 1200, "price": 180.0},
+         {"label": "Medium House", "max_sqft": 1800, "price": 240.0},
+         {"label": "Large House",  "max_sqft": 2500, "price": 320.0},
+         {"label": "XL House",     "max_sqft": 2999, "price": 400.0},
+         {"label": "XXL House",    "max_sqft": 3999, "price": 520.0},
+     ]},
+    {"key": "roof_cleaning",    "label": "Roof Cleaning",     "icon": "home",        "pricing_mode": "tiers", "price_per_sqft": 0.30, "fixed_price": 350.0,
+     "tiers": [
+         {"label": "Small House",  "max_sqft": 1200, "price": 350.0},
+         {"label": "Medium House", "max_sqft": 1800, "price": 500.0},
+         {"label": "Large House",  "max_sqft": 2500, "price": 680.0},
+         {"label": "XL House",     "max_sqft": 2999, "price": 820.0},
+         {"label": "XXL House",    "max_sqft": 3999, "price": 1050.0},
+     ]},
+    {"key": "concrete_cleaning","label": "Concrete / Driveway","icon": "square",     "pricing_mode": "tiers", "price_per_sqft": 0.15, "fixed_price": 200.0,
+     "tiers": [
+         {"label": "Small House",  "max_sqft": 1200, "price": 200.0},
+         {"label": "Medium House", "max_sqft": 1800, "price": 280.0},
+         {"label": "Large House",  "max_sqft": 2500, "price": 360.0},
+         {"label": "XL House",     "max_sqft": 2999, "price": 440.0},
+         {"label": "XXL House",    "max_sqft": 3999, "price": 560.0},
+     ]},
+    {"key": "dryer_vent",       "label": "Dryer Vent Cleaning","icon": "wind",       "pricing_mode": "fixed", "price_per_sqft": 0.0,  "fixed_price": 89.0,
+     "tiers": []},
+    {"key": "deck_cleaning",    "label": "Deck Cleaning",     "icon": "trees",       "pricing_mode": "tiers", "price_per_sqft": 0.50, "fixed_price": 220.0,
+     "tiers": [
+         {"label": "Small Deck (<300 sqft)",  "max_sqft": 300,  "price": 220.0},
+         {"label": "Medium Deck (300-600 sqft)", "max_sqft": 600, "price": 360.0},
+         {"label": "Large Deck (600+ sqft)",  "max_sqft": 999999, "price": 520.0},
+     ]},
+    {"key": "fence_cleaning",   "label": "Fence Cleaning",    "icon": "fence",       "pricing_mode": "fixed", "price_per_sqft": 0.0,  "fixed_price": 280.0,
+     "tiers": []},
+]
+
+DEFAULT_PRICING_DOC = {
+    "id": "default",
+    "currency": "CAD",
+    "tax_rate": 0.13,
+    "min_quote": 240.0,
+    "services": DEFAULT_SERVICES,
+}
+
+async def get_pricing_doc() -> Dict[str, Any]:
+    doc = await db.pricing_config.find_one({"id": "default"}, {"_id": 0})
+    if not doc:
+        await db.pricing_config.insert_one(dict(DEFAULT_PRICING_DOC))
+        return dict(DEFAULT_PRICING_DOC)
+    return doc
+
+def compute_service_price(service: Dict[str, Any], sqft: int) -> float:
+    mode = service.get("pricing_mode", "tiers")
+    if mode == "fixed":
+        return float(service.get("fixed_price") or 0)
+    if mode == "sqft":
+        return round(float(service.get("price_per_sqft") or 0) * max(sqft, 0), 2)
+    # tiers
+    tiers = service.get("tiers") or []
+    for t in tiers:
+        if sqft <= int(t.get("max_sqft", 0)):
+            return float(t.get("price") or 0)
+    if tiers:
+        return float(tiers[-1].get("price") or 0)
+    return 0.0
+
+@api.get("/pricing/config")
+async def get_pricing_config():
+    return await get_pricing_doc()
+
+@api.put("/pricing/config")
+async def update_pricing_config(payload: Dict[str, Any], user: dict = Depends(get_current_user)):
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin only")
+    allowed = {k: v for k, v in payload.items() if k in {"currency", "tax_rate", "min_quote", "services"}}
+    await db.pricing_config.update_one({"id": "default"}, {"$set": allowed}, upsert=True)
+    return await get_pricing_doc()
+
+# ---------------------------- Public Quote Submission ----------------------------
+class ResidentialQuoteIn(BaseModel):
+    services: List[str]
+    sqft: int = Field(ge=100, le=20000)
+    first_name: str
+    last_name: str
+    email: EmailStr
+    phone: str
+    street_address: str
+    city: str
+    postal_code: str
+    email_ok: bool = True
+    notes: Optional[str] = ""
+
+class CommercialQuoteIn(BaseModel):
+    services: List[str]
+    company_name: str
+    building_sqft: Optional[int] = 0
+    frequency: Optional[str] = "one-time"  # one-time | weekly | bi-weekly | monthly
+    first_name: str
+    last_name: str
+    email: EmailStr
+    phone: str
+    street_address: str
+    city: str
+    postal_code: str
+    notes: Optional[str] = ""
+
+async def _send_owner_email(subject: str, html_body: str) -> Dict[str, Any]:
+    """Best-effort owner notification. Returns status; never raises."""
+    owner = os.environ.get("MS_FROM_ADDRESS") or os.environ.get("ADMIN_EMAIL", "")
+    token = await _ms_graph_token()
+    if not (owner and token and os.environ.get("MS_FROM_ADDRESS")):
+        return {"ok": False, "queued": True, "reason": "MS Graph not configured"}
+    try:
+        async with httpx.AsyncClient(timeout=15) as cx:
+            r = await cx.post(
+                f"https://graph.microsoft.com/v1.0/users/{os.environ['MS_FROM_ADDRESS']}/sendMail",
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={
+                    "message": {
+                        "subject": subject,
+                        "body": {"contentType": "HTML", "content": html_body},
+                        "toRecipients": [{"emailAddress": {"address": owner}}],
+                    },
+                    "saveToSentItems": True,
+                },
+            )
+            r.raise_for_status()
+        return {"ok": True}
+    except Exception as e:
+        logging.warning(f"Owner notify email failed: {e}")
+        return {"ok": False, "queued": True, "reason": str(e)}
+
+def _quote_html(title: str, fields: List[tuple], line_items: Optional[List[Dict[str, Any]]] = None, total: Optional[float] = None) -> str:
+    rows = "".join(f"<tr><td style='padding:6px 12px;color:#4B5563'>{k}</td><td style='padding:6px 12px;font-weight:600;color:#0A192F'>{v}</td></tr>" for k, v in fields)
+    items_html = ""
+    if line_items:
+        items_html += "<h3 style='margin-top:24px;color:#0A192F'>Quoted services</h3><table style='border-collapse:collapse;width:100%'>"
+        for it in line_items:
+            items_html += f"<tr><td style='padding:6px 12px;border-top:1px solid #E2E8F0'>{it['label']}</td><td style='padding:6px 12px;border-top:1px solid #E2E8F0;text-align:right;font-weight:600'>${it['price']:.2f}</td></tr>"
+        if total is not None:
+            items_html += f"<tr><td style='padding:10px 12px;border-top:2px solid #0A192F;font-weight:700'>Estimated total (before tax)</td><td style='padding:10px 12px;border-top:2px solid #0A192F;text-align:right;font-weight:800;color:#FF7139'>${total:.2f}</td></tr>"
+        items_html += "</table>"
+    return f"""
+    <div style="font-family:Arial,sans-serif;color:#0A192F">
+      <h2 style="color:#FF7139;margin:0 0 8px">{title}</h2>
+      <p style="color:#4B5563;margin:0 0 18px">New quote request from the Simcoe Mobile Wash website.</p>
+      <table style="border-collapse:collapse">{rows}</table>
+      {items_html}
+    </div>
+    """
+
+@api.post("/public/quote/residential")
+async def submit_residential_quote(req: ResidentialQuoteIn):
+    pricing = await get_pricing_doc()
+    services_by_key = {s["key"]: s for s in pricing.get("services", [])}
+    line_items = []
+    for k in req.services:
+        s = services_by_key.get(k)
+        if not s:
+            continue
+        price = compute_service_price(s, req.sqft)
+        line_items.append({"key": k, "label": s["label"], "price": round(price, 2)})
+    subtotal = sum(li["price"] for li in line_items)
+    subtotal = max(subtotal, float(pricing.get("min_quote") or 0)) if line_items else 0.0
+    tax = round(subtotal * float(pricing.get("tax_rate") or 0), 2)
+    total = round(subtotal + tax, 2)
+
+    lead_doc = {
+        "id": str(uuid.uuid4()),
+        "type": "residential",
+        "status": "new",
+        "name": f"{req.first_name} {req.last_name}".strip(),
+        "email": req.email,
+        "phone": req.phone,
+        "business_name": "",
+        "address": f"{req.street_address}, {req.city}, {req.postal_code}",
+        "city": req.city,
+        "sqft": req.sqft,
+        "services": req.services,
+        "line_items": line_items,
+        "subtotal": round(subtotal, 2),
+        "tax": tax,
+        "total": total,
+        "email_ok": req.email_ok,
+        "message": req.notes or "",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.demo_requests.insert_one(lead_doc)
+
+    # fire-and-forget owner email
+    fields = [
+        ("Name", lead_doc["name"]),
+        ("Email", req.email),
+        ("Phone", req.phone),
+        ("Address", lead_doc["address"]),
+        ("Square footage", f"{req.sqft} sqft"),
+        ("Email consent", "Yes" if req.email_ok else "No"),
+        ("Notes", req.notes or "—"),
+    ]
+    await _send_owner_email(
+        f"New residential quote — ${total:.2f} ({lead_doc['name']})",
+        _quote_html("Residential quote request", fields, line_items, total),
+    )
+
+    return {
+        "ok": True,
+        "id": lead_doc["id"],
+        "line_items": line_items,
+        "subtotal": round(subtotal, 2),
+        "tax": tax,
+        "total": total,
+        "currency": pricing.get("currency", "CAD"),
+    }
+
+@api.post("/public/quote/commercial")
+async def submit_commercial_quote(req: CommercialQuoteIn):
+    pricing = await get_pricing_doc()
+    services_labels = {s["key"]: s["label"] for s in pricing.get("services", [])}
+    selected_labels = [services_labels.get(k, k) for k in req.services]
+    lead_doc = {
+        "id": str(uuid.uuid4()),
+        "type": "commercial",
+        "status": "new",
+        "name": f"{req.first_name} {req.last_name}".strip(),
+        "email": req.email,
+        "phone": req.phone,
+        "business_name": req.company_name,
+        "address": f"{req.street_address}, {req.city}, {req.postal_code}",
+        "city": req.city,
+        "building_sqft": req.building_sqft or 0,
+        "frequency": req.frequency,
+        "services": req.services,
+        "service_labels": selected_labels,
+        "message": req.notes or "",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.demo_requests.insert_one(lead_doc)
+
+    fields = [
+        ("Company", req.company_name),
+        ("Contact", lead_doc["name"]),
+        ("Email", req.email),
+        ("Phone", req.phone),
+        ("Address", lead_doc["address"]),
+        ("Building sqft", str(req.building_sqft or "—")),
+        ("Frequency", req.frequency or "—"),
+        ("Services", ", ".join(selected_labels) or "—"),
+        ("Notes", req.notes or "—"),
+    ]
+    await _send_owner_email(
+        f"New commercial quote request — {req.company_name}",
+        _quote_html("Commercial quote request", fields),
+    )
+
+    return {"ok": True, "id": lead_doc["id"]}
+
 @api.post("/public/demo-request")
 async def demo_request(body: DemoRequestIn):
     doc = body.model_dump()

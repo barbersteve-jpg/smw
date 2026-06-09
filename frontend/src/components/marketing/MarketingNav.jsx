@@ -28,7 +28,7 @@ export default function MarketingNav() {
           <a href="#area" data-testid={NAV.pricing} className="hover:text-firefox-orange transition">Service area</a>
           <a href="#reviews" className="hover:text-firefox-orange transition">Reviews</a>
           <a href="#faq" className="hover:text-firefox-orange transition">FAQ</a>
-          <a href="#quote" className="hover:text-firefox-orange transition">Get a quote</a>
+          <a href="/quote" className="hover:text-firefox-orange transition">Get a quote</a>
         </nav>
         <div className="flex items-center gap-3">
           <a
@@ -47,7 +47,7 @@ export default function MarketingNav() {
               Dashboard
             </button>
           ) : (
-            <a href="#quote" data-testid={NAV.signup} className="btn-primary px-4 py-2.5 rounded-md text-sm">
+            <a href="/quote" data-testid={NAV.signup} className="btn-primary px-4 py-2.5 rounded-md text-sm">
               Get a free quote
             </a>
           )}
