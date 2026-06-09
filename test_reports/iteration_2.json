@@ -1,0 +1,43 @@
+{
+  "summary": "Re-tested Simcoe Mobile Wash rebrand. Backend: 21/21 pytest passing (added leads lifecycle tests + updated health to 'Simcoe Mobile Wash'). Frontend: landing page fully rebranded — brand, phone 705-431-6653, hours, 4 main services, all 10 specialty items, all 18 cities, 12+/18/7am stats, Dale review, 7 FAQ accordion items expand/collapse, quote form POSTs /api/public/demo-request and shows success message. Login works, redirects to /dashboard. Sidebar shows 'Simcoe Mobile Wash' brand and 'dash-sidebar-leads' nav. Leads page lists submitted lead. Customer/Jobs/Quote/Invoice 'New ___' dialogs mount with inputs (4/4/2/2 respectively, all >=1 as required). PATCH/DELETE /api/leads work, return 404 for unknown id.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/leads (PATCH/DELETE)", "issue": "No role/admin enforcement — any authenticated user (even non-admin) can list/update/delete every lead. /api/leads/{id} does not scope by owner_id or check user['role']=='admin'."},
+      {"endpoint": "/api/leads (PATCH)", "issue": "Allowed fields whitelist ({'status','notes'}) silently ignores other keys without 422; consider returning 400 on empty/invalid payloads."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Login page (/login)", "issue": "Still shows old branding: logo says 'BlueCollar IQ' and testimonial quote reads 'BlueCollar IQ added 42% more bookings... — Marcus W. — Sparkle Wash Co.' Spec requires no BlueCollar IQ mentions on public-facing pages; while /login is technically not the marketing landing, it is reachable from the public URL and contradicts the rebrand.", "selector": "/login page header logo & left-side testimonial card", "priority": "HIGH"},
+      {"component": "Dashboard sidebar footer", "issue": "User profile sub-label shows 'BlueCollar IQ Owner' (or 'BlueCollar IQ Demo' — from seeded admin's business_name). Visible under 'Admin' at bottom-left of sidebar even though brand at top shows Simcoe Mobile Wash.", "selector": "[data-testid='dash-sidebar-*'] footer area", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Rebrand /login page: replace BlueCollar IQ logo & Marcus W./Sparkle Wash Co. testimonial with Simcoe Mobile Wash copy + a real local testimonial (e.g., Dale - Fleet manager).",
+    "Update seeded admin's business_name in server.py startup (currently 'BlueCollar IQ Demo'); change displayed sub-label in dashboard sidebar footer to 'Simcoe Mobile Wash Owner' or similar.",
+    "(Optional security hardening) Add role='admin' check to /api/leads GET/PATCH/DELETE so future non-admin users cannot manage leads."
+  ],
+  "critical_code_review_comments": [
+    "server.py: /api/leads endpoints accept any authenticated user — no admin gate. Acceptable for current single-owner setup but should be flagged before adding more users.",
+    "server.py: still imports/exposes /auth/register publicly even though the marketing UI intentionally hides it; consider gating registration behind an env flag for production.",
+    "server.py admin seed (line 615): ADMIN_EMAIL default still '@bluecollariq.com'. Consider moving to backend/.env and renaming to a simcoemobilewash.com address for consistency.",
+    "DashboardLayout still hard-codes legacy 'BlueCollar IQ Owner' or pulls user.business_name='BlueCollar IQ Demo' into the sidebar footer."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py (updated health assertion, added TestLeads class with 2 tests)"
+  ],
+  "success_rate": {"backend": "100% (21/21)", "frontend": "92% (brand leak on /login and sidebar footer)"},
+  "test_credentials": "admin@bluecollariq.com / Admin@12345 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Test-created leads/customers/jobs/quotes/invoices are auto-cleaned by tests via DELETE. One public demo-request remains from playwright quote form ('Test Customer') for manual verification on Leads page.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend pytest suite at /app/backend/tests/backend_test.py is the regression source — keep using it. Leads endpoints work; only rebranding text fixes pending. Dialogs verified to mount inputs correctly (issue from iteration 1 is resolved).",
+  "rca_of_the_issue": "Iteration 1 'New Customer dialog has 0 inputs' was a Playwright timing/selector issue; re-test confirms dialogs render 4 input elements within [role='dialog'] immediately after trigger click. Remaining BlueCollar IQ leaks are due to (a) login page assets not rewritten during rebrand and (b) seeded admin record still carrying business_name='BlueCollar IQ Demo' which the sidebar footer renders."
+}

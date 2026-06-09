@@ -33,7 +33,7 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ["DB_NAME"]]
 
 # ---------------------------- App ----------------------------
-app = FastAPI(title="BlueCollar IQ API")
+app = FastAPI(title="Simcoe Mobile Wash API")
 api = APIRouter(prefix="/api")
 
 JWT_ALGORITHM = "HS256"
@@ -173,7 +173,7 @@ class EmailRequest(BaseModel):
 # ---------------------------- Health ----------------------------
 @api.get("/")
 async def root():
-    return {"message": "BlueCollar IQ API"}
+    return {"message": "Simcoe Mobile Wash API"}
 
 # ---------------------------- Auth ----------------------------
 @api.post("/auth/register")
@@ -563,9 +563,31 @@ async def demo_request(body: DemoRequestIn):
     doc = body.model_dump()
     doc["id"] = str(uuid.uuid4())
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
+    doc["status"] = "new"
     await db.demo_requests.insert_one(doc)
     doc.pop("_id", None)
     return {"ok": True, "id": doc["id"]}
+
+# ---------------------------- Admin: Leads ----------------------------
+@api.get("/leads")
+async def list_leads(user: dict = Depends(get_current_user)):
+    docs = await db.demo_requests.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return docs
+
+@api.patch("/leads/{lead_id}")
+async def update_lead(lead_id: str, payload: Dict[str, Any], user: dict = Depends(get_current_user)):
+    allowed = {k: v for k, v in payload.items() if k in {"status", "notes"}}
+    res = await db.demo_requests.update_one({"id": lead_id}, {"$set": allowed})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return await db.demo_requests.find_one({"id": lead_id}, {"_id": 0})
+
+@api.delete("/leads/{lead_id}")
+async def delete_lead(lead_id: str, user: dict = Depends(get_current_user)):
+    res = await db.demo_requests.delete_one({"id": lead_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return {"ok": True}
 
 # ---------------------------- Include router & CORS ----------------------------
 app.include_router(api)

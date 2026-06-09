@@ -59,7 +59,7 @@ def new_user(session):
 def test_health(session):
     r = session.get(f"{API}/", timeout=15)
     assert r.status_code == 200
-    assert "BlueCollar IQ" in r.json().get("message", "")
+    assert "Simcoe Mobile Wash" in r.json().get("message", "")
 
 
 # ---------------- Auth ----------------
@@ -265,6 +265,64 @@ def test_demo_request(session):
     }, timeout=20)
     assert r.status_code == 200
     assert r.json().get("ok") is True
+
+
+# ---------------- Leads (admin) ----------------
+class TestLeads:
+    def test_leads_requires_auth(self, session):
+        r = requests.get(f"{API}/leads", timeout=20)
+        assert r.status_code == 401
+
+    def test_leads_lifecycle(self, session, auth):
+        # Create a lead via public endpoint
+        email = f"lead_{uuid.uuid4().hex[:6]}@x.com"
+        r = session.post(f"{API}/public/demo-request", json={
+            "name": "TEST_Lead", "email": email, "phone": "555-0100",
+            "business_name": "TEST_Biz", "message": "Need quote"
+        }, timeout=20)
+        assert r.status_code == 200
+        lead_id = r.json()["id"]
+
+        # List leads sorted desc by created_at
+        r = session.get(f"{API}/leads", headers=auth, timeout=20)
+        assert r.status_code == 200
+        leads = r.json()
+        assert isinstance(leads, list) and len(leads) > 0
+        # newly created lead should be the most recent (or near top)
+        ids = [l["id"] for l in leads]
+        assert lead_id in ids
+        # verify sort desc by created_at
+        if len(leads) >= 2:
+            assert leads[0]["created_at"] >= leads[1]["created_at"]
+        # default status should be 'new'
+        target = next(l for l in leads if l["id"] == lead_id)
+        assert target["status"] == "new"
+        assert target["email"] == email
+
+        # PATCH update status -> contacted
+        r = session.patch(f"{API}/leads/{lead_id}", json={"status": "contacted"},
+                          headers=auth, timeout=20)
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "contacted"
+
+        # Verify persistence via GET list
+        r = session.get(f"{API}/leads", headers=auth, timeout=20)
+        target = next(l for l in r.json() if l["id"] == lead_id)
+        assert target["status"] == "contacted"
+
+        # DELETE lead
+        r = session.delete(f"{API}/leads/{lead_id}", headers=auth, timeout=20)
+        assert r.status_code == 200
+        assert r.json().get("ok") is True
+
+        # DELETE again -> 404
+        r = session.delete(f"{API}/leads/{lead_id}", headers=auth, timeout=20)
+        assert r.status_code == 404
+
+        # PATCH unknown -> 404
+        r = session.patch(f"{API}/leads/does-not-exist", json={"status": "won"},
+                          headers=auth, timeout=20)
+        assert r.status_code == 404
 
 
 # ---------------- Logout ----------------

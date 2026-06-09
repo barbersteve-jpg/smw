@@ -1,47 +1,97 @@
-import { FileText, CalendarClock, MapPin, Bell, ClipboardCheck, MessageSquare, CreditCard, Receipt } from "lucide-react";
+import {
+  Home, Building2, Truck, Wrench, Trees, Flame, Droplets, Snowflake,
+  Briefcase, ChefHat, ShoppingBag, Sun
+} from "lucide-react";
 
-const FEATURES_A = [
-  { icon: FileText, title: "Quote in 60 seconds", desc: "Templated estimates with surface-area pricing. Send for e-sign by SMS or email — no chasing.", span: "lg:col-span-2", tone: "blue" },
-  { icon: CalendarClock, title: "Smart scheduling", desc: "Drag-and-drop calendar that respects crew skills, equipment, and drive time.", span: "", tone: "orange" },
-  { icon: MapPin, title: "Optimized routing", desc: "Group nearby jobs automatically. Save 2-3 hours of windshield time daily.", span: "", tone: "orange" },
-  { icon: Bell, title: "On-the-way texts", desc: "Customers get an automatic SMS when your crew leaves. Fewer no-answers, more 5-star reviews.", span: "lg:col-span-2", tone: "blue" },
+const SERVICES_MAIN = [
+  {
+    icon: Home,
+    title: "Residential & Cottages",
+    desc: "House & cottage exteriors, decks, patios, docks, fences, driveways, walkways. Soft-wash safe for vinyl, brick, stone & cedar.",
+    tone: "orange",
+    span: "lg:col-span-2",
+  },
+  {
+    icon: Truck,
+    title: "Fleet & Trucks",
+    desc: "Trucks, trailers, trailer wash-outs, RVs. Hot-water clean and degrease — at your yard, on your schedule.",
+    tone: "blue",
+  },
+  {
+    icon: Wrench,
+    title: "Heavy Equipment & Farm",
+    desc: "Excavators, loaders, tractors, combines. Mud, grease, fertilizer — gone.",
+    tone: "blue",
+  },
+  {
+    icon: Building2,
+    title: "Commercial & Retail",
+    desc: "Storefronts, vestibules, mat washing, garbage corrals, drive-thrus, condo & apartment garbage chutes/compactors.",
+    tone: "orange",
+    span: "lg:col-span-2",
+  },
 ];
 
-const FEATURES_B = [
-  { icon: ClipboardCheck, title: "Job checklists", desc: "Surface-specific checklists for soft-wash, roofs, concrete, fleet — built in.", tone: "orange" },
-  { icon: MessageSquare, title: "Two-way chat", desc: "Keep all customer messages in one thread. SMS + email — no app needed for them.", tone: "blue" },
-  { icon: CreditCard, title: "Tap-to-pay", desc: "Accept card, ACH or tap-to-pay right at the curb with Stripe.", tone: "orange" },
-  { icon: Receipt, title: "Auto-invoicing", desc: "Auto-create invoice from completed job. Late-fee reminders, ACH retries.", tone: "blue" },
+const SERVICES_GRID = [
+  { icon: Trees, title: "Decks, patios, docks & fences", tone: "blue" },
+  { icon: Sun, title: "Solar panel cleaning", tone: "orange" },
+  { icon: Briefcase, title: "Tennis & sport court washing", tone: "blue" },
+  { icon: Droplets, title: "Gutter cleaning", tone: "orange" },
+  { icon: Flame, title: "Hot water degreasing", tone: "blue" },
+  { icon: Snowflake, title: "De-icing & weigh-scale thaw", tone: "orange" },
+  { icon: Wrench, title: "Drain & sewer water jetting", tone: "blue" },
+  { icon: ChefHat, title: "Restaurant & drive-thru washing", tone: "orange" },
+  { icon: ShoppingBag, title: "Store vestibules & mats", tone: "blue" },
+  { icon: Building2, title: "Boat bottom & marine", tone: "orange" },
 ];
 
-function FeatureCard({ icon: Icon, title, desc, tone, span }) {
+function Card({ icon: Icon, title, desc, tone, span }) {
   return (
     <article className={`card-lift relative rounded-xl border border-firefox-deep/10 bg-white p-7 ${span || ""}`}>
       <div className={`w-11 h-11 rounded-md flex items-center justify-center ${tone === "orange" ? "bg-firefox-orange/15 text-firefox-orange" : "bg-firefox-blue/15 text-firefox-blue"}`}>
         <Icon size={22} />
       </div>
       <h3 className="font-display font-bold text-xl text-firefox-deep mt-5">{title}</h3>
-      <p className="text-sm text-firefox-deep/70 mt-2 leading-relaxed">{desc}</p>
+      {desc && <p className="text-sm text-firefox-deep/70 mt-2 leading-relaxed">{desc}</p>}
     </article>
   );
 }
 
-export default function FeatureBento() {
+export default function Services() {
   return (
-    <section id="features" className="bg-background py-24">
+    <section id="services" className="bg-background py-24">
       <div className="max-w-7xl mx-auto px-6">
         <div className="max-w-2xl">
-          <span className="label-eyebrow text-firefox-orange">Quote · Schedule · Route</span>
+          <span className="label-eyebrow text-firefox-orange">What we wash</span>
           <h2 className="font-display font-black text-4xl sm:text-5xl text-firefox-deep mt-3">
-            Win the job before the competition picks up the phone.
+            Anything that gets dirty. We make clean.
           </h2>
           <p className="text-firefox-deep/70 mt-4 text-lg">
-            Everything you need from first call to final payment — purpose-built for pressure washing operators.
+            Hot water power makes the difference — grease, mud, road film and pollen come off the first pass. Book one-time or set a weekly, bi-weekly or monthly visit.
           </p>
         </div>
 
         <div className="mt-14 grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {FEATURES_A.map((f) => <FeatureCard key={f.title} {...f} />)}
+          {SERVICES_MAIN.map((s) => <Card key={s.title} {...s} />)}
+        </div>
+
+        <div className="mt-16">
+          <div className="flex items-end justify-between gap-6 flex-wrap">
+            <h3 className="font-display font-black text-3xl text-firefox-deep">Specialty &amp; seasonal services</h3>
+            <p className="text-sm text-firefox-deep/60 max-w-md">
+              We carry hot-water units, jetters and de-icing rigs — so we keep working when most washers can&apos;t.
+            </p>
+          </div>
+          <div className="mt-8 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            {SERVICES_GRID.map((s) => (
+              <div key={s.title} className="rounded-xl border border-firefox-deep/10 bg-white p-5 card-lift">
+                <div className={`w-9 h-9 rounded-md flex items-center justify-center ${s.tone === "orange" ? "bg-firefox-orange/15 text-firefox-orange" : "bg-firefox-blue/15 text-firefox-blue"}`}>
+                  <s.icon size={18} />
+                </div>
+                <div className="mt-4 font-semibold text-firefox-deep text-sm leading-snug">{s.title}</div>
+              </div>
+            ))}
+          </div>
         </div>
 
         <div className="mt-20 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
@@ -53,14 +103,19 @@ export default function FeatureBento() {
             />
             <div className="absolute inset-0 bg-gradient-to-t from-firefox-deep/85 via-firefox-deep/30 to-transparent" />
             <div className="absolute bottom-0 p-7 text-white">
-              <span className="label-eyebrow text-firefox-orange">Do the job. Get paid.</span>
+              <span className="label-eyebrow text-firefox-orange">The Simcoe Mobile Wash difference</span>
               <h3 className="font-display font-black text-3xl mt-3 leading-tight">
-                Every detail captured. Every dollar collected.
+                Hot water. Real power. Honest people.
               </h3>
             </div>
           </div>
           <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-6">
-            {FEATURES_B.map((f) => <FeatureCard key={f.title} {...f} />)}
+            {[
+              { icon: Flame, title: "Hot-water rigs", desc: "Up to 200°F removes grease, oil and grime cold water leaves behind.", tone: "orange" },
+              { icon: Truck, title: "Fully mobile", desc: "We bring water, power, soap and waste recovery — no hookups required.", tone: "blue" },
+              { icon: Snowflake, title: "Year-round", desc: "Frozen drains? De-icing? We work when other crews pack up for winter.", tone: "orange" },
+              { icon: Briefcase, title: "Insured & reliable", desc: "WSIB-covered. Recurring routes for businesses, predictable schedules.", tone: "blue" },
+            ].map((c) => <Card key={c.title} {...c} />)}
           </div>
         </div>
       </div>

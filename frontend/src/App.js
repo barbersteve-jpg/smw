@@ -15,6 +15,7 @@ import Quotes from "@/pages/dashboard/Quotes";
 import Invoices from "@/pages/dashboard/Invoices";
 import Schedule from "@/pages/dashboard/Schedule";
 import Billing from "@/pages/dashboard/Billing";
+import Leads from "@/pages/dashboard/Leads";
 import Settings from "@/pages/dashboard/Settings";
 
 function App() {
@@ -30,6 +31,7 @@ function App() {
             <Route element={<ProtectedRoute />}>
               <Route path="/dashboard" element={<DashboardLayout />}>
                 <Route index element={<Overview />} />
+                <Route path="leads" element={<Leads />} />
                 <Route path="customers" element={<Customers />} />
                 <Route path="jobs" element={<Jobs />} />
                 <Route path="quotes" element={<Quotes />} />

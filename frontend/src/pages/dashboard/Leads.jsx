@@ -1,0 +1,102 @@
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import { Trash2, Mail, Phone, Building2 } from "lucide-react";
+import { toast } from "sonner";
+
+const STATUSES = ["new", "contacted", "quoted", "booked", "lost"];
+const STATUS_TONE = {
+  new: "bg-firefox-orange/15 text-firefox-orange",
+  contacted: "bg-firefox-blue/15 text-firefox-blue",
+  quoted: "bg-amber-500/15 text-amber-700",
+  booked: "bg-emerald-500/15 text-emerald-700",
+  lost: "bg-firefox-deep/10 text-firefox-deep/55",
+};
+
+export default function Leads() {
+  const [items, setItems] = useState([]);
+  const [filter, setFilter] = useState("all");
+
+  const load = () => api.get("/leads").then((r) => setItems(r.data));
+  useEffect(() => { load(); }, []);
+
+  const setStatus = async (id, status) => {
+    try {
+      await api.patch(`/leads/${id}`, { status });
+      toast.success("Lead updated");
+      load();
+    } catch { toast.error("Could not update"); }
+  };
+
+  const remove = async (id) => {
+    if (!window.confirm("Delete this lead?")) return;
+    await api.delete(`/leads/${id}`); toast.success("Deleted"); load();
+  };
+
+  const visible = filter === "all" ? items : items.filter((x) => (x.status || "new") === filter);
+
+  return (
+    <div className="p-8 max-w-7xl mx-auto">
+      <div className="flex items-end justify-between mb-6 flex-wrap gap-4">
+        <div>
+          <span className="label-eyebrow text-firefox-orange">Leads</span>
+          <h1 className="font-display font-black text-3xl text-firefox-deep mt-1">Incoming quote requests</h1>
+          <p className="text-sm text-firefox-deep/60 mt-1">Submitted via the public website &quot;Get a free quote&quot; form.</p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          {["all", ...STATUSES].map((s) => (
+            <button
+              key={s}
+              onClick={() => setFilter(s)}
+              data-testid={`leads-filter-${s}`}
+              className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition ${filter === s ? "bg-firefox-deep text-white border-firefox-deep" : "border-firefox-deep/15 text-firefox-deep/65 hover:border-firefox-orange hover:text-firefox-orange"}`}
+            >
+              {s.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {visible.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-firefox-deep/20 bg-white p-10 text-center text-firefox-deep/55">
+          No leads {filter !== "all" ? `with status "${filter}"` : "yet"}.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {visible.map((l) => (
+            <article key={l.id} className="rounded-xl border border-firefox-deep/10 bg-white p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-display font-bold text-lg text-firefox-deep">{l.name}</div>
+                  <div className="text-xs text-firefox-deep/55">{new Date(l.created_at).toLocaleString()}</div>
+                </div>
+                <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_TONE[l.status || "new"] || STATUS_TONE.new}`}>{(l.status || "new").toUpperCase()}</span>
+              </div>
+
+              <div className="mt-3 space-y-1.5 text-sm">
+                <div className="flex items-center gap-2 text-firefox-deep/75"><Mail size={14} className="text-firefox-blue" /> <a className="hover:text-firefox-orange" href={`mailto:${l.email}`}>{l.email}</a></div>
+                {l.phone && <div className="flex items-center gap-2 text-firefox-deep/75"><Phone size={14} className="text-firefox-orange" /> <a className="hover:text-firefox-orange" href={`tel:${l.phone}`}>{l.phone}</a></div>}
+                {l.business_name && <div className="flex items-center gap-2 text-firefox-deep/75"><Building2 size={14} className="text-firefox-deep/60" /> {l.business_name}</div>}
+              </div>
+
+              {l.message && <p className="mt-3 text-sm text-firefox-deep/75 whitespace-pre-wrap border-t border-firefox-deep/10 pt-3">{l.message}</p>}
+
+              <div className="mt-4 flex items-center justify-between gap-2">
+                <select
+                  value={l.status || "new"}
+                  onChange={(e) => setStatus(l.id, e.target.value)}
+                  data-testid={`lead-status-${l.id}`}
+                  className="px-3 py-2 rounded-md border border-firefox-deep/15 text-sm bg-white"
+                >
+                  {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+                <button onClick={() => remove(l.id)} data-testid={`lead-delete-${l.id}`} className="p-2 rounded hover:bg-destructive/10 text-destructive">
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

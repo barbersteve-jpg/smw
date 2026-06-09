@@ -1,18 +1,20 @@
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
 const FAQ = [
-  { q: "Is BlueCollar IQ only for pressure washing?",
-    a: "It's purpose-built for exterior cleaning — pressure washing, soft wash, roof cleaning, gutter clearing, window washing, and concrete. The templates, line items, and surface-area quoting are tuned for these jobs." },
-  { q: "Can I import my customer list?",
-    a: "Yes. Drop in a CSV from QuickBooks, Excel, Housecall Pro, Jobber, etc., and we'll auto-map fields. Most onboardings finish in under 30 minutes." },
-  { q: "Do my customers need an app?",
-    a: "Never. They get plain SMS and email. Quotes are e-signed in the browser, payment is a tap, and on-the-way texts come from your business number." },
-  { q: "How do payments work?",
-    a: "We use Stripe under the hood. Tap-to-pay on a phone, card on file, ACH, or text-to-pay links. Funds hit your bank in 1–2 business days." },
-  { q: "What about taxes and bookkeeping?",
-    a: "Export to QuickBooks Online, Xero, or CSV. Each invoice line carries your jurisdiction's tax rules automatically." },
-  { q: "Is there a contract?",
-    a: "No. Pay month-to-month, cancel anytime in your dashboard. Annual plans get 2 months free." },
+  { q: "What areas do you service?",
+    a: "All of Simcoe County and cottage country — including Barrie, Innisfil, Bradford, Orillia, Wasaga Beach, Collingwood, Midland, Penetanguishene, Gravenhurst, Alliston, Tecumseth, Georgina and more. If you don't see your town listed, call us." },
+  { q: "Hot water vs cold water — does it matter?",
+    a: "Yes. Hot water dissolves grease, oil, salt film and bug residue much faster than cold. We bring industrial hot-water units to every job — that's our edge for fleet, equipment and concrete." },
+  { q: "Do I need to be home?",
+    a: "Usually no. For most residential and commercial jobs we just need access to the property and outdoor area. We can quote, schedule and invoice without you having to be on site." },
+  { q: "Can I set up recurring service?",
+    a: "Absolutely — most of our commercial customers book weekly, bi-weekly or monthly visits. We schedule it once and you never have to think about it again." },
+  { q: "Do you bring your own water?",
+    a: "Yes. Our trucks carry water tanks, hot-water burners, generators and waste recovery — fully mobile, no hookups required." },
+  { q: "Do you work in winter?",
+    a: "We do — within reason. We specialize in de-icing weigh scales and thawing frozen drains, pipes and underground conduits. Call us when the cold hits something it shouldn't." },
+  { q: "How do I get a quote?",
+    a: "Call 705-431-6653 or use the quote form on this page. We typically reply within 1 business day. For urgent or after-hours work, please call." },
 ];
 
 export default function FAQSection() {

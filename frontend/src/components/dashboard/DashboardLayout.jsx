@@ -1,11 +1,13 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Users, Briefcase, FileText, Receipt, CalendarDays, CreditCard, Settings, LogOut, Droplets } from "lucide-react";
+import { LayoutDashboard, Users, Briefcase, FileText, Receipt, CalendarDays, CreditCard, Settings, LogOut, Droplets, Inbox } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { DASH, AUTH } from "@/constants/testIds";
 import { Toaster } from "@/components/ui/sonner";
+import { BIZ } from "@/constants/business";
 
 const NAV = [
   { to: "/dashboard", end: true, label: "Overview", icon: LayoutDashboard, key: "overview" },
+  { to: "/dashboard/leads", label: "Leads", icon: Inbox, key: "leads" },
   { to: "/dashboard/customers", label: "Customers", icon: Users, key: "customers" },
   { to: "/dashboard/jobs", label: "Jobs", icon: Briefcase, key: "jobs" },
   { to: "/dashboard/quotes", label: "Quotes", icon: FileText, key: "quotes" },
@@ -29,7 +31,7 @@ export default function DashboardLayout() {
       <aside className="w-64 shrink-0 bg-firefox-deep text-white flex flex-col sticky top-0 h-screen">
         <div className="px-5 py-5 flex items-center gap-2.5 border-b border-white/10">
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-firefox-orange"><Droplets size={18} /></span>
-          <span className="font-display font-extrabold text-lg">BlueCollar IQ</span>
+          <span className="font-display font-extrabold text-lg">{BIZ.name}</span>
         </div>
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-auto">
           {NAV.map((n) => (

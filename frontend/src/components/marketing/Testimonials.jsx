@@ -2,41 +2,41 @@ import { Star } from "lucide-react";
 
 const QUOTES = [
   {
-    quote: "We went from sticky-note scheduling to a real operation. BlueCollar IQ paid for itself in week one.",
-    name: "Marcus Whitley",
-    role: "Owner, Sparkle Wash Co.",
-    metric: "+42% bookings",
+    quote: "Simcoe Mobile Wash has been coming to our yard bi-weekly for 3 years now washing our fleet of trucks and trailers — dependable, rates are great and always does a great job. Will always recommend.",
+    name: "Dale",
+    role: "Fleet manager",
+    metric: "3+ years",
   },
   {
-    quote: "Our crews show up on time, customers get the texts, and invoices go out the moment we wrap. Game over.",
-    name: "Janelle Ortiz",
-    role: "Ops Lead, EnviroShine",
-    metric: "4.9★ avg review",
+    quote: "Very hard working and honest. Will recommend to all my friends and family! Thank you.",
+    name: "Northernman",
+    role: "Residential customer",
+    metric: "5/5",
   },
   {
-    quote: "I quote in 60 seconds, route my truck, and collect payment curbside. The software is the foreman I never had.",
-    name: "Dale Brennan",
-    role: "Founder, HydroForce Exteriors",
-    metric: "−8 hrs/week admin",
+    quote: "They thawed our frozen scale and underground drain in the middle of January. Saved our day — and our shipment.",
+    name: "K. Pearson",
+    role: "Logistics yard, Barrie",
+    metric: "Same-day",
   },
 ];
 
 export default function Testimonials() {
   return (
-    <section className="py-24 bg-white border-y border-firefox-deep/10">
+    <section id="reviews" className="py-24 bg-white border-y border-firefox-deep/10">
       <div className="max-w-7xl mx-auto px-6">
         <div className="flex flex-col md:flex-row items-start md:items-end justify-between gap-6">
           <div className="max-w-xl">
-            <span className="label-eyebrow text-firefox-blue">Operators love it</span>
+            <span className="label-eyebrow text-firefox-blue">What our customers say</span>
             <h2 className="font-display font-black text-4xl sm:text-5xl text-firefox-deep mt-3">
-              Real crews. Real numbers.
+              Local crews. Loyal customers.
             </h2>
           </div>
           <div className="flex items-center gap-3 text-firefox-deep/70 text-sm">
             <div className="flex gap-0.5">
               {[...Array(5)].map((_, i) => <Star key={i} size={16} fill="#FF7139" className="text-firefox-orange" />)}
             </div>
-            <span><strong className="text-firefox-deep">4.9</strong> from 1,200+ reviews</span>
+            <span><strong className="text-firefox-deep">5.0</strong> rated on Yellow Pages</span>
           </div>
         </div>
 
