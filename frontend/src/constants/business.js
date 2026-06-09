@@ -8,7 +8,7 @@ export const BIZ = {
   hours: "Mon–Fri 7:00 am – 6:00 pm · After-hours by appointment",
   servingSince: 2012,
   serviceCounties: "Simcoe County · Muskoka · York Region",
-  logoUrl: "",  // TODO: paste real logo URL here once uploaded
+  logoUrl: "https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/dwr21ugq_SMW%20trunk%20sm.png",  // SMW square logo
   cities: [
     "Barrie", "Collingwood", "Innisfil", "Gravenhurst", "Wasaga Beach",
     "Orillia", "Penetanguishene", "Midland", "Tay", "Bradford", "Stroud",
