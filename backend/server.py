@@ -775,6 +775,79 @@ async def _send_owner_email(subject: str, html_body: str) -> Dict[str, Any]:
         logging.warning(f"Owner notify email failed: {e}")
         return {"ok": False, "queued": True, "reason": str(e)}
 
+async def _send_customer_email(to_address: str, subject: str, html_body: str) -> Dict[str, Any]:
+    """Best-effort customer email (CC of quote). Returns status; never raises."""
+    from_addr = os.environ.get("MS_FROM_ADDRESS", "")
+    token = await _ms_graph_token()
+    if not (from_addr and token):
+        return {"ok": False, "queued": True, "reason": "MS Graph not configured"}
+    try:
+        async with httpx.AsyncClient(timeout=15) as cx:
+            r = await cx.post(
+                f"https://graph.microsoft.com/v1.0/users/{from_addr}/sendMail",
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={
+                    "message": {
+                        "subject": subject,
+                        "body": {"contentType": "HTML", "content": html_body},
+                        "toRecipients": [{"emailAddress": {"address": to_address}}],
+                        "from": {"emailAddress": {"address": from_addr}},
+                    },
+                    "saveToSentItems": True,
+                },
+            )
+            r.raise_for_status()
+        return {"ok": True}
+    except Exception as e:
+        logging.warning(f"Customer email failed for {to_address}: {e}")
+        return {"ok": False, "queued": True, "reason": str(e)}
+
+def _customer_quote_html(first_name: str, lead_id: str, approve_token: str, line_items: list, subtotal: float, tax: float, total: float, bundle_label: Optional[str], discount: float, currency: str = "CAD") -> str:
+    frontend = os.environ.get("FRONTEND_URL", "")
+    approve_url = f"{frontend.rstrip('/')}/quote/approve/{lead_id}?token={approve_token}"
+    rows = ""
+    for li in line_items:
+        qty_html = ""
+        if li.get("unit") and li["unit"] != "none" and li.get("qty"):
+            unit_label = "sqft" if li["unit"] == "sqft" else ("lin ft" if li["unit"] == "linear_ft" else "")
+            qty_html = f"<span style='color:#6B7280;font-size:12px;margin-left:6px'>({int(li['qty']):,} {unit_label})</span>"
+        rows += f"<tr><td style='padding:10px 0;border-bottom:1px solid #E5E7EB'><span style='color:#0A192F;font-weight:600'>{li['label']}</span>{qty_html}</td><td style='padding:10px 0;border-bottom:1px solid #E5E7EB;text-align:right;color:#0A192F;font-weight:600'>${li['price']:.2f}</td></tr>"
+    bundle_row = ""
+    if bundle_label and discount > 0:
+        bundle_row = f"<tr><td style='padding:8px 0;color:#FF7139;font-weight:600'>Bundle applied — {bundle_label}</td><td style='padding:8px 0;text-align:right;color:#FF7139;font-weight:700'>− ${discount:.2f}</td></tr>"
+    return f"""
+    <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
+      <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E5E7EB">
+        <div style="background:#0A192F;padding:24px 28px">
+          <div style="display:inline-block;width:36px;height:36px;background:#FF7139;border-radius:8px;text-align:center;line-height:36px;color:#fff;font-weight:800;font-family:Arial">SMW</div>
+          <div style="color:#FFFFFF;font-size:18px;font-weight:800;margin-top:10px">Simcoe Mobile Wash</div>
+          <div style="color:rgba(255,255,255,0.7);font-size:12px;letter-spacing:0.12em;text-transform:uppercase">Your free quote</div>
+        </div>
+        <div style="padding:28px">
+          <h1 style="margin:0 0 6px;font-size:22px;color:#0A192F">Hi {first_name}, thanks for your interest.</h1>
+          <p style="margin:0 0 18px;color:#4B5563;line-height:1.5">Here&rsquo;s your estimate based on the measurements you provided. When you&rsquo;re ready to book, just click <strong>Approve Now</strong> below — no payment required, we&rsquo;ll reach out to schedule.</p>
+
+          <table style="width:100%;border-collapse:collapse;margin-top:8px">
+            {rows}
+            {bundle_row}
+            <tr><td style='padding:10px 0;color:#6B7280'>Subtotal</td><td style='padding:10px 0;text-align:right;color:#6B7280'>${subtotal:.2f}</td></tr>
+            <tr><td style='padding:6px 0;color:#6B7280'>HST</td><td style='padding:6px 0;text-align:right;color:#6B7280'>${tax:.2f}</td></tr>
+            <tr><td style='padding:14px 0 0;border-top:2px solid #0A192F;font-size:18px;font-weight:700;color:#0A192F'>Total</td><td style='padding:14px 0 0;border-top:2px solid #0A192F;text-align:right;font-size:22px;font-weight:800;color:#FF7139'>${total:.2f} {currency}</td></tr>
+          </table>
+
+          <div style="margin-top:28px;text-align:center">
+            <a href="{approve_url}" style="display:inline-block;background:#FF7139;color:#FFFFFF;text-decoration:none;font-weight:800;padding:14px 28px;border-radius:8px;font-size:16px">Approve Now &rarr;</a>
+          </div>
+          <p style="margin:18px 0 0;color:#6B7280;font-size:12px;text-align:center">Or call us at <a href="tel:+17054316653" style="color:#0060DF">705-431-6653</a>. Quote valid for 30 days.</p>
+        </div>
+        <div style="padding:18px 28px;background:#F9FAFB;color:#9CA3AF;font-size:11px;text-align:center">
+          Simcoe Mobile Wash · Serving Simcoe County, Muskoka &amp; York Region since 2012<br>
+          You&rsquo;re receiving this because you requested a quote on our website.
+        </div>
+      </div>
+    </div>
+    """
+
 def _quote_html(title: str, fields: List[tuple], line_items: Optional[List[Dict[str, Any]]] = None, total: Optional[float] = None) -> str:
     rows = "".join(f"<tr><td style='padding:6px 12px;color:#4B5563'>{k}</td><td style='padding:6px 12px;font-weight:600;color:#0A192F'>{v}</td></tr>" for k, v in fields)
     items_html = ""
@@ -841,7 +914,9 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         "id": str(uuid.uuid4()),
         "type": "residential",
         "status": "new",
+        "approve_token": secrets.token_urlsafe(24),
         "name": f"{req.first_name} {req.last_name}".strip(),
+        "first_name": req.first_name,
         "email": req.email,
         "phone": req.phone,
         "business_name": "",
@@ -857,6 +932,7 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         "subtotal": round(subtotal, 2),
         "tax": tax,
         "total": total,
+        "currency": pricing.get("currency", "CAD"),
         "email_ok": req.email_ok,
         "message": req.notes or "",
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -881,6 +957,26 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         f"New residential quote — ${total:.2f} ({lead_doc['name']})",
         _quote_html("Residential quote request", fields, line_items, total),
     )
+
+    # Send the customer their branded quote with an Approve Now CTA (if consent given)
+    if req.email_ok:
+        background.add_task(
+            _send_customer_email,
+            req.email,
+            f"Your Simcoe Mobile Wash quote — ${total:.2f}",
+            _customer_quote_html(
+                first_name=req.first_name,
+                lead_id=lead_doc["id"],
+                approve_token=lead_doc["approve_token"],
+                line_items=line_items,
+                subtotal=round(subtotal, 2),
+                tax=tax,
+                total=total,
+                bundle_label=lead_doc["bundle_label"],
+                discount=lead_doc["discount"],
+                currency=pricing.get("currency", "CAD"),
+            ),
+        )
 
     return {
         "ok": True,
@@ -938,6 +1034,62 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
     )
 
     return {"ok": True, "id": lead_doc["id"]}
+
+# ---------------------------- Public: View & Approve quote ----------------------------
+@api.get("/public/quote/{lead_id}")
+async def get_public_quote(lead_id: str, token: str):
+    lead = await db.demo_requests.find_one({"id": lead_id}, {"_id": 0})
+    if not lead or lead.get("approve_token") != token:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    return {
+        "id": lead["id"],
+        "first_name": lead.get("first_name") or (lead.get("name", "").split(" ")[0] if lead.get("name") else ""),
+        "name": lead.get("name"),
+        "email": lead.get("email"),
+        "address": lead.get("address"),
+        "line_items": lead.get("line_items") or [],
+        "subtotal": lead.get("subtotal", 0),
+        "tax": lead.get("tax", 0),
+        "total": lead.get("total", 0),
+        "currency": lead.get("currency", "CAD"),
+        "bundle_label": lead.get("bundle_label"),
+        "discount": lead.get("discount", 0),
+        "status": lead.get("status", "new"),
+        "approved_at": lead.get("approved_at"),
+        "created_at": lead.get("created_at"),
+    }
+
+class ApproveQuoteIn(BaseModel):
+    token: str
+
+@api.post("/public/quote/{lead_id}/approve")
+async def approve_public_quote(lead_id: str, payload: ApproveQuoteIn, background: BackgroundTasks):
+    lead = await db.demo_requests.find_one({"id": lead_id})
+    if not lead or lead.get("approve_token") != payload.token:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    if lead.get("status") == "booked":
+        return {"ok": True, "status": "booked", "approved_at": lead.get("approved_at")}
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await db.demo_requests.update_one(
+        {"id": lead_id},
+        {"$set": {"status": "booked", "approved_at": now_iso}},
+    )
+    # Notify owner of approval
+    background.add_task(
+        _send_owner_email,
+        f"Quote APPROVED — ${float(lead.get('total', 0)):.2f} ({lead.get('name','')})",
+        f"""
+        <div style="font-family:Arial,sans-serif;color:#0A192F">
+          <h2 style="color:#16A34A;margin:0 0 8px">Quote approved by the customer</h2>
+          <p>{lead.get('name','')} just approved their quote of <strong>${float(lead.get('total',0)):.2f}</strong>.</p>
+          <p><strong>Email:</strong> {lead.get('email','')}<br>
+             <strong>Phone:</strong> {lead.get('phone','')}<br>
+             <strong>Address:</strong> {lead.get('address','')}</p>
+          <p>Open the dashboard to schedule the job.</p>
+        </div>
+        """,
+    )
+    return {"ok": True, "status": "booked", "approved_at": now_iso}
 
 @api.post("/public/demo-request")
 async def demo_request(body: DemoRequestIn):
