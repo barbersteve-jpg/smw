@@ -12,7 +12,7 @@ export default function BrandMark({ size = 44, rounded = "rounded-md", className
         src={BIZ.logoUrl}
         alt={BIZ.name}
         style={{ height: size, width: size }}
-        className={`${rounded} object-contain bg-black p-1 ${className}`}
+        className={`${rounded} object-contain bg-firefox-deep p-1 ${className}`}
       />
     );
   }
