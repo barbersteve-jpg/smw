@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Plus, Trash2, ClipboardList, ExternalLink, Eye, FileDown, ArrowLeft, GripVertical } from "lucide-react";
+import { Plus, Trash2, ClipboardList, ExternalLink, Eye, FileDown, ArrowLeft, GripVertical, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const FIELD_TYPES = [
@@ -245,6 +245,8 @@ export default function Forms() {
   const [editing, setEditing] = useState(null);
   const [submissions, setSubmissions] = useState([]);
   const [viewing, setViewing] = useState(null);
+  const [search, setSearch] = useState("");
+  const [formFilter, setFormFilter] = useState("all"); // all | with | without
 
   const reload = async () => {
     setLoading(true);
@@ -264,6 +266,27 @@ export default function Forms() {
   useEffect(() => { reload(); }, []);
 
   const fleetCustomers = useMemo(() => customers.filter((c) => !c.kind || c.kind === "fleet" || c.kind === "commercial"), [customers]);
+
+  const visibleCustomers = useMemo(() => {
+    let out = fleetCustomers;
+    if (formFilter === "with") out = out.filter((c) => !!c.form && (c.form.sections || []).length > 0);
+    else if (formFilter === "without") out = out.filter((c) => !c.form || (c.form.sections || []).length === 0);
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      out = out.filter((c) => {
+        const hay = [
+          c.name,
+          c.email,
+          c.phone,
+          c.form_recipient_email,
+          (c.form && c.form.title) || "",
+          (c.billing_address && c.billing_address.city) || "",
+        ].filter(Boolean).join(" ").toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    return out;
+  }, [fleetCustomers, search, formFilter]);
 
   const handleSaved = (updated) => {
     setCustomers((all) => all.map((c) => c.id === updated.id ? updated : c));
@@ -317,7 +340,39 @@ export default function Forms() {
       {loading ? (
         <div className="p-10 text-center text-firefox-deep/55">Loading…</div>
       ) : tab === "customers" ? (
-        <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
+        <>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1 min-w-[240px]">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-firefox-deep/40" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search customers by name, email, city or form title…"
+                className="w-full pl-9 pr-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white text-sm focus:ring-2 focus:ring-firefox-orange/40 focus:border-firefox-orange outline-none"
+                data-testid="forms-customer-search"
+              />
+            </div>
+            <select
+              value={formFilter}
+              onChange={(e) => setFormFilter(e.target.value)}
+              className="px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white text-sm font-semibold"
+              data-testid="forms-customer-filter"
+            >
+              <option value="all">All customers</option>
+              <option value="with">With a form</option>
+              <option value="without">No form yet</option>
+            </select>
+          </div>
+          {(search || formFilter !== "all") && (
+            <p className="text-xs text-firefox-deep/55">
+              Showing <strong className="text-firefox-deep">{visibleCustomers.length}</strong> of {fleetCustomers.length} customers
+              {search && <> matching &ldquo;<em>{search}</em>&rdquo;</>}
+              {(search || formFilter !== "all") && (
+                <button type="button" onClick={() => { setSearch(""); setFormFilter("all"); }} className="ml-3 text-firefox-orange font-semibold hover:underline">Clear filters</button>
+              )}
+            </p>
+          )}
+          <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
           <table className="w-full text-sm">
             <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
               <tr>
@@ -328,9 +383,13 @@ export default function Forms() {
               </tr>
             </thead>
             <tbody>
-              {fleetCustomers.length === 0 ? (
-                <tr><td colSpan={4} className="p-10 text-center text-firefox-deep/55">No customers yet. Create one from the <em>Customers</em> page first.</td></tr>
-              ) : fleetCustomers.map((c) => (
+              {visibleCustomers.length === 0 ? (
+                <tr><td colSpan={4} className="p-10 text-center text-firefox-deep/55">
+                  {fleetCustomers.length === 0
+                    ? <>No customers yet. Create one from the <em>Customers</em> page first.</>
+                    : <>No customers match your search. Try clearing the filters.</>}
+                </td></tr>
+              ) : visibleCustomers.map((c) => (
                 <tr key={c.id} className="border-t border-firefox-deep/10" data-testid={`customer-row-${c.id}`}>
                   <td className="p-4">
                     <div className="font-semibold text-firefox-deep">{c.name}</div>
@@ -357,6 +416,7 @@ export default function Forms() {
             </tbody>
           </table>
         </div>
+        </>
       ) : (
         <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
           <table className="w-full text-sm">
