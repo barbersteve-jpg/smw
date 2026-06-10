@@ -879,6 +879,44 @@ async def _create_work_order_from_lead(lead: dict, owner_id: str) -> Optional[di
     job.pop("_id", None)
     return job
 
+async def _create_work_order_from_estimate(est: dict) -> Optional[dict]:
+    """Idempotently create a 'scheduled' (unscheduled-yet) work order from an approved estimate."""
+    if not est:
+        return None
+    existing = await db.jobs.find_one({"estimate_id": est["id"], "owner_id": est.get("owner_id"), "parent_job_id": None})
+    if existing:
+        return existing
+    snap = est.get("customer_snapshot") or {}
+    services_summary = ", ".join(li.get("name", "") for li in (est.get("line_items") or []))
+    addr = est.get("service_address") or snap.get("billing_address") or {}
+    flat_addr = ", ".join([x for x in [addr.get("street", ""), addr.get("city", ""), addr.get("province", ""), addr.get("postal_code", "")] if x])
+    job = {
+        "id": str(uuid.uuid4()),
+        "owner_id": est.get("owner_id"),
+        "lead_id": est.get("lead_id") or "",
+        "estimate_id": est["id"],
+        "customer_id": est.get("customer_id") or "",
+        "customer_name": snap.get("name") or est.get("customer_name") or "",
+        "title": est.get("job_name") or services_summary or "Pressure washing service",
+        "description": est.get("notes") or "",
+        "address": flat_addr,
+        "service_address": est.get("service_address") or None,
+        "service_address_key": est.get("service_address_key") or "",
+        "price": float(est.get("grand_total") or 0),
+        "line_items": est.get("line_items") or [],
+        "staff_ids": [],
+        "scheduled_at": None,
+        "status": "scheduled",
+        "recurrence": "none",
+        "recurrence_until": None,
+        "parent_job_id": None,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.jobs.insert_one(job)
+    job.pop("_id", None)
+    return job
+
+
 # Owner-side: approve a lead → flips status + auto-creates work order
 @api.post("/leads/{lead_id}/approve")
 async def owner_approve_lead(lead_id: str, user: dict = Depends(require_admin)):
@@ -1405,7 +1443,7 @@ def _customer_estimate_email_html(est: dict, approve_url: str) -> str:
             <div style="color:#6B7280;font-size:12px;text-transform:uppercase;font-weight:700">Grand total</div>
             <div style="font-size:28px;font-weight:800;color:#FF7139">${float(est.get('grand_total') or 0):.2f} {est.get('currency','CAD')}</div>
           </div>
-          {"<div style='margin-top:20px;text-align:center'><a href='" + approve_url + "' style='display:inline-block;background:#FF7139;color:#FFFFFF;text-decoration:none;font-weight:800;padding:14px 28px;border-radius:8px'>Review &amp; approve &rarr;</a></div>" if approve_url else ""}
+          {"<div style='margin-top:20px;text-align:center'><a href='" + approve_url + "' style='display:inline-block;background:#FF7139;color:#FFFFFF;text-decoration:none;font-weight:800;padding:14px 28px;border-radius:8px'>Approve Now &rarr;</a></div>" if approve_url else ""}
           <p style="margin:18px 0 0;color:#6B7280;font-size:12px">A printable PDF copy is attached. Questions? Call <a href='tel:+17054316653'>705-431-6653</a>.</p>
         </div>
       </div>
@@ -1456,14 +1494,19 @@ async def approve_public_estimate(eid: str, body: EstimateApproveIn, background:
             "signature_name": (body.signature_name or "").strip(),
         }},
     )
+    # Re-fetch with the updated fields so the work order carries them
+    est = await db.estimates.find_one({"id": eid}, {"_id": 0})
+    work_order = await _create_work_order_from_estimate(est)
     background.add_task(
         _send_owner_email,
         f"Estimate APPROVED — {est.get('estimate_no','')} — ${float(est.get('grand_total',0)):.2f}",
         f"<div style='font-family:Arial,sans-serif;color:#0A192F'>"
-        f"<h2 style='color:#16A34A;margin:0 0 8px'>Estimate approved</h2>"
-        f"<p><strong>{(est.get('customer_snapshot') or {}).get('name','')}</strong> approved <strong>{est.get('estimate_no','')}</strong> for <strong>${float(est.get('grand_total',0)):.2f}</strong>.</p></div>",
+        f"<h2 style='color:#16A34A;margin:0 0 8px'>Estimate approved — work order created</h2>"
+        f"<p><strong>{(est.get('customer_snapshot') or {}).get('name','')}</strong> approved <strong>{est.get('estimate_no','')}</strong> for <strong>${float(est.get('grand_total',0)):.2f}</strong>.</p>"
+        + (f"<p>Work order <strong>{work_order['id'][:8].upper()}</strong> is ready to schedule in the dashboard.</p>" if work_order else "")
+        + "</div>",
     )
-    return {"ok": True, "status": "approved", "approved_at": now_iso}
+    return {"ok": True, "status": "approved", "approved_at": now_iso, "work_order_id": (work_order or {}).get("id")}
 
 
 @api.post("/estimates/{eid}/convert-to-invoice")

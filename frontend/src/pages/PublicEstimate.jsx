@@ -95,15 +95,16 @@ export default function PublicEstimate() {
                 <p className="text-sm text-firefox-deep/70 mb-3">Type your name to digitally sign and approve.</p>
                 <input value={sigName} onChange={(e) => setSigName(e.target.value)} placeholder="Your full name" className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 mb-3" data-testid="signature-name" />
                 <button onClick={approve} disabled={approving} data-testid="approve-estimate-btn" className="btn-primary px-6 py-3 rounded-md font-bold text-lg inline-flex items-center gap-2 disabled:opacity-40">
-                  {approving ? <><Loader2 className="animate-spin" size={18} /> Approving…</> : <><Check size={18} /> Approve estimate</>}
+                  {approving ? <><Loader2 className="animate-spin" size={18} /> Approving…</> : <><Check size={18} /> Approve Now</>}
                 </button>
               </div>
             )}
             {approved && (
               <div className="mt-8 pt-6 border-t border-firefox-deep/10 text-center">
                 <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto"><Check size={28} /></div>
+                <h1 className="font-display font-extrabold text-3xl text-firefox-deep mt-5" data-testid="paid-headline">Approved — work order created</h1>
                 <p className="text-firefox-deep mt-4 font-semibold">Signed by {est.signature_name || "you"}{est.approved_at ? ` on ${new Date(est.approved_at).toLocaleDateString()}` : ""}.</p>
-                <p className="text-firefox-deep/65 text-sm mt-1">We&apos;ll be in touch to schedule. Questions? Call <a href={BIZ.phoneHref} className="text-firefox-orange font-bold">{BIZ.phone}</a>.</p>
+                <p className="text-firefox-deep/65 text-sm mt-1">Thanks! A work order is now in the queue — we&apos;ll be in touch to schedule. Questions? Call <a href={BIZ.phoneHref} className="text-firefox-orange font-bold">{BIZ.phone}</a>.</p>
               </div>
             )}
           </section>
