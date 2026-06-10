@@ -49,6 +49,7 @@ def test_create_customer_residential_with_billing_only():
     assert d["service_addresses"] == []
     # legacy flat address synced
     assert "Barrie" in (d.get("address") or "")
+    s.delete(f"{API}/api/customers/{d['id']}", timeout=10)
 
 
 def test_create_customer_commercial_with_multiple_service_addresses():

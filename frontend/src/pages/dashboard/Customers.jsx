@@ -273,7 +273,7 @@ function Editor({ initial, onClose, onSaved }) {
         )}
       </section>
 
-      <div className="sticky bottom-0 -mx-6 px-6 py-4 bg-white border-t border-firefox-deep/10 flex justify-end gap-2">
+      <div className="sticky bottom-0 -mx-6 px-6 py-4 bg-white border-t border-firefox-deep/10 flex justify-end gap-2 z-30">
         <button type="button" onClick={onClose} className="btn-secondary px-4 py-2 rounded-md font-bold">Cancel</button>
         <button type="submit" disabled={saving} data-testid="save-customer-btn" className="btn-primary px-5 py-2 rounded-md font-bold disabled:opacity-40">{saving ? "Saving…" : (form.id ? "Save changes" : "Create customer")}</button>
       </div>
