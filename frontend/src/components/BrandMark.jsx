@@ -8,12 +8,17 @@ import { BIZ } from "@/constants/business";
 export default function BrandMark({ size = 44, rounded = "rounded-md", className = "" }) {
   if (BIZ.logoUrl) {
     return (
-      <img
-        src={BIZ.logoUrl}
-        alt={BIZ.name}
+      <span
         style={{ height: size, width: size }}
-        className={`${rounded} object-contain bg-firefox-deep p-1 ${className}`}
-      />
+        className={`inline-flex items-center justify-center ${rounded} overflow-hidden ${className}`}
+      >
+        <img
+          src={BIZ.logoUrl}
+          alt={BIZ.name}
+          style={{ height: size, width: size }}
+          className="object-contain"
+        />
+      </span>
     );
   }
   return (
