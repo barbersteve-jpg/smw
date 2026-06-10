@@ -22,6 +22,8 @@ from reportlab.platypus import (
     KeepTogether,
 )
 
+from pdf_assets import smw_logo
+
 NAVY = colors.HexColor("#0A192F")
 ORANGE = colors.HexColor("#FF7139")
 MUTED = colors.HexColor("#6B7280")
@@ -82,8 +84,15 @@ def build_form_submission_pdf(
     story = []
 
     # Header
+    logo = smw_logo(height_inches=0.75)
+    brand_para = Paragraph(f"<b>{business_name.upper()}</b>", brand)
+    left_cell = Table([[logo, brand_para]], colWidths=[0.75 * inch, 2.85 * inch], style=TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (0, 0), 8),
+    ])) if logo is not None else brand_para
     header = Table([[
-        Paragraph(f"<b>{business_name.upper()}</b>", brand),
+        left_cell,
         Paragraph(form_title or "Form Submission", h_title),
     ]], colWidths=[3.6 * inch, 3.6 * inch])
     header.setStyle(TableStyle([

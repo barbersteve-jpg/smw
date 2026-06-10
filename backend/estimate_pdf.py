@@ -27,6 +27,8 @@ from reportlab.platypus import (
     PageBreak,
 )
 
+from pdf_assets import smw_logo
+
 NAVY = colors.HexColor("#0A192F")
 ORANGE = colors.HexColor("#FF7139")
 MUTED = colors.HexColor("#6B7280")
@@ -97,7 +99,16 @@ def build_estimate_pdf(est: Dict[str, Any]) -> bytes:
     story = []
 
     # ---- Header band ----
-    header_left = Paragraph(f"<b>{SMW_BUSINESS['name'].upper()}</b>", ParagraphStyle("hl", parent=styles["Normal"], textColor=ORANGE, fontSize=12, leading=15, fontName="Helvetica-Bold"))
+    logo = smw_logo(height_inches=0.75)
+    brand_para = Paragraph(f"<b>{SMW_BUSINESS['name'].upper()}</b>", ParagraphStyle("hl", parent=styles["Normal"], textColor=ORANGE, fontSize=12, leading=15, fontName="Helvetica-Bold"))
+    if logo is not None:
+        header_left = Table([[logo, brand_para]], colWidths=[0.75 * inch, 2.85 * inch], style=TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (0, 0), 8),
+        ]))
+    else:
+        header_left = brand_para
     header_right_lines = [
         Paragraph("ESTIMATE", ParagraphStyle("er1", parent=styles["Normal"], textColor=NAVY, fontSize=22, leading=26, alignment=2, fontName="Helvetica-Bold")),
         Paragraph(f"# {est.get('estimate_no','')}", ParagraphStyle("er2", parent=styles["Normal"], textColor=INK, fontSize=10, leading=12, alignment=2)),

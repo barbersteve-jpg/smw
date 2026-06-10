@@ -22,6 +22,8 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from pdf_assets import smw_logo
+
 NAVY = colors.HexColor("#0A192F")
 ORANGE = colors.HexColor("#FF7139")
 MUTED = colors.HexColor("#6B7280")
@@ -77,8 +79,18 @@ def build_quote_pdf(
     story = []
 
     # Header band
+    logo = smw_logo(height_inches=0.75)
+    brand_block = Paragraph(f"<b>{business_name.upper()}</b>", brand)
+    if logo is not None:
+        left_cell = Table([[logo, brand_block]], colWidths=[0.75 * inch, 2.85 * inch], style=TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (0, 0), 8),
+        ]))
+    else:
+        left_cell = brand_block
     header_data = [[
-        Paragraph(f"<b>{business_name.upper()}</b>", brand),
+        left_cell,
         Paragraph("QUOTE", ParagraphStyle("q", parent=styles["Normal"], textColor=NAVY, fontSize=24, leading=28, alignment=2, fontName="Helvetica-Bold")),
     ]]
     header = Table(header_data, colWidths=[3.6 * inch, 3.6 * inch])
