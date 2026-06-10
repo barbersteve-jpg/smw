@@ -2392,6 +2392,7 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
     return {
         "ok": True,
         "id": lead_doc["id"],
+        "approve_token": lead_doc["approve_token"],
         "line_items": line_items,
         "measurements": measurements_out,
         "bundle_key": lead_doc["bundle_key"],

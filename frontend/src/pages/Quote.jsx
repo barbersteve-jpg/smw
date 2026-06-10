@@ -162,13 +162,46 @@ export default function Quote() {
     } finally { setSubmitting(false); }
   };
 
-  // Accept a bundle: expand services to bundle's services + remember key, then go to contact
+  // Accept a bundle: expand services to bundle's services + remember key.
+  // If new measured services were added by the bundle (no qty yet), bounce back to step 2
+  // so the customer fills in their measurements (e.g. window sqft, gutter linear ft).
   const acceptBundle = (b) => {
-    setServices(b.service_keys || []);
+    const keys = b.service_keys || [];
+    setServices(keys);
     setBundleKey(b.key);
-    setStep(3);
+    const map = Object.fromEntries(enabledServices.map((s) => [s.key, s]));
+    const needsMeasurement = keys.some((k) => {
+      const s = map[k]; if (!s) return false;
+      const unit = s.unit || "sqft";
+      if (unit === "none" || s.pricing_mode === "fixed") return false;
+      return !(Number(measurements[k] || 0) > 0);
+    });
+    if (needsMeasurement) {
+      toast.info("Add measurements for the bundle's services to see your final price.");
+      setStep(2);
+    } else {
+      setStep(3);
+    }
   };
   const skipBundle = () => { setBundleKey(null); setStep(3); };
+
+  // Approve from the success page → triggers backend to flip to "booked" and auto-create work order
+  const [approving, setApproving] = useState(false);
+  const [approved, setApproved] = useState(false);
+  const approveNow = async () => {
+    if (!result?.id || !result?.approve_token) {
+      toast.error("Missing approval token. Please call us to approve your quote.");
+      return;
+    }
+    setApproving(true);
+    try {
+      await api.post(`/public/quote/${result.id}/approve`, { token: result.approve_token });
+      setApproved(true);
+      toast.success("Quote approved!");
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Approval failed. Please try again.");
+    } finally { setApproving(false); }
+  };
 
   // ---------------- UI ----------------
   return (
@@ -508,56 +541,97 @@ export default function Quote() {
 
         {/* STEP 4 — result */}
         {step === 4 && result && (
-          <section className="rounded-2xl border border-firefox-deep/10 bg-white p-8 text-center">
-            <div className="w-16 h-16 rounded-full bg-firefox-orange/15 text-firefox-orange flex items-center justify-center mx-auto"><Check size={28} /></div>
-            <h2 className="font-display font-black text-3xl text-firefox-deep mt-5">
-              {result.kind === "residential" ? "Here's your estimate" : "We received your request"}
-            </h2>
+          <section data-testid="quote-result" className="rounded-2xl border border-firefox-deep/10 bg-white p-8 text-center">
+            <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${approved ? "bg-emerald-100 text-emerald-600" : "bg-firefox-orange/15 text-firefox-orange"}`}>
+              <Check size={28} />
+            </div>
 
-            {result.kind === "residential" ? (
+            {approved ? (
               <>
-                <p className="text-firefox-deep/65 mt-2">Estimated total based on the measurements you provided. We&apos;ll confirm during a quick site visit.</p>
-                <div className="mt-7 max-w-md mx-auto text-left">
-                  {result.bundle_label && (
-                    <div className="mb-4 rounded-md bg-firefox-orange/10 border border-firefox-orange/30 px-3 py-2 text-sm font-semibold text-firefox-orange">
-                      Bundle applied: {result.bundle_label} (saved ${(result.discount || 0).toFixed(2)})
-                    </div>
-                  )}
-                  <div className="space-y-2">
-                    {result.line_items.map((i) => (
-                      <div key={i.label} className="flex justify-between text-sm">
-                        <span className="text-firefox-deep/75">
-                          {i.label}
-                          {i.unit && i.unit !== "none" && i.qty > 0 && (
-                            <span className="text-firefox-deep/45 ml-1.5 text-xs">({i.qty.toLocaleString()} {(UNIT_LABEL[i.unit] || {}).short})</span>
-                          )}
-                        </span>
-                        <span className="font-semibold text-firefox-deep">${i.price.toFixed(2)}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-4 pt-4 border-t border-firefox-deep/10 space-y-1">
-                    {result.discount > 0 && (
-                      <div className="flex justify-between text-sm text-firefox-orange font-semibold"><span>Bundle discount</span><span>− ${result.discount.toFixed(2)}</span></div>
-                    )}
-                    <div className="flex justify-between text-sm text-firefox-deep/65"><span>Subtotal</span><span>${result.subtotal.toFixed(2)}</span></div>
-                    <div className="flex justify-between text-sm text-firefox-deep/65"><span>HST</span><span>${result.tax.toFixed(2)}</span></div>
-                    <div className="flex justify-between items-baseline mt-2">
-                      <span className="font-display font-bold text-lg text-firefox-deep">Total</span>
-                      <span className="font-display font-black text-3xl text-firefox-orange">${result.total.toFixed(2)} <span className="text-sm text-firefox-deep/60 font-normal">{result.currency}</span></span>
-                    </div>
-                  </div>
+                <h2 data-testid="approved-heading" className="font-display font-black text-3xl text-firefox-deep mt-5">
+                  Thank you{contact.first_name ? `, ${contact.first_name}` : ""}!
+                </h2>
+                <p className="text-firefox-deep/70 mt-3 text-lg max-w-md mx-auto">
+                  We will be in contact to schedule the service.
+                </p>
+                <p className="text-firefox-deep/55 mt-2 text-sm">
+                  A confirmation was sent to {contact.email || "your email"}. Questions? Call {BIZ.phone}.
+                </p>
+                <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
+                  <button
+                    data-testid="approved-back-home"
+                    onClick={() => nav("/")}
+                    className="btn-primary px-6 py-3 rounded-md font-bold inline-flex items-center justify-center gap-2"
+                  >
+                    Back to main page <ArrowRight size={16} />
+                  </button>
+                  <a href={BIZ.phoneHref} className="px-6 py-3 rounded-md font-bold border border-firefox-deep/15 text-firefox-deep hover:border-firefox-blue inline-flex items-center justify-center gap-2">
+                    <Phone size={16} /> Call {BIZ.phone}
+                  </a>
                 </div>
               </>
             ) : (
-              <p className="text-firefox-deep/65 mt-2">Thanks! We&apos;ve received your details and will email a custom quote within 48 hours. For urgent work, call {BIZ.phone}.</p>
-            )}
+              <>
+                <h2 className="font-display font-black text-3xl text-firefox-deep mt-5">
+                  {result.kind === "residential" ? "Here's your estimate" : "We received your request"}
+                </h2>
 
-            <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-              <a href={BIZ.phoneHref} className="btn-secondary px-6 py-3 rounded-md font-bold inline-flex items-center justify-center gap-2"><Phone size={16} /> Call {BIZ.phone}</a>
-              <button onClick={() => nav("/")} className="px-6 py-3 rounded-md font-bold border border-firefox-deep/15 text-firefox-deep hover:border-firefox-blue inline-flex items-center justify-center gap-2">Back to website</button>
-            </div>
-            <p className="text-xs text-firefox-deep/55 mt-5">A copy was emailed to you and to our team.</p>
+                {result.kind === "residential" ? (
+                  <>
+                    <p className="text-firefox-deep/65 mt-2">Estimated total based on the measurements you provided. We&apos;ll confirm during a quick site visit.</p>
+                    <div className="mt-7 max-w-md mx-auto text-left">
+                      {result.bundle_label && (
+                        <div className="mb-4 rounded-md bg-firefox-orange/10 border border-firefox-orange/30 px-3 py-2 text-sm font-semibold text-firefox-orange">
+                          Bundle applied: {result.bundle_label} (saved ${(result.discount || 0).toFixed(2)})
+                        </div>
+                      )}
+                      <div className="space-y-2">
+                        {result.line_items.map((i) => (
+                          <div key={i.label} className="flex justify-between text-sm">
+                            <span className="text-firefox-deep/75">
+                              {i.label}
+                              {i.unit && i.unit !== "none" && i.qty > 0 && (
+                                <span className="text-firefox-deep/45 ml-1.5 text-xs">({i.qty.toLocaleString()} {(UNIT_LABEL[i.unit] || {}).short})</span>
+                              )}
+                            </span>
+                            <span className="font-semibold text-firefox-deep">${i.price.toFixed(2)}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="mt-4 pt-4 border-t border-firefox-deep/10 space-y-1">
+                        {result.discount > 0 && (
+                          <div className="flex justify-between text-sm text-firefox-orange font-semibold"><span>Bundle discount</span><span>− ${result.discount.toFixed(2)}</span></div>
+                        )}
+                        <div className="flex justify-between text-sm text-firefox-deep/65"><span>Subtotal</span><span>${result.subtotal.toFixed(2)}</span></div>
+                        <div className="flex justify-between text-sm text-firefox-deep/65"><span>HST</span><span>${result.tax.toFixed(2)}</span></div>
+                        <div className="flex justify-between items-baseline mt-2">
+                          <span className="font-display font-bold text-lg text-firefox-deep">Total</span>
+                          <span className="font-display font-black text-3xl text-firefox-orange">${result.total.toFixed(2)} <span className="text-sm text-firefox-deep/60 font-normal">{result.currency}</span></span>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-firefox-deep/65 mt-2">Thanks! We&apos;ve received your details and will email a custom quote within 48 hours. For urgent work, call {BIZ.phone}.</p>
+                )}
+
+                <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
+                  {result.kind === "residential" && result.approve_token && (
+                    <button
+                      data-testid="approve-now-btn"
+                      onClick={approveNow}
+                      disabled={approving}
+                      className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed px-6 py-3 rounded-md font-bold inline-flex items-center justify-center gap-2"
+                    >
+                      <Check size={16} /> {approving ? "Approving..." : "Approve now"}
+                    </button>
+                  )}
+                  <a href={BIZ.phoneHref} className="btn-secondary px-6 py-3 rounded-md font-bold inline-flex items-center justify-center gap-2"><Phone size={16} /> Call {BIZ.phone}</a>
+                  <button data-testid="back-to-website-btn" onClick={() => nav("/")} className="px-6 py-3 rounded-md font-bold border border-firefox-deep/15 text-firefox-deep hover:border-firefox-blue inline-flex items-center justify-center gap-2">Back to website</button>
+                </div>
+                <p className="text-xs text-firefox-deep/55 mt-5">A copy was emailed to you and to our team.</p>
+              </>
+            )}
           </section>
         )}
       </main>

@@ -4,6 +4,11 @@
 1. Build a site similar to https://www.getjobber.com/industries/pressure-washing-software/
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 
+## Latest changes (2026-06-10)
+- **Quote "Thank You" page** — added one-click **Approve now** button that calls `POST /api/public/quote/{id}/approve`, which flips the lead to `booked` and auto-creates a work order. On approval, the screen switches to a success state: "Thank you, {first name}! We will be in contact to schedule the service." with a **Back to main page** button.
+- **Approve token** is now returned by `POST /api/public/quote/residential` so the success page can self-approve.
+- **Window Cleaning $0 bug fixed**: when a customer accepted a bundle that added new measured services (e.g., window/gutter to a House-only selection), measurements were never collected so prices showed $0. `acceptBundle` now routes back to step 2 if any newly-added service still needs a measurement.
+
 ## What's been implemented
 - **Public marketing website** for Simcoe Mobile Wash (Barrie, ON · 705-431-6653)
   - Sections: Hero, Service-area marquee, Services bento (Residential, Fleet, Heavy Equipment, Commercial + 10 specialty), Testimonials (Yellow Pages reviews), Service Area (18 cities + stats), FAQ accordion, Quote form, Footer.
