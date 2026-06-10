@@ -1,5 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap');
-@import url('https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@400,500,700,800,900&display=swap');
+@import url('https://api.fontshare.com/v2/css?f[]=satoshi@500,700,900&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -44,8 +44,14 @@
         margin: 0;
     }
     h1, h2, h3, h4, .font-display {
-        font-family: 'Cabinet Grotesk', 'Outfit', sans-serif;
-        letter-spacing: -0.02em;
+        font-family: 'Satoshi', 'Outfit', ui-sans-serif, sans-serif;
+        letter-spacing: -0.025em;
+        font-weight: 700;
+    }
+    /* When Tailwind's font-black (900) is applied to a display heading,
+       cap it at 800 so the new headline font reads cleaner, not chunky. */
+    .font-display.font-black, h1.font-black, h2.font-black, h3.font-black {
+        font-weight: 800;
     }
     .label-eyebrow {
         font-family: 'Outfit', sans-serif;
