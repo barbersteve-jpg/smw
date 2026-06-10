@@ -31,7 +31,7 @@ export default function Quote() {
   const [kind, setKind] = useState(null); // 'residential' | 'commercial'
   const [step, setStep] = useState(0); // 0=choose, 1=services, 2=property, 25=bundles, 3=contact, 4=result
   const [services, setServices] = useState([]); // keys
-  const [measurements, setMeasurements] = useState({}); // {service_key: qty}
+  const [propertySqft, setPropertySqft] = useState(""); // master house/property square footage — used as qty for ALL sqft/linear_ft services
   const [bundleKey, setBundleKey] = useState(null);
   const [contact, setContact] = useState({
     first_name: "", last_name: "", email: "", phone: "",
@@ -46,7 +46,21 @@ export default function Quote() {
   const enabledServices = pricing?.services || [];
   const toggleService = (key) => setServices((s) => s.includes(key) ? s.filter((k) => k !== key) : [...s, key]);
 
-  // Helper: price one service at its own measurement (mirrors backend compute_service_price)
+  // Auto-derive measurements: every sqft/linear_ft service in the catalog uses the single property sqft value.
+  // We populate for ALL measured services (not just selected) so bundle previews show real prices for
+  // additional services the bundle might add. Services with unit="none" use their fixed price.
+  const measurements = useMemo(() => {
+    const sqft = Number(propertySqft || 0);
+    const out = {};
+    for (const s of enabledServices) {
+      const unit = s.unit || "sqft";
+      if (unit === "none" || s.pricing_mode === "fixed") continue;
+      out[s.key] = sqft;
+    }
+    return out;
+  }, [propertySqft, enabledServices]);
+
+  // Helper: price one service using the master property sqft (mirrors backend compute_service_price)
   const priceFor = (s) => {
     if (!s) return 0;
     const unit = s.unit || "sqft";
@@ -123,15 +137,15 @@ export default function Quote() {
   }, [kind, services, measurements, pricing, enabledServices, bundleKey]);
 
   const canProceed1 = services.length > 0;
-  // Step 2 valid when every non-fixed selected service has a qty > 0
+  // Step 2 valid when property sqft is set (provided any selected service actually needs a measurement)
+  const anyMeasuredService = services.some((k) => {
+    const s = enabledServices.find((x) => x.key === k);
+    if (!s) return false;
+    const unit = s.unit || "sqft";
+    return !(unit === "none" || s.pricing_mode === "fixed");
+  });
   const canProceed2 = kind === "residential"
-    ? services.every((k) => {
-        const s = enabledServices.find((x) => x.key === k);
-        if (!s) return false;
-        const unit = s.unit || "sqft";
-        if (unit === "none" || s.pricing_mode === "fixed") return true;
-        return Number(measurements[k] || 0) > 0;
-      })
+    ? (!anyMeasuredService || Number(propertySqft || 0) > 0)
     : true;
   const canProceed3 = contact.first_name && contact.last_name && contact.email && contact.phone && contact.street_address && contact.postal_code && (kind !== "commercial" || commercial.company_name);
 
@@ -164,26 +178,12 @@ export default function Quote() {
     } finally { setSubmitting(false); }
   };
 
-  // Accept a bundle: expand services to bundle's services + remember key.
-  // If new measured services were added by the bundle (no qty yet), bounce back to step 2
-  // so the customer fills in their measurements (e.g. window sqft, gutter linear ft).
+  // Accept a bundle: expand services to bundle's services + remember key, then go to contact.
+  // Master propertySqft already drives qty for any newly-added sqft/linear_ft services so prices are never $0.
   const acceptBundle = (b) => {
-    const keys = b.service_keys || [];
-    setServices(keys);
+    setServices(b.service_keys || []);
     setBundleKey(b.key);
-    const map = Object.fromEntries(enabledServices.map((s) => [s.key, s]));
-    const needsMeasurement = keys.some((k) => {
-      const s = map[k]; if (!s) return false;
-      const unit = s.unit || "sqft";
-      if (unit === "none" || s.pricing_mode === "fixed") return false;
-      return !(Number(measurements[k] || 0) > 0);
-    });
-    if (needsMeasurement) {
-      toast.info("Add measurements for the bundle's services to see your final price.");
-      setStep(2);
-    } else {
-      setStep(3);
-    }
+    setStep(3);
   };
   const skipBundle = () => { setBundleKey(null); setStep(3); };
 
@@ -317,46 +317,54 @@ export default function Quote() {
               <button onClick={() => setStep(1)} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
               <span className="label-eyebrow text-firefox-blue">Property information</span>
             </div>
-            <h2 className="font-display font-black text-3xl text-firefox-deep">Enter your measurements</h2>
-            <p className="text-firefox-deep/65 mt-1 text-sm">Approximate is fine — we&apos;ll confirm during the site visit.</p>
+            <h2 className="font-display font-black text-3xl text-firefox-deep">Enter your property size</h2>
+            <p className="text-firefox-deep/65 mt-1 text-sm">Approximate is fine — we&apos;ll confirm during the site visit. We use this one number to price every service you selected.</p>
 
-            <div className="mt-6 space-y-4">
+            {anyMeasuredService && (
+              <div className="mt-6 rounded-xl border-2 border-firefox-orange/40 bg-firefox-orange/[0.04] p-6">
+                <label htmlFor="property-sqft" className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/65">
+                  Your house / property square footage *
+                </label>
+                <div className="mt-2 flex items-center gap-3 flex-wrap">
+                  <input
+                    id="property-sqft"
+                    data-testid="property-sqft"
+                    type="number"
+                    min={1}
+                    step={1}
+                    inputMode="numeric"
+                    placeholder="e.g. 1800"
+                    value={propertySqft}
+                    onChange={(e) => setPropertySqft(Math.max(0, Number(e.target.value || 0)).toString())}
+                    className="w-56 px-4 py-3 rounded-md border-2 border-firefox-deep/15 text-lg font-bold text-firefox-deep"
+                  />
+                  <span className="text-sm font-semibold text-firefox-deep/65">square feet</span>
+                </div>
+                <p className="text-xs text-firefox-deep/55 mt-3">Tip: most homes in Simcoe County are 1,200 – 2,500 sqft. Use the assessed living area on your property tax bill if you&apos;re not sure.</p>
+              </div>
+            )}
+
+            <div className="mt-6 space-y-3">
               {services.map((k) => {
                 const s = enabledServices.find((x) => x.key === k);
                 if (!s) return null;
                 const unit = s.unit || "sqft";
-                const meta = UNIT_LABEL[unit] || UNIT_LABEL.sqft;
-                const qty = measurements[k] || "";
                 const fixed = unit === "none" || s.pricing_mode === "fixed";
                 const livePrice = priceFor(s);
                 return (
-                  <div key={k} className="rounded-xl border border-firefox-deep/10 p-5">
-                    <div className="flex items-start justify-between gap-3 flex-wrap">
-                      <div>
-                        <div className="font-display font-bold text-lg text-firefox-deep">{s.label}</div>
-                        <div className="text-xs text-firefox-deep/55 mt-0.5">{fixed ? "Flat-rate service" : meta.help}</div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-[10px] uppercase tracking-widest text-firefox-deep/50">Live price</div>
-                        <div className="font-display font-black text-xl text-firefox-orange">${livePrice.toFixed(2)}</div>
+                  <div key={k} data-testid={`svc-row-${k}`} className="flex items-center justify-between gap-3 rounded-md border border-firefox-deep/10 px-4 py-3 bg-white">
+                    <div>
+                      <div className="font-semibold text-firefox-deep">{s.label}</div>
+                      <div className="text-xs text-firefox-deep/55 mt-0.5">
+                        {fixed
+                          ? "Flat-rate service"
+                          : `Calculated from your property size · $${Number(s.price_per_sqft || 0).toFixed(2)}/${(UNIT_LABEL[unit] || {}).short || "sqft"}${Number(s.min_price || 0) > 0 ? ` · $${Number(s.min_price).toFixed(0)} min` : ""}`}
                       </div>
                     </div>
-                    {!fixed && (
-                      <div className="mt-4 flex items-center gap-3">
-                        <input
-                          data-testid={`measure-${k}`}
-                          type="number"
-                          min={1}
-                          step={1}
-                          inputMode="numeric"
-                          placeholder={meta.placeholder}
-                          value={qty}
-                          onChange={(e) => setMeasurements((m) => ({ ...m, [k]: Math.max(0, Number(e.target.value || 0)) }))}
-                          className="w-48 px-3 py-2.5 rounded-md border border-firefox-deep/15"
-                        />
-                        <span className="text-sm font-semibold text-firefox-deep/65">{meta.full}</span>
-                      </div>
-                    )}
+                    <div className="text-right">
+                      <div className="text-[10px] uppercase tracking-widest text-firefox-deep/50">Live price</div>
+                      <div data-testid={`svc-price-${k}`} className="font-display font-black text-xl text-firefox-orange">${livePrice.toFixed(2)}</div>
+                    </div>
                   </div>
                 );
               })}
