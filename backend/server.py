@@ -203,6 +203,8 @@ class JobIn(BaseModel):
     status: str = "scheduled"  # scheduled | in_progress | completed | cancelled
     price: float = 0.0
     address: Optional[str] = ""
+    service_address: Optional[Address] = None   # selected service location (snapshotted)
+    service_address_key: Optional[str] = ""     # "billing" | "0" | "1" ... | "" (none)
     staff_ids: List[str] = []
     recurrence: str = "none"  # none | weekly | bi-weekly | monthly
     recurrence_until: Optional[str] = None  # ISO date — last occurrence (inclusive)
@@ -642,9 +644,47 @@ async def list_jobs(user: dict = Depends(get_current_user)):
     docs = await db.jobs.find({"owner_id": user["id"]}, {"_id": 0}).sort("scheduled_at", 1).to_list(2000)
     return docs
 
+def _format_job_address(job: dict) -> str:
+    """One-line address string for SMS / display. Prefers the snapshotted service_address."""
+    sa = job.get("service_address") or {}
+    if sa.get("street") or sa.get("city"):
+        bits = [sa.get("street", ""), sa.get("suite", ""), sa.get("city", ""), sa.get("province", ""), sa.get("postal_code", "")]
+        return ", ".join([b for b in bits if b])
+    return job.get("address", "") or ""
+
+
+def _normalize_job_address(doc: dict, customer: Optional[dict]) -> dict:
+    """Sync the flat `address` field with the chosen service location.
+
+    Resolution:
+      service_address_key == "billing" → customer.billing_address
+      service_address_key == "<idx>"   → customer.service_addresses[idx]
+      service_address provided inline  → use as-is
+    """
+    if customer:
+        key = doc.get("service_address_key") or ""
+        chosen = None
+        if key == "billing":
+            chosen = customer.get("billing_address") or {}
+        elif key.isdigit():
+            idx = int(key)
+            sa_list = customer.get("service_addresses") or []
+            if 0 <= idx < len(sa_list):
+                chosen = sa_list[idx]
+        if chosen:
+            doc["service_address"] = {**chosen}
+    sa = doc.get("service_address") or {}
+    if sa and (sa.get("street") or sa.get("city")):
+        bits = [sa.get("street", ""), sa.get("city", ""), sa.get("province", ""), sa.get("postal_code", "")]
+        doc["address"] = ", ".join([b for b in bits if b])
+    return doc
+
+
 @api.post("/jobs")
 async def create_job(body: JobIn, user: dict = Depends(get_current_user)):
     doc = body.model_dump()
+    customer = await db.customers.find_one({"id": doc.get("customer_id"), "owner_id": user["id"]}) if doc.get("customer_id") else None
+    doc = _normalize_job_address(doc, customer)
     doc["id"] = str(uuid.uuid4())
     doc["owner_id"] = user["id"]
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
@@ -666,6 +706,8 @@ async def update_job(job_id: str, body: JobIn, user: dict = Depends(get_current_
     if not existing:
         raise HTTPException(status_code=404, detail="Not found")
     new_data = body.model_dump()
+    customer = await db.customers.find_one({"id": new_data.get("customer_id"), "owner_id": user["id"]}) if new_data.get("customer_id") else None
+    new_data = _normalize_job_address(new_data, customer)
     # If recurrence/scheduled changed AND this is a parent (not a child), regenerate future children
     is_parent = not existing.get("parent_job_id")
     recurrence_changed = existing.get("recurrence") != new_data.get("recurrence") or existing.get("scheduled_at") != new_data.get("scheduled_at") or existing.get("recurrence_until") != new_data.get("recurrence_until")
@@ -682,11 +724,19 @@ async def update_job(job_id: str, body: JobIn, user: dict = Depends(get_current_
 
     # ---- Customer SMS notifications on key transitions ----
     if background is not None:
-        lead = None
-        if updated.get("lead_id"):
-            lead = await db.demo_requests.find_one({"id": updated["lead_id"]}, {"_id": 0})
-        phone = (lead or {}).get("phone") or ""
-        first_name = (lead or {}).get("first_name") or ((lead or {}).get("name", "").split(" ")[0] if (lead or {}).get("name") else "")
+        # Pick customer first (preferred), fall back to lead phone/name
+        phone = (customer or {}).get("phone") or ""
+        first_name = ""
+        if customer:
+            first_name = (customer.get("first_name") or "") or (customer.get("name", "").split(" ")[0] if customer.get("name") else "")
+        if not phone:
+            lead = None
+            if updated.get("lead_id"):
+                lead = await db.demo_requests.find_one({"id": updated["lead_id"]}, {"_id": 0})
+            phone = (lead or {}).get("phone") or ""
+            if not first_name:
+                first_name = (lead or {}).get("first_name") or ((lead or {}).get("name", "").split(" ")[0] if (lead or {}).get("name") else "")
+
         # 1) Newly scheduled (no scheduled_at before, now set)
         old_when = existing.get("scheduled_at")
         new_when = new_data.get("scheduled_at")
@@ -696,9 +746,18 @@ async def update_job(job_id: str, body: JobIn, user: dict = Depends(get_current_
                 when_str = when_dt.strftime("%a %b %d, %Y")
             except Exception:
                 when_str = str(new_when)[:10]
+            address_str = _format_job_address(updated)
+            sa = updated.get("service_address") or {}
+            access = sa.get("access_code") or ""
+            extras = []
+            if address_str:
+                extras.append(f"Location: {address_str}")
+            if access:
+                extras.append(f"Access: {access}")
+            extras_str = (" " + " · ".join(extras)) if extras else ""
             msg = (
-                f"Simcoe Mobile Wash: Hi{(' ' + first_name) if first_name else ''}, your service is scheduled for {when_str}. "
-                f"Reply or call 705-431-6653 to change."
+                f"Simcoe Mobile Wash: Hi{(' ' + first_name) if first_name else ''}, your service is scheduled for {when_str}."
+                f"{extras_str} Reply or call 705-431-6653 to change."
             )
             background.add_task(send_sms_safe, phone, msg)
         # 2) Status moved to completed

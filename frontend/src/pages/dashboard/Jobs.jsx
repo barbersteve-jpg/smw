@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Plus, Trash2, Pencil, RepeatIcon, Users } from "lucide-react";
+import { Plus, Trash2, Pencil, RepeatIcon, Users, MapPin, KeyRound } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 
-const EMPTY = { title: "", customer_id: "", customer_name: "", description: "", scheduled_at: "", status: "scheduled", price: 0, address: "", staff_ids: [], recurrence: "none", recurrence_until: "", lead_id: "", line_items: [] };
+const EMPTY = { title: "", customer_id: "", customer_name: "", description: "", scheduled_at: "", status: "scheduled", price: 0, address: "", service_address: null, service_address_key: "", staff_ids: [], recurrence: "none", recurrence_until: "", lead_id: "", line_items: [] };
 const STATUSES = ["scheduled", "in_progress", "completed", "cancelled"];
 const RECURRENCES = [
   { id: "none", label: "One-time" },
@@ -111,17 +111,71 @@ export default function Jobs() {
               <DialogHeader><DialogTitle>{editing ? "Edit work order" : "New work order"}</DialogTitle></DialogHeader>
               <form onSubmit={save} className="space-y-3 max-h-[70vh] overflow-y-auto pr-1">
                 <input required placeholder="Title" value={form.title} onChange={upd("title")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-                <select value={form.customer_id} onChange={upd("customer_id")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
+                <select data-testid="job-customer-picker" value={form.customer_id} onChange={(e) => {
+                  const cid = e.target.value;
+                  const c = customers.find((x) => x.id === cid);
+                  setForm((s) => ({
+                    ...s,
+                    customer_id: cid,
+                    customer_name: c?.name || s.customer_name,
+                    service_address_key: cid && c?.billing_address?.street ? "billing" : "",
+                    service_address: cid && c?.billing_address?.street ? c.billing_address : null,
+                    address: cid && c?.billing_address?.street ? [c.billing_address.street, c.billing_address.city, c.billing_address.province, c.billing_address.postal_code].filter(Boolean).join(", ") : s.address,
+                  }));
+                }} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
                   <option value="">— Customer (optional) —</option>
-                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}{c.kind === "commercial" || c.kind === "fleet" ? " (Commercial)" : ""}</option>)}
                 </select>
                 <input placeholder="Or type customer name" value={form.customer_name} onChange={upd("customer_name")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                {(() => {
+                  const c = customers.find((x) => x.id === form.customer_id);
+                  if (!c) return null;
+                  const locations = [];
+                  if (c.billing_address?.street || c.billing_address?.city) {
+                    locations.push({ key: "billing", label: "Billing address", addr: c.billing_address });
+                  }
+                  (c.service_addresses || []).forEach((sa, i) => {
+                    locations.push({ key: String(i), label: sa.label || `Service location #${i + 1}`, addr: sa });
+                  });
+                  if (locations.length === 0) return null;
+                  const selectedKey = form.service_address_key || locations[0].key;
+                  const selectedAddr = locations.find((l) => l.key === selectedKey)?.addr || locations[0].addr;
+                  return (
+                    <div>
+                      <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60 flex items-center gap-1"><MapPin size={12} /> Service location</label>
+                      <select
+                        data-testid="job-service-location"
+                        value={selectedKey}
+                        onChange={(e) => {
+                          const k = e.target.value;
+                          const loc = locations.find((l) => l.key === k);
+                          if (!loc) return;
+                          const a = loc.addr || {};
+                          const flat = [a.street, a.city, a.province, a.postal_code].filter(Boolean).join(", ");
+                          setForm((s) => ({ ...s, service_address_key: k, service_address: a, address: flat }));
+                        }}
+                        className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white"
+                      >
+                        {locations.map((l) => (
+                          <option key={l.key} value={l.key}>
+                            {l.label}{l.addr?.city ? ` — ${l.addr.city}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                      {selectedAddr?.access_code && (
+                        <p className="mt-1 text-xs font-semibold text-firefox-blue inline-flex items-center gap-1" data-testid="job-access-code">
+                          <KeyRound size={11} /> Access code: <span className="font-mono">{selectedAddr.access_code}</span>
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div>
                   <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Scheduled date &amp; time</label>
                   <input type="datetime-local" value={form.scheduled_at} onChange={upd("scheduled_at")} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Address</label>
+                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Address <span className="text-firefox-deep/40 normal-case font-normal tracking-normal">(auto-filled from selected location — override if needed)</span></label>
                   <input placeholder="123 Main St, Barrie" value={form.address} onChange={upd("address")} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
                 </div>
                 <div>
