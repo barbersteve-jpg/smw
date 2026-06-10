@@ -24,9 +24,11 @@
   - Twilio SMS scaffold (`/api/notifications/sms`)
   - Microsoft Graph / Office 365 email scaffold (`/api/notifications/email`)
   - Public quote intake (`/api/public/demo-request`)
+  - **Branded PDF quote sheet** generator (`reportlab`) — auto-attached to the customer M365 email and downloadable from both the public approval page (`GET /api/public/quote/{id}/pdf?token=...`) and the admin Leads page (`GET /api/leads/{id}/pdf`, auth required).
+  - **Twilio SMS triggers** wired into the lead lifecycle (graceful no-op until env vars provided): quote sent, quote approved by customer, work order scheduled (job.scheduled_at change), job completed. Helper: `backend/notifications.py::send_sms_safe`.
 
 ## Credentials
-- Owner login: `admin@bluecollariq.com` / `Admin@12345` (in `/app/memory/test_credentials.md`)
+- Owner login: `steve@simcoemobilewash.com` / `Harman68#` (in `/app/memory/test_credentials.md`)
 
 ## Env vars to fill in to enable integrations
 - Twilio: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`
@@ -34,11 +36,14 @@
 - Stripe: already set (`STRIPE_API_KEY=sk_test_emergent`)
 
 ## Backlog (P0/P1)
-- P1: Admin email notification on new public quote (use existing MS Graph endpoint)
+- P0 (next): **Stripe Checkout for approved quotes** — Full prepay for monthly/recurring services; 25% deposit required for jobs > $2,000, balance later. Test key already provided via `emergentintegrations`.
+- P1: Twilio credentials — once user provides `TWILIO_ACCOUNT_SID`/`TWILIO_AUTH_TOKEN`/`TWILIO_FROM_NUMBER`, the four SMS triggers go live automatically (already wired).
+- P1: Admin "Send PDF quote" button on the lead row that re-emails the customer with the latest PDF attached.
 - P1: Public service detail pages (per city + per service for local SEO)
 - P1: Gallery of before/after photos
-- P2: Public testimonials submitted by customers (review collection link)
+- P2: Refactor `server.py` into routers (`/app/backend/routes/leads.py`, `payments.py`, etc.) — currently ~1370 lines.
+- P2: `JobUpdate` partial-update model so PATCH /api/jobs/{id} can carry just `{scheduled_at}` or `{status}` (flagged by testing agent, iteration 7).
+- P2: Customer-side public quote view shows a calendar of available slots so they can self-schedule after approval.
 - P2: SMS reminders auto-fired 24h before scheduled jobs (Twilio + scheduler)
 - P2: Calendar drag-and-drop to reschedule jobs
-- P2: Customer portal (signed link to view their quote/invoice/pay)
 - P2: Map view of service area with route optimization
