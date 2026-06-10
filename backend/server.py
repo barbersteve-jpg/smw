@@ -28,6 +28,7 @@ from emergentintegrations.payments.stripe.checkout import (
 )
 
 from quote_pdf import build_quote_pdf
+from estimate_pdf import build_estimate_pdf
 from form_pdf import build_form_submission_pdf
 from notifications import send_sms_safe, send_email_with_attachment
 
@@ -193,6 +194,47 @@ class FormSubmissionIn(BaseModel):
     tech_name: str = ""
     tech_email: Optional[str] = ""
     data: Dict[str, Any] = {}
+
+
+class ItemIn(BaseModel):
+    name: str
+    description: Optional[str] = ""
+    type: str = "service"          # "service" | "product"
+    price: float = 0.0
+    tax_percent: float = 13.0
+    discount_percent: float = 0.0
+    cost: float = 0.0
+    vendor: Optional[str] = ""
+    customer_group: Optional[str] = ""
+    active: bool = True
+
+
+class EstimateLineItem(BaseModel):
+    item_id: Optional[str] = ""
+    name: str = ""
+    description: Optional[str] = ""
+    type: str = "service"
+    qty: float = 1.0
+    price: float = 0.0
+    discount_amount: float = 0.0
+    tax_percent: float = 13.0
+
+
+class EstimateIn(BaseModel):
+    customer_id: Optional[str] = ""
+    customer_name: Optional[str] = ""
+    customer_snapshot: Optional[Dict[str, Any]] = None
+    job_name: Optional[str] = ""
+    service_address: Optional[Address] = None
+    service_address_key: Optional[str] = ""
+    estimate_date: Optional[str] = ""
+    expiry_date: Optional[str] = ""
+    purchase_order: Optional[str] = ""
+    status: str = "draft"           # draft | sent | approved | declined | converted
+    line_items: List[EstimateLineItem] = []
+    adjustment: float = 0.0
+    markup_percent: float = 0.0
+    notes: Optional[str] = ""
 
 class JobIn(BaseModel):
     title: str
@@ -379,7 +421,6 @@ async def delete_customer(customer_id: str, user: dict = Depends(get_current_use
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
-
 
 # ---------------------------- Customer-attached form templates ----------------------------
 @api.put("/customers/{customer_id}/form")
@@ -1062,6 +1103,297 @@ async def request_lead_payment(lead_id: str, body: PaymentRequestIn, background:
     out = await _dispatch_invoice(invoice, background)
     return {"ok": True, "invoice": invoice, **out}
 
+
+
+
+# ---------------------------- Items catalog ----------------------------
+@api.get("/items")
+async def list_items(user: dict = Depends(get_current_user)):
+    return await db.items.find({"owner_id": user["id"]}, {"_id": 0}).sort("name", 1).to_list(2000)
+
+
+@api.post("/items")
+async def create_item(body: ItemIn, user: dict = Depends(get_current_user)):
+    doc = body.model_dump()
+    doc["id"] = str(uuid.uuid4())
+    doc["owner_id"] = user["id"]
+    doc["created_at"] = datetime.now(timezone.utc).isoformat()
+    await db.items.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.put("/items/{iid}")
+async def update_item(iid: str, body: ItemIn, user: dict = Depends(get_current_user)):
+    res = await db.items.update_one({"id": iid, "owner_id": user["id"]}, {"$set": body.model_dump()})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Not found")
+    return await db.items.find_one({"id": iid}, {"_id": 0})
+
+
+@api.delete("/items/{iid}")
+async def delete_item(iid: str, user: dict = Depends(get_current_user)):
+    res = await db.items.delete_one({"id": iid, "owner_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"ok": True}
+
+
+# ---------------------------- Estimates ----------------------------
+async def _next_estimate_no() -> str:
+    """Sequential EST-#### per environment."""
+    last = await db.estimates.find({"estimate_no": {"$regex": r"^EST-\d+$"}}).sort("estimate_no", -1).limit(1).to_list(1)
+    n = 2470  # start in the same range as the user's prior tool for continuity
+    if last:
+        try:
+            n = max(n, int(last[0]["estimate_no"].split("-")[1]) + 1)
+        except Exception:
+            pass
+    return f"EST-{n}"
+
+
+def _compute_estimate_totals(line_items: List[Dict[str, Any]], adjustment: float, markup_percent: float) -> Dict[str, float]:
+    subtotal_pre_tax = 0.0
+    tax_total = 0.0
+    for li in line_items or []:
+        qty = float(li.get("qty") or 0)
+        price = float(li.get("price") or 0)
+        discount = float(li.get("discount_amount") or 0)
+        line_pre_tax = max(0.0, qty * price - discount)
+        line_tax = round(line_pre_tax * float(li.get("tax_percent") or 0) / 100.0, 2)
+        li["line_subtotal"] = round(line_pre_tax, 2)
+        li["line_tax"] = line_tax
+        li["line_total"] = round(line_pre_tax + line_tax, 2)
+        subtotal_pre_tax += line_pre_tax
+        tax_total += line_tax
+    markup_amount = round(subtotal_pre_tax * float(markup_percent or 0) / 100.0, 2)
+    subtotal = round(subtotal_pre_tax + markup_amount, 2)
+    grand_total = round(subtotal + tax_total + float(adjustment or 0), 2)
+    return {
+        "subtotal": subtotal,
+        "tax_total": round(tax_total, 2),
+        "markup_amount": markup_amount,
+        "grand_total": grand_total,
+    }
+
+
+async def _build_estimate_doc(body: EstimateIn, user_id: str, existing: Optional[dict] = None) -> Dict[str, Any]:
+    doc = body.model_dump()
+    line_items = [{**li} for li in doc.get("line_items") or []]
+    totals = _compute_estimate_totals(line_items, doc.get("adjustment") or 0, doc.get("markup_percent") or 0)
+    doc["line_items"] = line_items
+    doc.update(totals)
+    if doc.get("customer_id"):
+        cust = await db.customers.find_one({"id": doc["customer_id"], "owner_id": user_id}, {"_id": 0})
+        if cust:
+            doc["customer_name"] = doc.get("customer_name") or cust.get("name", "")
+            doc["customer_snapshot"] = {
+                "name": cust.get("name", ""),
+                "email": cust.get("email", ""),
+                "phone": cust.get("phone", ""),
+                "billing_address": cust.get("billing_address"),
+            }
+            key = doc.get("service_address_key") or ""
+            if key == "billing":
+                doc["service_address"] = cust.get("billing_address") or doc.get("service_address")
+            elif key.isdigit():
+                idx = int(key)
+                sa_list = cust.get("service_addresses") or []
+                if 0 <= idx < len(sa_list):
+                    doc["service_address"] = sa_list[idx]
+    if not doc.get("estimate_date"):
+        doc["estimate_date"] = datetime.now(timezone.utc).date().isoformat()
+    if not doc.get("expiry_date"):
+        try:
+            base = datetime.fromisoformat(doc["estimate_date"]).date()
+        except Exception:
+            base = datetime.now(timezone.utc).date()
+        doc["expiry_date"] = (base + timedelta(days=28)).isoformat()
+    if not existing:
+        doc["id"] = str(uuid.uuid4())
+        doc["owner_id"] = user_id
+        doc["estimate_no"] = await _next_estimate_no()
+        doc["public_token"] = secrets.token_urlsafe(24)
+        doc["created_at"] = datetime.now(timezone.utc).isoformat()
+    else:
+        # preserve immutable fields
+        for k in ("id", "owner_id", "estimate_no", "public_token", "created_at"):
+            if existing.get(k) is not None:
+                doc[k] = existing[k]
+    return doc
+
+
+@api.get("/estimates")
+async def list_estimates(user: dict = Depends(get_current_user)):
+    return await db.estimates.find({"owner_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+
+
+@api.get("/estimates/{eid}")
+async def get_estimate(eid: str, user: dict = Depends(get_current_user)):
+    doc = await db.estimates.find_one({"id": eid, "owner_id": user["id"]}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    return doc
+
+
+@api.post("/estimates")
+async def create_estimate(body: EstimateIn, user: dict = Depends(get_current_user)):
+    doc = await _build_estimate_doc(body, user["id"])
+    await db.estimates.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.put("/estimates/{eid}")
+async def update_estimate(eid: str, body: EstimateIn, user: dict = Depends(get_current_user)):
+    existing = await db.estimates.find_one({"id": eid, "owner_id": user["id"]})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    doc = await _build_estimate_doc(body, user["id"], existing=existing)
+    await db.estimates.replace_one({"id": eid, "owner_id": user["id"]}, doc)
+    return await db.estimates.find_one({"id": eid}, {"_id": 0})
+
+
+@api.delete("/estimates/{eid}")
+async def delete_estimate(eid: str, user: dict = Depends(get_current_user)):
+    res = await db.estimates.delete_one({"id": eid, "owner_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    return {"ok": True}
+
+
+@api.post("/estimates/{eid}/send")
+async def send_estimate(eid: str, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+    est = await db.estimates.find_one({"id": eid, "owner_id": user["id"]}, {"_id": 0})
+    if not est:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    if not est.get("public_token"):
+        est["public_token"] = secrets.token_urlsafe(24)
+        await db.estimates.update_one({"id": eid}, {"$set": {"public_token": est["public_token"]}})
+    frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
+    approve_url = f"{frontend}/estimate/{eid}?token={est['public_token']}" if frontend else ""
+    email = (est.get("customer_snapshot") or {}).get("email") or ""
+    phone = (est.get("customer_snapshot") or {}).get("phone") or ""
+    if email:
+        try:
+            pdf_bytes = build_estimate_pdf(est)
+        except Exception as e:
+            logging.warning(f"Estimate PDF generation failed: {e}")
+            pdf_bytes = None
+        background.add_task(
+            _send_customer_email,
+            email,
+            f"Estimate {est.get('estimate_no','')} from Simcoe Mobile Wash — ${est.get('grand_total',0):.2f}",
+            _customer_estimate_email_html(est, approve_url),
+            pdf_bytes,
+            f"SMW-Estimate-{est.get('estimate_no','')}.pdf",
+        )
+    if phone:
+        msg = f"Simcoe Mobile Wash: Your estimate {est.get('estimate_no','')} for ${est.get('grand_total',0):.2f} is ready. Review: {approve_url}" if approve_url else "Simcoe Mobile Wash: Your estimate is ready. Check your email."
+        background.add_task(send_sms_safe, phone, msg)
+    await db.estimates.update_one({"id": eid}, {"$set": {"status": "sent", "sent_at": datetime.now(timezone.utc).isoformat()}})
+    return {"ok": True, "approve_url": approve_url}
+
+
+@api.get("/estimates/{eid}/pdf")
+async def admin_estimate_pdf(eid: str, user: dict = Depends(get_current_user)):
+    doc = await db.estimates.find_one({"id": eid, "owner_id": user["id"]}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    pdf_bytes = build_estimate_pdf(doc)
+    return FastAPIResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="SMW-Estimate-{doc.get("estimate_no","")}.pdf"'},
+    )
+
+
+def _customer_estimate_email_html(est: dict, approve_url: str) -> str:
+    no = est.get("estimate_no", "")
+    name = (est.get("customer_snapshot") or {}).get("name") or est.get("customer_name") or ""
+    first = (name.split(" ")[0] if name else "there")
+    rows = ""
+    for li in est.get("line_items") or []:
+        rows += (
+            f"<tr><td style='padding:8px 0;border-bottom:1px solid #E5E7EB;color:#0A192F'>"
+            f"<strong>{li.get('name','')}</strong>"
+            + (f"<div style='color:#6B7280;font-size:12px'>{li.get('description','')}</div>" if li.get('description') else "")
+            + "</td>"
+            f"<td style='padding:8px 0;border-bottom:1px solid #E5E7EB;text-align:right;color:#0A192F;font-weight:600'>"
+            f"${float(li.get('line_total') or 0):.2f}</td></tr>"
+        )
+    return f"""
+    <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
+      <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E5E7EB">
+        <div style="background:#0A192F;padding:20px 28px;color:#FFFFFF">
+          <div style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:rgba(255,255,255,0.7)">Estimate {no}</div>
+          <h1 style="margin:6px 0 0;font-size:24px">Hi {first}, your estimate is ready</h1>
+        </div>
+        <div style="padding:24px 28px">
+          <table style="width:100%;border-collapse:collapse">{rows}</table>
+          <div style="margin-top:16px;text-align:right">
+            <div style="color:#6B7280;font-size:12px;text-transform:uppercase;font-weight:700">Grand total</div>
+            <div style="font-size:28px;font-weight:800;color:#FF7139">${float(est.get('grand_total') or 0):.2f} {est.get('currency','CAD')}</div>
+          </div>
+          {"<div style='margin-top:20px;text-align:center'><a href='" + approve_url + "' style='display:inline-block;background:#FF7139;color:#FFFFFF;text-decoration:none;font-weight:800;padding:14px 28px;border-radius:8px'>Review &amp; approve &rarr;</a></div>" if approve_url else ""}
+          <p style="margin:18px 0 0;color:#6B7280;font-size:12px">A printable PDF copy is attached. Questions? Call <a href='tel:+17054316653'>705-431-6653</a>.</p>
+        </div>
+      </div>
+    </div>
+    """
+
+
+# ---------------------------- Public Estimate (view + approve + PDF) ----------------------------
+@api.get("/public/estimate/{eid}")
+async def get_public_estimate(eid: str, token: str):
+    est = await db.estimates.find_one({"id": eid}, {"_id": 0})
+    if not est or est.get("public_token") != token:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    return est
+
+
+@api.get("/public/estimate/{eid}/pdf")
+async def get_public_estimate_pdf(eid: str, token: str):
+    est = await db.estimates.find_one({"id": eid}, {"_id": 0})
+    if not est or est.get("public_token") != token:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    pdf_bytes = build_estimate_pdf(est)
+    return FastAPIResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="SMW-Estimate-{est.get("estimate_no","")}.pdf"'},
+    )
+
+
+class EstimateApproveIn(BaseModel):
+    token: str
+    signature_name: Optional[str] = ""
+
+
+@api.post("/public/estimate/{eid}/approve")
+async def approve_public_estimate(eid: str, body: EstimateApproveIn, background: BackgroundTasks):
+    est = await db.estimates.find_one({"id": eid})
+    if not est or est.get("public_token") != body.token:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    if est.get("status") == "approved":
+        return {"ok": True, "status": "approved"}
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await db.estimates.update_one(
+        {"id": eid},
+        {"$set": {
+            "status": "approved",
+            "approved_at": now_iso,
+            "signature_name": (body.signature_name or "").strip(),
+        }},
+    )
+    background.add_task(
+        _send_owner_email,
+        f"Estimate APPROVED — {est.get('estimate_no','')} — ${float(est.get('grand_total',0)):.2f}",
+        f"<div style='font-family:Arial,sans-serif;color:#0A192F'>"
+        f"<h2 style='color:#16A34A;margin:0 0 8px'>Estimate approved</h2>"
+        f"<p><strong>{(est.get('customer_snapshot') or {}).get('name','')}</strong> approved <strong>{est.get('estimate_no','')}</strong> for <strong>${float(est.get('grand_total',0)):.2f}</strong>.</p></div>",
+    )
+    return {"ok": True, "status": "approved", "approved_at": now_iso}
 
 # ---------------------------- Public Invoice & Stripe payment ----------------------------
 @api.get("/public/invoice/{iid}")
@@ -1826,6 +2158,52 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         + (f"Approve: {approve_url}" if approve_url else "Check your email to approve.")
     )
     background.add_task(_sms_safe_for_lead, lead_doc, sms_body)
+
+    # Auto-create a Draft Estimate so the office can polish & re-issue from the new flow
+    try:
+        admin = await db.users.find_one({"role": "admin"})
+        if admin:
+            est_line_items = []
+            for li in line_items:
+                est_line_items.append({
+                    "item_id": li.get("service_id") or "",
+                    "name": li.get("label", ""),
+                    "description": "",
+                    "type": "service",
+                    "qty": 1.0,
+                    "price": float(li.get("price") or 0),
+                    "discount_amount": 0.0,
+                    "tax_percent": float(pricing.get("tax_rate") or 0.13) * 100.0,
+                })
+            est_body = EstimateIn(
+                customer_name=f"{req.first_name} {req.last_name}".strip(),
+                job_name="Residential wash quote",
+                service_address={
+                    "street": req.street_address or "",
+                    "city": req.city or "",
+                    "province": "ON",
+                    "postal_code": req.postal_code or "",
+                },
+                customer_snapshot={
+                    "name": f"{req.first_name} {req.last_name}".strip(),
+                    "email": req.email,
+                    "phone": req.phone,
+                    "billing_address": {
+                        "street": req.street_address or "",
+                        "city": req.city or "",
+                        "province": "ON",
+                        "postal_code": req.postal_code or "",
+                    },
+                },
+                line_items=est_line_items,
+                status="draft",
+                notes=f"Auto-imported from public quote {lead_doc['id'][:8].upper()}.",
+            )
+            est_doc = await _build_estimate_doc(est_body, admin["id"])
+            est_doc["lead_id"] = lead_doc["id"]
+            await db.estimates.insert_one(est_doc)
+    except Exception as e:
+        logging.warning(f"Auto-draft estimate from lead failed: {e}")
 
     return {
         "ok": True,

@@ -1,0 +1,44 @@
+{
+  "summary": "End-to-end tested Items catalog + Estimates module. Backend pytest 60/60 PASS — 4 new test_estimates.py (items CRUD, estimate create+compute+PDFs+approve, public bad-token 404, residential quote auto-creates draft estimate) plus 56/56 maintained prior tests (test_customers, test_workorders, test_forms, test_invoice_payments(_extra), test_pdf_sms_e2e, test_quote_pdf_and_sms, test_jobs_service_address, test_jobs_sms_access_code). Additional manual API drive verified: EST-#### sequential numbering (got EST-2489), estimate_date defaults to today, expiry_date defaults to +28d, PUT preserves estimate_no/public_token/created_at and recomputes grand_total, GET /api/public/estimate/{id} returns 404 on bad token / 200 on good token, POST /api/estimates/{id}/send returns 200 with approve_url and flips status to 'sent'. Frontend Playwright on the public preview URL verified: /dashboard/items list + create modal (testids item-name-input/item-type/item-price + new-item-btn) + toast 'Item created'; /dashboard/estimates list shows estimate_no (EST-2488 etc.), customer, job, date, total, status badge, edit/delete/PDF action icons; /dashboard/estimates/new builder renders all required testids (estimate-customer-picker, estimate-location-picker, estimate-adjustment, estimate-markup, estimate-grand-total, estimate-save-btn, estimate-save-send-btn, add-line-btn, line-item-0-picker, line-qty-0, line-price-0); client-side totals recompute live (qty=2 × price=$150 + 13% tax → $339.00; +$10 adj +5% markup → $364.00); 'Save draft' POSTs and navigates to /dashboard/estimates/{id}; public /estimate/:id?token=... renders EST# + customer greeting + line item + Grand Total ($452 CAD, data-testid='estimate-public-total'), Download PDF (data-testid='estimate-pdf-btn'), signature-name input + approve-estimate-btn; after approve the 'thank you' confirmation displays the typed signer name. All UI-created seed data was cleaned up via DELETE /api/estimates/{id} and DELETE /api/items/{id}.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "EstimateEditor — date pickers", "issues": ["Estimate Date / Expiry Date use the browser's native <input type=date> picker (mm/dd/yyyy) instead of the shadcn Calendar used elsewhere. Same nit flagged in iteration_11 for Jobs.jsx. Functional but inconsistent."]},
+      {"screen": "EstimateEditor — DialogContent a11y", "issues": ["Console warning: 'Missing Description or aria-describedby for {DialogContent}' on the Items create modal. Add aria-describedby / <DialogDescription> for screen-reader compliance."]},
+      {"screen": "EstimateEditor — hydration warning", "issues": ["React console error: 'In HTML, <span> cannot be a child of <option>'. The customer / location native <select> options likely contain a <span> wrapper — replace with text-only or switch to a shadcn Select component."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_estimates.py",
+    "/app/test_reports/pytest/iter12_estimates.xml",
+    "/app/test_reports/pytest/iter12_regression.xml"
+  ],
+  "action_items": [
+    "(Optional polish) Replace native <input type=date> in EstimateEditor with shadcn Calendar to match the rest of the dashboard.",
+    "(Optional polish) Add <DialogDescription> / aria-describedby to the Items create modal to remove the a11y console warning.",
+    "(Optional fix) Remove the <span> child from <option> elements in the native customer/location dropdowns inside EstimateEditor — currently produces a hydration error in the console (cosmetic, no functional impact).",
+    "(Pre-existing, NOT this iteration) /app/backend/tests/test_bundles.py, test_measurements.py, test_quote_pricing.py and the legacy /app/backend/tests/backend_test.py remain stale and fail when run — exclude from regression or delete."
+  ],
+  "critical_code_review_comments": [
+    "_next_estimate_no() correctly returns EST-#### starting at EST-2470 base and increments sequentially regardless of deletions (verified live: EST-2488 → EST-2489 across two distinct create calls).",
+    "_compute_estimate_totals() correctly handles per-line (qty*price - discount + tax) and aggregate subtotal + adjustment (non-tax) + markup% (applied on subtotal pre-tax) + tax_total. Pytest sample (qty=1 × $375 + qty=1 × $680 with 13% tax) returned subtotal=$1055.00, tax=$137.15, grand=$1192.15 — matches expected.",
+    "build_estimate_pdf returns a true PDF (Content-Type application/pdf, first 5 bytes '%PDF-') for both admin (/api/estimates/{id}/pdf) and public token-gated (/api/public/estimate/{id}/pdf) routes.",
+    "PUT /api/estimates/{id} correctly preserves estimate_no, public_token, and created_at while recomputing all totals from the new line_items / adjustment / markup_percent (verified: original EST-2489 token survived a PUT that swapped both line items).",
+    "Public GET /api/public/estimate/{id}?token=... returns 404 on bad token (verified) and the full estimate doc on good token (no _id leak observed).",
+    "POST /api/estimates/{id}/send returns {ok:true, approve_url:...} and flips status='sent' on the doc. Twilio + email dispatched only when phone/email present — synthetic 705-555-9911 was used per request; no real customer numbers touched.",
+    "create_residential_quote() auto-seeds a Draft Estimate tied via lead_id with notes='Auto-imported from public quote ...' and customer_name derived from the submitter — verified by test_residential_quote_auto_creates_draft_estimate.",
+    "EstimateEditor.jsx computes Subtotal / Adjustment / Markup / Tax / Grand Total entirely client-side as inputs change — verified live in Playwright (instant recomputation, no server round-trip needed).",
+    "server.py is now 2118+ lines — same recommendation as iteration_11 stands: split into routers (items/, estimates/, public/, jobs/, customers/, etc.) for maintainability. Not blocking.",
+    "Minor: EstimateEditor uses native <select> for Customer and Job Location instead of shadcn Select. Functional but produces a hydration warning when <span> is rendered inside <option>. Either drop the span wrapper or migrate to shadcn Select."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (60/60 — 4/4 new estimates + 56/56 maintained regression)", "frontend": "100% (all 14 UI assertions across admin items, admin estimates list/builder, public approve page, totals recompute, save → redirect, approve → thank-you)"},
+  "test_credentials": "steve@simcoemobilewash.com / Harman68# (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "All UI-created data (ZZZ UI Pytest Item, ZZZ Public View Test estimate, stray EST drafts from pytest) were deleted via DELETE /api/items/{id} and DELETE /api/estimates/{id} at end of each run. ZZZ leftover count = 0.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Estimates + Items module is fully verified end-to-end (backend + UI + public approval). Use synthetic phone 705-555-9911 and emails @example.com / @x.test for Twilio/email paths (LIVE integrations — never use real numbers). EST-#### numbering continues from EST-2489 at time of testing. The pre-existing stale tests (test_bundles.py, test_measurements.py, test_quote_pricing.py, backend_test.py) are still broken and should be excluded from regression. Outstanding minor design nits: native date pickers + native <select>s in EstimateEditor (same family as the iteration_11 nit on Jobs.jsx datetime-local).",
+  "rca of the issue": "n/a — no functional issues found. The single quirk observed was a console hydration warning ('<span> cannot be child of <option>') and an a11y warning ('Missing Description for DialogContent') — both cosmetic, do not break any flow."
+}

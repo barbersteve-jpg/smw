@@ -1,0 +1,356 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { api, formatApiError } from "@/lib/api";
+import { Plus, Trash2, Pencil, FileDown, Send, ArrowLeft, ExternalLink, MapPin, KeyRound } from "lucide-react";
+import { toast } from "sonner";
+
+const EMPTY_LI = { item_id: "", name: "", description: "", type: "service", qty: 1, price: 0, discount_amount: 0, tax_percent: 13 };
+
+const STATUS_BADGE = {
+  draft: "bg-firefox-deep/10 text-firefox-deep/65",
+  sent: "bg-firefox-blue/15 text-firefox-blue",
+  approved: "bg-emerald-500/15 text-emerald-700",
+  declined: "bg-destructive/15 text-destructive",
+  converted: "bg-firefox-orange/15 text-firefox-orange",
+};
+
+function todayIso() { return new Date().toISOString().slice(0, 10); }
+function addDays(iso, days) { const d = new Date(iso); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10); }
+
+export function EstimatesList() {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const nav = useNavigate();
+  useEffect(() => { api.get("/estimates").then((r) => setItems(r.data)).finally(() => setLoading(false)); }, []);
+
+  const remove = async (id) => {
+    if (!window.confirm("Delete this estimate?")) return;
+    await api.delete(`/estimates/${id}`); toast.success("Deleted");
+    setItems((s) => s.filter((x) => x.id !== id));
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <span className="label-eyebrow text-firefox-orange">Sales</span>
+          <h1 className="font-display font-extrabold text-3xl text-firefox-deep mt-1">Estimates</h1>
+        </div>
+        <button onClick={() => nav("/dashboard/estimates/new")} data-testid="new-estimate-btn" className="btn-primary px-4 py-2.5 rounded-md text-sm font-bold inline-flex items-center gap-2">
+          <Plus size={16} /> New estimate
+        </button>
+      </div>
+      <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
+            <tr><th className="p-4">Estimate #</th><th className="p-4">Customer</th><th className="p-4">Job</th><th className="p-4">Date</th><th className="p-4 text-right">Total</th><th className="p-4">Status</th><th className="p-4 w-44 text-right"></th></tr>
+          </thead>
+          <tbody>
+            {loading ? <tr><td colSpan={7} className="p-10 text-center text-firefox-deep/55">Loading…</td></tr> : items.length === 0 ? (
+              <tr><td colSpan={7} className="p-10 text-center text-firefox-deep/55">No estimates yet. Click &ldquo;New estimate&rdquo; to start.</td></tr>
+            ) : items.map((e) => (
+              <tr key={e.id} className="border-t border-firefox-deep/10" data-testid={`estimate-row-${e.id}`}>
+                <td className="p-4 font-mono text-xs font-bold text-firefox-deep">{e.estimate_no}</td>
+                <td className="p-4">
+                  <div className="font-semibold text-firefox-deep">{e.customer_name || (e.customer_snapshot?.name) || "—"}</div>
+                  <div className="text-xs text-firefox-deep/55">{e.customer_snapshot?.email || ""}</div>
+                </td>
+                <td className="p-4 text-firefox-deep/75">{e.job_name || "—"}</td>
+                <td className="p-4 text-firefox-deep/75">{e.estimate_date || "—"}</td>
+                <td className="p-4 text-right font-semibold">${Number(e.grand_total || 0).toFixed(2)}</td>
+                <td className="p-4"><span className={`px-2 py-0.5 rounded-full text-xs font-bold uppercase ${STATUS_BADGE[e.status] || STATUS_BADGE.draft}`}>{e.status}</span></td>
+                <td className="p-4 flex gap-1 justify-end">
+                  <a href={`${process.env.REACT_APP_BACKEND_URL}/api/estimates/${e.id}/pdf`} target="_blank" rel="noreferrer" title="PDF" data-testid={`estimate-pdf-${e.id}`} className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"><FileDown size={14} /></a>
+                  <button onClick={() => nav(`/dashboard/estimates/${e.id}`)} title="Edit" className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
+                  <button onClick={() => remove(e.id)} title="Delete" className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function LineItemRow({ idx, li, items, onChange, onRemove }) {
+  const pickItem = (id) => {
+    const it = items.find((x) => x.id === id);
+    if (!it) return onChange(idx, { ...li, item_id: "" });
+    onChange(idx, {
+      ...li,
+      item_id: it.id,
+      name: it.name,
+      description: it.description || "",
+      type: it.type,
+      price: it.price || 0,
+      tax_percent: it.tax_percent ?? 13,
+    });
+  };
+  const qty = parseFloat(li.qty) || 0;
+  const price = parseFloat(li.price) || 0;
+  const discount = parseFloat(li.discount_amount) || 0;
+  const taxPct = parseFloat(li.tax_percent) || 0;
+  const lineSub = Math.max(0, qty * price - discount);
+  const lineTax = lineSub * taxPct / 100;
+  const lineTotal = lineSub + lineTax;
+  return (
+    <div className="grid grid-cols-12 gap-2 items-start py-2 border-t border-firefox-deep/10" data-testid={`estimate-line-${idx}`}>
+      <div className="col-span-12 md:col-span-4">
+        <select value={li.item_id} onChange={(e) => pickItem(e.target.value)} className="w-full px-2.5 py-2 rounded border border-firefox-deep/15 bg-white text-sm font-semibold" data-testid={`line-item-${idx}-picker`}>
+          <option value="">— pick from catalog —</option>
+          {items.map((i) => <option key={i.id} value={i.id}>{i.name} (${Number(i.price).toFixed(2)})</option>)}
+        </select>
+        <input value={li.name} onChange={(e) => onChange(idx, { ...li, name: e.target.value })} placeholder="Or type name" className="mt-1 w-full px-2.5 py-2 rounded border border-firefox-deep/15 text-sm" />
+        <input value={li.description} onChange={(e) => onChange(idx, { ...li, description: e.target.value })} placeholder="Description (optional)" className="mt-1 w-full px-2.5 py-2 rounded border border-firefox-deep/15 text-xs text-firefox-deep/75" />
+      </div>
+      <div className="col-span-2 md:col-span-1">
+        <input type="number" step="0.01" value={li.qty} onChange={(e) => onChange(idx, { ...li, qty: e.target.value })} className="w-full px-2.5 py-2 rounded border border-firefox-deep/15 text-sm text-right" data-testid={`line-qty-${idx}`} />
+      </div>
+      <div className="col-span-3 md:col-span-2">
+        <input type="number" step="0.01" value={li.price} onChange={(e) => onChange(idx, { ...li, price: e.target.value })} className="w-full px-2.5 py-2 rounded border border-firefox-deep/15 text-sm text-right" data-testid={`line-price-${idx}`} />
+      </div>
+      <div className="col-span-3 md:col-span-2">
+        <input type="number" step="0.01" value={li.discount_amount} onChange={(e) => onChange(idx, { ...li, discount_amount: e.target.value })} className="w-full px-2.5 py-2 rounded border border-firefox-deep/15 text-sm text-right" />
+      </div>
+      <div className="col-span-3 md:col-span-1">
+        <input type="number" step="0.01" value={li.tax_percent} onChange={(e) => onChange(idx, { ...li, tax_percent: e.target.value })} className="w-full px-2.5 py-2 rounded border border-firefox-deep/15 text-sm text-right" />
+      </div>
+      <div className="col-span-9 md:col-span-1 text-right pt-2 text-sm font-bold text-firefox-deep">${lineTotal.toFixed(2)}</div>
+      <button type="button" onClick={() => onRemove(idx)} className="col-span-3 md:col-span-1 p-2 rounded hover:bg-destructive/10 text-destructive justify-self-end" title="Remove" data-testid={`line-remove-${idx}`}><Trash2 size={14} /></button>
+    </div>
+  );
+}
+
+export function EstimateEditor() {
+  const { id } = useParams();
+  const nav = useNavigate();
+  const isNew = !id || id === "new";
+
+  const [customers, setCustomers] = useState([]);
+  const [items, setItems] = useState([]);
+  const [form, setForm] = useState({
+    customer_id: "", customer_name: "", job_name: "",
+    service_address_key: "", service_address: null,
+    estimate_date: todayIso(), expiry_date: addDays(todayIso(), 28),
+    purchase_order: "", status: "draft",
+    line_items: [{ ...EMPTY_LI }],
+    adjustment: 0, markup_percent: 0, notes: "",
+  });
+  const [saved, setSaved] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.get("/customers").then((r) => setCustomers(r.data));
+    api.get("/items").then((r) => setItems(r.data));
+  }, []);
+
+  const loadEst = useCallback(async () => {
+    if (isNew) return;
+    const { data } = await api.get(`/estimates/${id}`);
+    setSaved(data);
+    setForm({
+      customer_id: data.customer_id || "",
+      customer_name: data.customer_name || "",
+      job_name: data.job_name || "",
+      service_address_key: data.service_address_key || "",
+      service_address: data.service_address || null,
+      estimate_date: data.estimate_date || todayIso(),
+      expiry_date: data.expiry_date || addDays(todayIso(), 28),
+      purchase_order: data.purchase_order || "",
+      status: data.status || "draft",
+      line_items: (data.line_items || []).map((li) => ({ ...EMPTY_LI, ...li })),
+      adjustment: data.adjustment || 0,
+      markup_percent: data.markup_percent || 0,
+      notes: data.notes || "",
+    });
+  }, [id, isNew]);
+  useEffect(() => { loadEst(); }, [loadEst]);
+
+  const customer = customers.find((c) => c.id === form.customer_id);
+  const locations = useMemo(() => {
+    if (!customer) return [];
+    const locs = [];
+    if (customer.billing_address?.street || customer.billing_address?.city) {
+      locs.push({ key: "billing", label: "Billing address", addr: customer.billing_address });
+    }
+    (customer.service_addresses || []).forEach((sa, i) => locs.push({ key: String(i), label: sa.label || `Service location #${i + 1}`, addr: sa }));
+    return locs;
+  }, [customer]);
+  const selectedLoc = locations.find((l) => l.key === form.service_address_key) || locations[0];
+
+  const totals = useMemo(() => {
+    let preTax = 0, tax = 0;
+    (form.line_items || []).forEach((li) => {
+      const qty = parseFloat(li.qty) || 0;
+      const price = parseFloat(li.price) || 0;
+      const discount = parseFloat(li.discount_amount) || 0;
+      const sub = Math.max(0, qty * price - discount);
+      preTax += sub;
+      tax += sub * (parseFloat(li.tax_percent) || 0) / 100;
+    });
+    const markup = preTax * (parseFloat(form.markup_percent) || 0) / 100;
+    const subtotal = preTax + markup;
+    const grand = subtotal + tax + (parseFloat(form.adjustment) || 0);
+    return { subtotal, tax, markup, grand };
+  }, [form]);
+
+  const updLi = (idx, next) => setForm((s) => ({ ...s, line_items: s.line_items.map((li, i) => i === idx ? next : li) }));
+  const addLi = () => setForm((s) => ({ ...s, line_items: [...s.line_items, { ...EMPTY_LI }] }));
+  const removeLi = (idx) => setForm((s) => ({ ...s, line_items: s.line_items.filter((_, i) => i !== idx) }));
+
+  const onCustomer = (cid) => {
+    const c = customers.find((x) => x.id === cid);
+    setForm((s) => ({
+      ...s,
+      customer_id: cid,
+      customer_name: c?.name || s.customer_name,
+      service_address_key: cid && c?.billing_address?.street ? "billing" : "",
+      service_address: cid && c?.billing_address?.street ? c.billing_address : null,
+    }));
+  };
+
+  const submit = async (e, action = "save") => {
+    if (e) e.preventDefault();
+    setSaving(true);
+    const payload = { ...form };
+    payload.adjustment = parseFloat(payload.adjustment) || 0;
+    payload.markup_percent = parseFloat(payload.markup_percent) || 0;
+    payload.line_items = payload.line_items
+      .filter((li) => (li.name || "").trim() || li.item_id)
+      .map((li) => ({ ...li, qty: parseFloat(li.qty) || 0, price: parseFloat(li.price) || 0, discount_amount: parseFloat(li.discount_amount) || 0, tax_percent: parseFloat(li.tax_percent) || 0 }));
+    try {
+      const { data } = isNew ? await api.post("/estimates", payload) : await api.put(`/estimates/${id}`, payload);
+      setSaved(data);
+      toast.success(isNew ? `Created ${data.estimate_no}` : "Estimate saved");
+      if (action === "send") {
+        await api.post(`/estimates/${data.id}/send`);
+        toast.success(`Sent to ${data.customer_snapshot?.email || "customer"}`);
+      }
+      nav(`/dashboard/estimates/${data.id}`, { replace: true });
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Save failed");
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-8">
+      <div>
+        <button type="button" onClick={() => nav("/dashboard/estimates")} className="text-sm font-semibold text-firefox-deep/65 hover:text-firefox-orange inline-flex items-center gap-1 mb-4"><ArrowLeft size={14} /> Back to estimates</button>
+        <div className="flex justify-between items-end flex-wrap gap-3">
+          <div>
+            <span className="label-eyebrow text-firefox-orange">{saved?.estimate_no || "Draft"}</span>
+            <h1 className="font-display font-extrabold text-3xl text-firefox-deep mt-1">Submit Standard Estimate</h1>
+            <p className="text-firefox-deep/65 text-sm mt-1">Submit your estimate. Include a breakdown of all costs for this job.</p>
+          </div>
+          {saved && (
+            <a href={`${process.env.REACT_APP_BACKEND_URL}/api/estimates/${saved.id}/pdf`} target="_blank" rel="noreferrer" className="btn-secondary px-4 py-2.5 rounded-md font-bold text-sm inline-flex items-center gap-2"><FileDown size={14} /> Preview PDF</a>
+          )}
+        </div>
+      </div>
+
+      <section className="rounded-2xl border border-firefox-deep/10 bg-white p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+        <label className="block">
+          <span className="text-sm font-bold text-firefox-deep">Customer</span>
+          <select value={form.customer_id} onChange={(e) => onCustomer(e.target.value)} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white font-semibold" data-testid="estimate-customer-picker">
+            <option value="">— Select customer —</option>
+            {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+        <label className="block">
+          <span className="text-sm font-bold text-firefox-deep">Job Location <span className="text-firefox-deep/45 font-normal">(optional)</span></span>
+          <select value={form.service_address_key} onChange={(e) => {
+            const k = e.target.value;
+            const loc = locations.find((l) => l.key === k);
+            setForm((s) => ({ ...s, service_address_key: k, service_address: loc?.addr || null }));
+          }} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white font-semibold" data-testid="estimate-location-picker">
+            <option value="">— Select address —</option>
+            {locations.map((l) => <option key={l.key} value={l.key}>{l.label}{l.addr?.city ? ` — ${l.addr.city}` : ""}</option>)}
+          </select>
+          {selectedLoc?.addr?.access_code && (
+            <p className="mt-1 text-xs font-semibold text-firefox-blue inline-flex items-center gap-1"><KeyRound size={11} /> Access: <span className="font-mono">{selectedLoc.addr.access_code}</span></p>
+          )}
+        </label>
+        <label className="block md:col-span-2">
+          <span className="text-sm font-bold text-firefox-deep">Job Name <span className="text-firefox-deep/45 font-normal">(optional)</span></span>
+          <input value={form.job_name} onChange={(e) => setForm((s) => ({ ...s, job_name: e.target.value }))} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" data-testid="estimate-job-name" />
+        </label>
+        <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-firefox-deep/10">
+          <label className="block">
+            <span className="text-sm font-bold text-firefox-deep">Estimate # <span className="text-firefox-orange">*</span></span>
+            <input disabled value={saved?.estimate_no || "(auto)"} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-firefox-deep/[0.04] font-mono" />
+          </label>
+          <label className="block">
+            <span className="text-sm font-bold text-firefox-deep">Estimate Date <span className="text-firefox-orange">*</span></span>
+            <input type="date" required value={form.estimate_date} onChange={(e) => setForm((s) => ({ ...s, estimate_date: e.target.value }))} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          </label>
+          <label className="block">
+            <span className="text-sm font-bold text-firefox-deep">Expiry Date <span className="text-firefox-orange">*</span></span>
+            <input type="date" required value={form.expiry_date} onChange={(e) => setForm((s) => ({ ...s, expiry_date: e.target.value }))} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          </label>
+          <label className="block">
+            <span className="text-sm font-bold text-firefox-deep">Purchase Order # <span className="text-firefox-deep/45 font-normal">(optional)</span></span>
+            <input value={form.purchase_order} onChange={(e) => setForm((s) => ({ ...s, purchase_order: e.target.value }))} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          </label>
+          <label className="block">
+            <span className="text-sm font-bold text-firefox-deep">Status</span>
+            <select value={form.status} onChange={(e) => setForm((s) => ({ ...s, status: e.target.value }))} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white font-semibold">
+              {["draft","sent","approved","declined","converted"].map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-firefox-deep/10 bg-white p-6">
+        <div className="flex justify-between items-center mb-2">
+          <h2 className="font-display font-bold text-xl text-firefox-deep">Items List</h2>
+        </div>
+        <div className="grid grid-cols-12 gap-2 text-xs font-bold uppercase tracking-widest text-firefox-deep/55 pb-2 border-b border-firefox-deep/10">
+          <div className="col-span-12 md:col-span-4">Item</div>
+          <div className="col-span-2 md:col-span-1 text-right">Qty</div>
+          <div className="col-span-3 md:col-span-2 text-right">Price</div>
+          <div className="col-span-3 md:col-span-2 text-right">Discount</div>
+          <div className="col-span-3 md:col-span-1 text-right">Tax %</div>
+          <div className="col-span-9 md:col-span-1 text-right">Total</div>
+          <div className="col-span-3 md:col-span-1"></div>
+        </div>
+        {form.line_items.map((li, i) => <LineItemRow key={i} idx={i} li={li} items={items} onChange={updLi} onRemove={removeLi} />)}
+        <button type="button" onClick={addLi} data-testid="add-line-btn" className="mt-3 text-emerald-700 font-bold text-sm inline-flex items-center gap-1.5 hover:text-emerald-600"><Plus size={14} /> Add another line</button>
+
+        <div className="mt-6 border-t border-firefox-deep/10 pt-4 ml-auto md:ml-[40%]">
+          <div className="space-y-1.5 text-sm">
+            <div className="flex justify-between"><span className="text-firefox-deep/65">Subtotal</span><span className="font-semibold">${totals.subtotal.toFixed(2)}</span></div>
+            <div className="flex justify-between items-center gap-3">
+              <span className="text-firefox-deep/65">Adjustment <span className="text-xs text-firefox-deep/45">(non-tax)</span></span>
+              <input type="number" step="0.01" value={form.adjustment} onChange={(e) => setForm((s) => ({ ...s, adjustment: e.target.value }))} className="w-28 px-2 py-1.5 rounded border border-firefox-deep/15 text-right text-sm" data-testid="estimate-adjustment" />
+            </div>
+            <div className="flex justify-between items-center gap-3">
+              <span className="text-firefox-deep/65">Markup %</span>
+              <input type="number" step="0.01" value={form.markup_percent} onChange={(e) => setForm((s) => ({ ...s, markup_percent: e.target.value }))} className="w-28 px-2 py-1.5 rounded border border-firefox-deep/15 text-right text-sm" data-testid="estimate-markup" />
+            </div>
+            <div className="flex justify-between"><span className="text-firefox-deep/65">Tax</span><span className="font-semibold">${totals.tax.toFixed(2)}</span></div>
+            <div className="flex justify-between pt-2 mt-2 border-t border-firefox-deep/15">
+              <span className="font-display font-bold text-firefox-deep">Grand Total ($)</span>
+              <span className="font-display font-black text-2xl text-firefox-orange" data-testid="estimate-grand-total">${totals.grand.toFixed(2)}</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-firefox-deep/10 bg-white p-6">
+        <label className="block">
+          <span className="text-sm font-bold text-firefox-deep">Message / notes for the customer</span>
+          <textarea rows={3} value={form.notes} onChange={(e) => setForm((s) => ({ ...s, notes: e.target.value }))} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" placeholder="Optional — appears on the PDF." />
+        </label>
+      </section>
+
+      <div className="sticky bottom-0 -mx-6 px-6 py-4 bg-white border-t border-firefox-deep/10 flex justify-end gap-2 z-30">
+        <button type="button" onClick={() => nav("/dashboard/estimates")} className="btn-secondary px-4 py-2 rounded-md font-bold">Cancel</button>
+        <button type="button" disabled={saving} onClick={(e) => submit(e, "save")} className="btn-secondary px-4 py-2 rounded-md font-bold" data-testid="estimate-save-btn">{saving ? "Saving…" : (isNew ? "Save draft" : "Save changes")}</button>
+        <button type="button" disabled={saving} onClick={(e) => submit(e, "send")} className="btn-primary px-5 py-2 rounded-md font-bold inline-flex items-center gap-2" data-testid="estimate-save-send-btn"><Send size={14} /> Save & send</button>
+      </div>
+    </form>
+  );
+}
+
+export default function Estimates() { return <EstimatesList />; }
