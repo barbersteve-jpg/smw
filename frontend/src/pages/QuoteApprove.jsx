@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams, Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
-import { Check, Phone, Droplets, AlertCircle, Loader2 } from "lucide-react";
+import { Check, Phone, Download, AlertCircle, Loader2 } from "lucide-react";
 import { BIZ } from "@/constants/business";
+import BrandMark from "@/components/BrandMark";
 import { toast } from "sonner";
 
 const UNIT_SHORT = { sqft: "sqft", linear_ft: "lin ft" };
@@ -18,16 +19,20 @@ export default function QuoteApprove() {
   const [approving, setApproving] = useState(false);
   const [approved, setApproved] = useState(false);
 
-  useEffect(() => {
+  const fetchQuote = useCallback(async () => {
     if (!token) { setError("Invalid approval link."); setLoading(false); return; }
-    api.get(`/public/quote/${id}?token=${encodeURIComponent(token)}`)
-      .then((r) => {
-        setQuote(r.data);
-        if (r.data.status === "booked") setApproved(true);
-      })
-      .catch((e) => setError(formatApiError(e.response?.data?.detail) || "Quote not found or link expired."))
-      .finally(() => setLoading(false));
+    try {
+      const r = await api.get(`/public/quote/${id}?token=${encodeURIComponent(token)}`);
+      setQuote(r.data);
+      if (r.data.status === "booked") setApproved(true);
+    } catch (e) {
+      setError(formatApiError(e.response?.data?.detail) || "Quote not found or link expired.");
+    } finally {
+      setLoading(false);
+    }
   }, [id, token]);
+
+  useEffect(() => { fetchQuote(); }, [fetchQuote]);
 
   const approve = async () => {
     setApproving(true);
@@ -132,6 +137,15 @@ export default function QuoteApprove() {
             )}
 
             <div className="mt-8 pt-6 border-t border-firefox-deep/10 flex flex-col sm:flex-row gap-3 justify-center items-center">
+              <a
+                data-testid="download-quote-pdf-btn"
+                href={`${process.env.REACT_APP_BACKEND_URL}/api/public/quote/${id}/pdf?token=${encodeURIComponent(token || "")}`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn-secondary px-5 py-2.5 rounded-md font-bold inline-flex items-center gap-2"
+              >
+                <Download size={16} /> Download PDF
+              </a>
               <a href={BIZ.phoneHref} className="btn-secondary px-5 py-2.5 rounded-md font-bold inline-flex items-center gap-2"><Phone size={16} /> Call {BIZ.phone}</a>
               <Link to="/" className="text-sm font-semibold text-firefox-deep/65 hover:text-firefox-orange">Back to website</Link>
             </div>

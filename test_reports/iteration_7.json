@@ -1,0 +1,39 @@
+{
+  "summary": "Full backend + frontend regression of the new PDF + Twilio SMS additions. Backend (12/12 pytest pass): existing test_quote_pdf_and_sms.py (5) + new test_pdf_sms_e2e.py (7) cover: residential quote 200 with bundle discount + line items + totals; GET /api/public/quote/{id}/pdf?token=... returns application/pdf starting with %PDF- (3035 bytes for the 2-line-item residential quote), bad token → 404; POST /api/public/quote/{id}/approve flips status to 'booked' and Twilio SMS gracefully no-ops (backend log shows 'SMS skipped/queued ... Twilio not configured' — no tracebacks); GET /api/leads/{id}/pdf requires admin auth (401 unauth, 200 with cookie); PUT /api/jobs/{id} updates scheduled_at and flips status='completed' without raising even though SMS triggers fire. Frontend (Playwright, prod URL): home + /quote render with transparent SMW logo (img src contains 'Photoroom') and zero BrandMark/runtime console errors; /quote/approve/{id}?token=... renders cleanly with logo, line items (House Washing $300, Window Cleaning $64), bundle badge 'Bundle applied: House + Window Cleaning (saved $21.84)', Subtotal $342.16, HST $44.48, Total $386.64 CAD, Approve Now CTA, and a working Download PDF button (data-testid='download-quote-pdf-btn') whose href is /api/public/quote/{id}/pdf?token=... and returns application/pdf (200, 3035 bytes); /dashboard/leads after admin login shows 34 residential leads each with a 'PDF' anchor (data-testid='lead-pdf-{id}') pointing to /api/leads/{id}/pdf — authenticated fetch returns 200 application/pdf 3035 bytes, zero console errors.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/jobs/{id}", "issue": "Endpoint binds the full JobIn model (title required) instead of a partial JobUpdate. Clients can't send a thin patch like {scheduled_at: ...} or {status: 'completed'} — they must replay the entire job body. Functional but suboptimal API ergonomics; main agent may want a separate JobUpdate Pydantic model with Optional fields."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_quote_pdf_and_sms.py",
+    "/app/backend/tests/test_pdf_sms_e2e.py",
+    "/app/test_reports/pytest/quote_pdf_sms.xml",
+    "/app/test_reports/pytest/pdf_sms_e2e.xml"
+  ],
+  "action_items": [
+    "(Optional) Introduce a JobUpdate Pydantic model with all-Optional fields so callers can PATCH only the fields that changed (e.g. just scheduled_at or status) without resending title."
+  ],
+  "critical_code_review_comments": [
+    "PUT /api/jobs/{id} reuses JobIn (which requires title); makes targeted updates verbose for API consumers. Recommend a partial-update model.",
+    "send_sms_safe returns {ok:False, queued:True} when Twilio env is empty — verified by unit test + by exercising all 4 trigger paths (quote sent, customer approve, scheduled_at change, status->completed) — no unhandled errors in backend logs across the run.",
+    "QuoteApprove.jsx Download PDF anchor includes the approve_token in the URL. This is the same token used for approving the quote, so anyone with the email link can also download — acceptable per design but worth flagging.",
+    "Admin /api/leads/{id}/pdf endpoint correctly requires auth (returns 401 unauthenticated); good."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_pdf_sms_e2e.py (NEW — 7 pytest cases)"
+  ],
+  "success_rate": {"backend": "100% (12/12 pytest)", "frontend": "100% — all 3 surfaces (home, /quote, /quote/approve, /dashboard/leads) load with transparent logo, zero console errors, both PDF buttons present with correct data-testids and functional hrefs"},
+  "test_credentials": "steve@simcoemobilewash.com / Harman68#",
+  "seed_data_creation": "Created TEST_ residential leads + work orders during e2e tests; cleaned up after run (8 demo_requests + 3 jobs removed).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Pytest must be run with REACT_APP_BACKEND_URL exported (https://service-dispatch-50.preview.emergentagent.com) — auth cookies are Secure; SameSite=None and won't attach over plain http://localhost:8001. test_pdf_sms_e2e.py is the canonical regression for PDF + SMS-trigger paths. Twilio is intentionally unconfigured; send_sms_safe must continue to no-op (returns {ok:False, queued:True}). PDF endpoints: GET /api/public/quote/{id}/pdf?token=... (public, token-gated) and GET /api/leads/{id}/pdf (admin auth required). Frontend data-testids: download-quote-pdf-btn (QuoteApprove), lead-pdf-{id} (admin Leads list).",
+  "rca_of_the_issue": "N/A — no bugs found this iteration."
+}

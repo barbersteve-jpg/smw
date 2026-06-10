@@ -15,7 +15,7 @@ from datetime import datetime, timezone, timedelta
 from typing import List, Optional, Dict, Any
 
 from fastapi import FastAPI, APIRouter, Request, Response, HTTPException, Depends, BackgroundTasks
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response as FastAPIResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, EmailStr
@@ -26,6 +26,9 @@ from emergentintegrations.payments.stripe.checkout import (
     CheckoutStatusResponse,
     CheckoutSessionRequest,
 )
+
+from quote_pdf import build_quote_pdf
+from notifications import send_sms_safe, send_email_with_attachment
 
 # ---------------------------- Mongo ----------------------------
 mongo_url = os.environ["MONGO_URL"]
@@ -387,7 +390,7 @@ async def create_job(body: JobIn, user: dict = Depends(get_current_user)):
     return {**doc, "children_created": len(children)}
 
 @api.put("/jobs/{job_id}")
-async def update_job(job_id: str, body: JobIn, user: dict = Depends(get_current_user)):
+async def update_job(job_id: str, body: JobIn, user: dict = Depends(get_current_user), background: BackgroundTasks = None):
     existing = await db.jobs.find_one({"id": job_id, "owner_id": user["id"]})
     if not existing:
         raise HTTPException(status_code=404, detail="Not found")
@@ -405,6 +408,36 @@ async def update_job(job_id: str, body: JobIn, user: dict = Depends(get_current_
                 c["owner_id"] = user["id"]
                 c["created_at"] = datetime.now(timezone.utc).isoformat()
             await db.jobs.insert_many(children)
+
+    # ---- Customer SMS notifications on key transitions ----
+    if background is not None:
+        lead = None
+        if updated.get("lead_id"):
+            lead = await db.demo_requests.find_one({"id": updated["lead_id"]}, {"_id": 0})
+        phone = (lead or {}).get("phone") or ""
+        first_name = (lead or {}).get("first_name") or ((lead or {}).get("name", "").split(" ")[0] if (lead or {}).get("name") else "")
+        # 1) Newly scheduled (no scheduled_at before, now set)
+        old_when = existing.get("scheduled_at")
+        new_when = new_data.get("scheduled_at")
+        if phone and new_when and old_when != new_when and new_data.get("status") in (None, "scheduled"):
+            try:
+                when_dt = datetime.fromisoformat(str(new_when).replace("Z", "+00:00"))
+                when_str = when_dt.strftime("%a %b %d, %Y")
+            except Exception:
+                when_str = str(new_when)[:10]
+            msg = (
+                f"Simcoe Mobile Wash: Hi{(' ' + first_name) if first_name else ''}, your service is scheduled for {when_str}. "
+                f"Reply or call 705-431-6653 to change."
+            )
+            background.add_task(send_sms_safe, phone, msg)
+        # 2) Status moved to completed
+        if phone and existing.get("status") != "completed" and new_data.get("status") == "completed":
+            msg = (
+                f"Simcoe Mobile Wash: All done{(' ' + first_name) if first_name else ''}! "
+                f"Thanks for choosing us. We'd love a quick review — 705-431-6653."
+            )
+            background.add_task(send_sms_safe, phone, msg)
+
     return updated
 
 @api.delete("/jobs/{job_id}")
@@ -928,32 +961,44 @@ async def _send_owner_email(subject: str, html_body: str) -> Dict[str, Any]:
         logging.warning(f"Owner notify email failed: {e}")
         return {"ok": False, "queued": True, "reason": str(e)}
 
-async def _send_customer_email(to_address: str, subject: str, html_body: str) -> Dict[str, Any]:
-    """Best-effort customer email (CC of quote). Returns status; never raises."""
-    from_addr = os.environ.get("MS_FROM_ADDRESS", "")
-    token = await _ms_graph_token()
-    if not (from_addr and token):
-        return {"ok": False, "queued": True, "reason": "MS Graph not configured"}
-    try:
-        async with httpx.AsyncClient(timeout=15) as cx:
-            r = await cx.post(
-                f"https://graph.microsoft.com/v1.0/users/{from_addr}/sendMail",
-                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                json={
-                    "message": {
-                        "subject": subject,
-                        "body": {"contentType": "HTML", "content": html_body},
-                        "toRecipients": [{"emailAddress": {"address": to_address}}],
-                        "from": {"emailAddress": {"address": from_addr}},
-                    },
-                    "saveToSentItems": True,
-                },
-            )
-            r.raise_for_status()
-        return {"ok": True}
-    except Exception as e:
-        logging.warning(f"Customer email failed for {to_address}: {e}")
-        return {"ok": False, "queued": True, "reason": str(e)}
+async def _send_customer_email(to_address: str, subject: str, html_body: str, attachment_bytes: Optional[bytes] = None, attachment_name: str = "quote.pdf") -> Dict[str, Any]:
+    """Best-effort customer email (CC of quote), optionally with a PDF attachment."""
+    return await send_email_with_attachment(
+        to=to_address,
+        subject=subject,
+        html_body=html_body,
+        attachment_bytes=attachment_bytes,
+        attachment_name=attachment_name,
+    )
+
+
+def _build_lead_pdf_bytes(lead: dict) -> bytes:
+    """Render a branded one-page quote PDF for a stored lead."""
+    return build_quote_pdf(
+        lead_id=lead.get("id", ""),
+        customer_name=lead.get("name", ""),
+        customer_email=lead.get("email", ""),
+        customer_phone=lead.get("phone", ""),
+        address=lead.get("address", ""),
+        line_items=lead.get("line_items") or [],
+        subtotal=float(lead.get("subtotal") or 0),
+        tax=float(lead.get("tax") or 0),
+        total=float(lead.get("total") or 0),
+        discount=float(lead.get("discount") or 0),
+        bundle_label=lead.get("bundle_label"),
+        currency=lead.get("currency", "CAD"),
+        created_at=lead.get("created_at"),
+    )
+
+
+def _sms_safe_for_lead(lead: dict, message: str) -> None:
+    """Fire-and-forget SMS to the lead's phone number. Logs result; never raises."""
+    phone = (lead or {}).get("phone")
+    if not phone:
+        return
+    result = send_sms_safe(phone, message)
+    if not result.get("ok"):
+        logging.info("SMS skipped/queued for %s: %s", phone, result.get("reason"))
 
 def _customer_quote_html(first_name: str, lead_id: str, approve_token: str, line_items: list, subtotal: float, tax: float, total: float, bundle_label: Optional[str], discount: float, currency: str = "CAD") -> str:
     frontend = os.environ.get("FRONTEND_URL", "")
@@ -971,8 +1016,8 @@ def _customer_quote_html(first_name: str, lead_id: str, approve_token: str, line
     return f"""
     <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
       <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E5E7EB">
-        <div style="background:#000000;padding:24px 28px;text-align:center">
-          <img src="https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/dwr21ugq_SMW%20trunk%20sm.png" alt="Simcoe Mobile Wash" width="120" height="120" style="display:inline-block;border-radius:12px">
+        <div style="background:#0A192F;padding:24px 28px;text-align:center">
+          <img src="https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/8uvslvfw_SMW%20trunk%20sm-Photoroom.png" alt="Simcoe Mobile Wash" width="120" height="120" style="display:inline-block;border-radius:12px">
           <div style="color:rgba(255,255,255,0.7);font-size:12px;letter-spacing:0.12em;text-transform:uppercase;margin-top:10px">Your free quote</div>
         </div>
         <div style="padding:28px">
@@ -1112,6 +1157,11 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
 
     # Send the customer their branded quote with an Approve Now CTA (if consent given)
     if req.email_ok:
+        try:
+            pdf_bytes = _build_lead_pdf_bytes(lead_doc)
+        except Exception as e:
+            logging.warning(f"Quote PDF generation failed: {e}")
+            pdf_bytes = None
         background.add_task(
             _send_customer_email,
             req.email,
@@ -1128,7 +1178,18 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
                 discount=lead_doc["discount"],
                 currency=pricing.get("currency", "CAD"),
             ),
+            pdf_bytes,
+            f"SimcoeMobileWash-Quote-{lead_doc['id'][:8].upper()}.pdf",
         )
+
+    # Send the customer an SMS confirming their quote (best-effort, no-op if Twilio unconfigured)
+    frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
+    approve_url = f"{frontend}/quote/approve/{lead_doc['id']}?token={lead_doc['approve_token']}" if frontend else ""
+    sms_body = (
+        f"Simcoe Mobile Wash: Hi {req.first_name}, your quote is ${total:.2f} {pricing.get('currency', 'CAD')}. "
+        + (f"Approve: {approve_url}" if approve_url else "Check your email to approve.")
+    )
+    background.add_task(_sms_safe_for_lead, lead_doc, sms_body)
 
     return {
         "ok": True,
@@ -1247,7 +1308,52 @@ async def approve_public_quote(lead_id: str, payload: ApproveQuoteIn, background
         </div>
         """,
     )
+    # Confirm to the customer by SMS (no-op if Twilio missing)
+    first_name = lead.get("first_name") or (lead.get("name", "").split(" ")[0] if lead.get("name") else "")
+    background.add_task(
+        _sms_safe_for_lead,
+        lead,
+        f"Simcoe Mobile Wash: Thanks{(' ' + first_name) if first_name else ''}! Your quote is approved. We'll be in touch to schedule. Call 705-431-6653 with questions.",
+    )
     return {"ok": True, "status": "booked", "approved_at": now_iso}
+
+@api.get("/public/quote/{lead_id}/pdf")
+async def get_public_quote_pdf(lead_id: str, token: str):
+    """Public, token-gated quote PDF download (used in the approval page)."""
+    lead = await db.demo_requests.find_one({"id": lead_id}, {"_id": 0})
+    if not lead or lead.get("approve_token") != token:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    try:
+        pdf_bytes = _build_lead_pdf_bytes(lead)
+    except Exception as e:
+        logging.error(f"Quote PDF generation failed: {e}")
+        raise HTTPException(status_code=500, detail="PDF generation failed")
+    filename = f"SimcoeMobileWash-Quote-{lead_id[:8].upper()}.pdf"
+    return FastAPIResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
+
+
+@api.get("/leads/{lead_id}/pdf")
+async def get_lead_pdf(lead_id: str, user: dict = Depends(get_current_user)):
+    """Admin-side quote PDF download."""
+    lead = await db.demo_requests.find_one({"id": lead_id}, {"_id": 0})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    try:
+        pdf_bytes = _build_lead_pdf_bytes(lead)
+    except Exception as e:
+        logging.error(f"Quote PDF generation failed: {e}")
+        raise HTTPException(status_code=500, detail="PDF generation failed")
+    filename = f"SimcoeMobileWash-Quote-{lead_id[:8].upper()}.pdf"
+    return FastAPIResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
+
 
 @api.post("/public/demo-request")
 async def demo_request(body: DemoRequestIn):

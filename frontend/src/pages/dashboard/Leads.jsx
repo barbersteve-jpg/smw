@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Trash2, Mail, Phone, Building2, CheckCircle2 } from "lucide-react";
+import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 
@@ -101,6 +101,17 @@ export default function Leads() {
                   {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
                 <div className="flex items-center gap-2">
+                  {l.type === "residential" && (l.total || 0) > 0 && (
+                    <a
+                      href={`${process.env.REACT_APP_BACKEND_URL}/api/leads/${l.id}/pdf`}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-testid={`lead-pdf-${l.id}`}
+                      className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      <FileDown size={14} /> PDF
+                    </a>
+                  )}
                   {l.status !== "booked" && l.type === "residential" && (l.total || 0) > 0 && (
                     <button onClick={() => approveAndConvert(l)} data-testid={`lead-approve-${l.id}`}
                       className="btn-primary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1">

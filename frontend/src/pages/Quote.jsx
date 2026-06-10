@@ -4,6 +4,7 @@ import { Home, Building2, ArrowLeft, ArrowRight, Check, Phone, Droplets, Mail, S
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { BIZ } from "@/constants/business";
+import BrandMark from "@/components/BrandMark";
 
 const ICONS = { home: Home, droplets: Droplets, sparkles: Sparkles, square: Square, wind: Wind, trees: Trees, fence: Shrub };
 
