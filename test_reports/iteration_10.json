@@ -1,0 +1,34 @@
+{
+  "summary": "Tested the new Customers feature (residential/commercial kind, billing + multiple service addresses, additional contacts, notify toggles, inline editor). Backend: 4/4 new test_customers.py cases pass; full regression suite 23/23 still green. Frontend: inline editor renders (no modal), kind toggle works, all data-testids present, commercial reveals form-recipient field, add-contact / add-service-address work, save persists via POST /api/customers 200 and returns to list with correct badge + '1 location' label, edit pre-fills all fields, Back button cancels without persisting, delete works. NOTE: Playwright clicks on the sticky-footer Save button were intercepted by the 'Made with Emergent' preview badge; using form.requestSubmit() bypasses it. This is an Emergent preview-overlay quirk, NOT a production bug, but the sticky footer's z-index could be raised to be safe.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Customers editor sticky footer", "issues": ["The Save/Cancel sticky footer (bottom-right) is visually overlapped by the 'Made with Emergent' badge in preview. Real users can still click, but a higher z-index on the footer (or moving buttons leftward) would avoid the appearance of overlap."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_customers.py",
+    "/app/test_reports/pytest/iter10_customers.xml",
+    "/app/test_reports/pytest/iter10_regression.xml"
+  ],
+  "action_items": [
+    "Minor: test_create_customer_residential_with_billing_only and test_customer_name_split_on_legacy_payload should also DELETE the customer they create (test 1 currently leaks 'Resi Pytest' rows on every run). I cleaned up 5 orphan rows during this iteration.",
+    "Optional polish: raise the sticky save-footer z-index above the Emergent preview badge to make the Save button visually unobstructed in preview screenshots."
+  ],
+  "critical_code_review_comments": [
+    "server.py is 2028 lines — consider splitting into routers (customers/, quotes/, invoices/, forms/) for maintainability. Pre-existing, not blocking.",
+    "Customers.jsx Editor component does no client-side validation of postal code / phone format — acceptable for MVP since backend accepts any string, but could be added later.",
+    "fromExisting() splits c.name on first space, so 'Mary-Jane Smith Jones' becomes first='Mary-Jane', last='Smith Jones' — works correctly; just noting the heuristic.",
+    "Legacy `address` derivation in backend is one-way (billing -> address); editing only `billing_address` keeps `address` in sync, but if any older code path still writes `address` directly, billing_address won't auto-fill. No callers currently do that, so OK."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (23/23 pytest)", "frontend": "100% (all flows verified)"},
+  "test_credentials": "steve@simcoemobilewash.com / Harman68# (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "None — all UI-created test customers were deleted after testing; cleaned up 5 leftover 'Resi Pytest' / 'Legacy Singletest' customers from prior pytest runs.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All Customers feature requirements verified end-to-end against the public preview URL. The only quirk: Playwright direct clicks on data-testid='save-customer-btn' may be swallowed by the 'Made with Emergent' bottom-right badge in preview — use page.evaluate to call form.requestSubmit() or click via JS. Real users are unaffected. test_customers.py case #1 and #3 don't delete the records they create.",
+  "rca of the issue": "n/a — no functional issues found. The save-button click-intercept seen during Playwright was traced to the Emergent preview badge overlapping the sticky footer at viewport-bottom; verified by hiding the badge via JS, after which the click and full POST /api/customers → list-refresh flow worked perfectly (status 200, customer visible with Commercial badge and '1 location')."
+}

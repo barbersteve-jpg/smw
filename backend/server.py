@@ -131,14 +131,40 @@ class LoginRequest(BaseModel):
     email: EmailStr
     password: str
 
-class CustomerIn(BaseModel):
-    name: str
+class Address(BaseModel):
+    label: Optional[str] = ""           # e.g. "Main yard", "Warehouse B"
+    street: Optional[str] = ""
+    suite: Optional[str] = ""
+    city: Optional[str] = ""
+    postal_code: Optional[str] = ""
+    province: Optional[str] = ""        # ON/QC/BC/... or freeform
+    access_code: Optional[str] = ""
+    notes: Optional[str] = ""
+
+
+class ContactPerson(BaseModel):
+    name: Optional[str] = ""
+    role: Optional[str] = ""
     email: Optional[str] = ""
     phone: Optional[str] = ""
-    address: Optional[str] = ""
+
+
+class CustomerIn(BaseModel):
+    name: str
+    first_name: Optional[str] = ""
+    last_name: Optional[str] = ""
+    email: Optional[str] = ""
+    phone: Optional[str] = ""           # mobile (SMS-able)
+    phone_alt: Optional[str] = ""       # other phone (landline)
+    address: Optional[str] = ""         # legacy flat address
     notes: Optional[str] = ""
-    kind: Optional[str] = "fleet"  # "fleet" | "residential" | "commercial"
-    form_recipient_email: Optional[str] = ""  # cc'd on every completed form for this client
+    kind: Optional[str] = "residential"  # "residential" | "commercial" | "fleet"
+    notify_email: bool = True
+    notify_sms: bool = True
+    form_recipient_email: Optional[str] = ""
+    additional_contacts: List[ContactPerson] = []
+    billing_address: Optional[Address] = None
+    service_addresses: List[Address] = []
 
 
 class FormField(BaseModel):
@@ -301,9 +327,31 @@ async def list_customers(user: dict = Depends(get_current_user)):
     docs = await db.customers.find({"owner_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(1000)
     return docs
 
+def _normalize_customer_payload(doc: dict) -> dict:
+    """Derive legacy fields so older surfaces (jobs, invoices) keep working."""
+    fn = (doc.get("first_name") or "").strip()
+    ln = (doc.get("last_name") or "").strip()
+    combined = (fn + " " + ln).strip()
+    if not doc.get("name") and combined:
+        doc["name"] = combined
+    elif doc.get("name") and not (fn or ln):
+        # split a "First Last" name into parts for nicer editing later
+        parts = doc["name"].split(" ", 1)
+        if not doc.get("first_name"):
+            doc["first_name"] = parts[0]
+        if len(parts) > 1 and not doc.get("last_name"):
+            doc["last_name"] = parts[1]
+    billing = doc.get("billing_address") or {}
+    if billing and not doc.get("address"):
+        bits = [billing.get("street", ""), billing.get("city", ""), billing.get("province", ""), billing.get("postal_code", "")]
+        doc["address"] = ", ".join([b for b in bits if b])
+    return doc
+
+
 @api.post("/customers")
 async def create_customer(body: CustomerIn, user: dict = Depends(get_current_user)):
     doc = body.model_dump()
+    doc = _normalize_customer_payload(doc)
     doc["id"] = str(uuid.uuid4())
     doc["owner_id"] = user["id"]
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
@@ -313,9 +361,10 @@ async def create_customer(body: CustomerIn, user: dict = Depends(get_current_use
 
 @api.put("/customers/{customer_id}")
 async def update_customer(customer_id: str, body: CustomerIn, user: dict = Depends(get_current_user)):
+    payload = _normalize_customer_payload(body.model_dump())
     res = await db.customers.update_one(
         {"id": customer_id, "owner_id": user["id"]},
-        {"$set": body.model_dump()},
+        {"$set": payload},
     )
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Not found")

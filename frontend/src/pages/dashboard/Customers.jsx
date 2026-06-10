@@ -1,101 +1,369 @@
 import { useEffect, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Plus, Trash2, Pencil } from "lucide-react";
+import { Plus, Trash2, Pencil, ArrowLeft, MapPin, Mail, Phone, Building2, Home, UserPlus } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 
-const EMPTY = { name: "", email: "", phone: "", address: "", notes: "" };
+const PROVINCES = [
+  "ON", "QC", "BC", "AB", "MB", "SK", "NS", "NB", "NL", "PE", "NT", "YT", "NU",
+];
+
+const EMPTY_ADDRESS = { label: "", street: "", suite: "", city: "", postal_code: "", province: "", access_code: "", notes: "" };
+const EMPTY_CONTACT = { name: "", role: "", email: "", phone: "" };
+
+function newCustomer() {
+  return {
+    kind: "residential",
+    first_name: "",
+    last_name: "",
+    name: "",
+    email: "",
+    phone: "",
+    phone_alt: "",
+    notify_email: true,
+    notify_sms: true,
+    additional_contacts: [],
+    billing_address: { ...EMPTY_ADDRESS },
+    service_addresses: [],
+    notes: "",
+    form_recipient_email: "",
+  };
+}
+
+function fromExisting(c) {
+  return {
+    ...newCustomer(),
+    ...c,
+    first_name: c.first_name || (c.name?.split(" ")[0] || ""),
+    last_name: c.last_name || (c.name?.split(" ").slice(1).join(" ") || ""),
+    billing_address: { ...EMPTY_ADDRESS, ...(c.billing_address || {}) },
+    service_addresses: (c.service_addresses || []).map((a) => ({ ...EMPTY_ADDRESS, ...a })),
+    additional_contacts: (c.additional_contacts || []).map((a) => ({ ...EMPTY_CONTACT, ...a })),
+  };
+}
+
+function Field({ label, hint, children, className = "" }) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="block text-sm font-bold text-firefox-deep">
+        {label}
+        {hint && <span className="ml-1 text-xs text-firefox-deep/55 font-normal">{hint}</span>}
+      </span>
+      <div className="mt-1.5">{children}</div>
+    </label>
+  );
+}
+
+const inputCls = "w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white text-firefox-deep focus:outline-none focus:ring-2 focus:ring-firefox-orange/40 focus:border-firefox-orange";
+
+function AddressBlock({ value, onChange, prefix = "billing" }) {
+  const set = (k) => (e) => onChange({ ...value, [k]: e.target.value });
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <Field label="Street address" hint="(type in to search for address)" className="md:col-span-2 lg:col-span-1">
+        <input data-testid={`${prefix}-street`} value={value.street || ""} onChange={set("street")} placeholder="e.g. 123 Old Oak Drive" className={inputCls} />
+      </Field>
+      <Field label="Suite/Unit" hint="(or apartment, building, floor, PO Box)">
+        <input data-testid={`${prefix}-suite`} value={value.suite || ""} onChange={set("suite")} className={inputCls} />
+      </Field>
+      <Field label="City">
+        <input data-testid={`${prefix}-city`} value={value.city || ""} onChange={set("city")} placeholder="e.g. Barrie" className={inputCls} />
+      </Field>
+      <Field label="Postal Code">
+        <input data-testid={`${prefix}-postal`} value={value.postal_code || ""} onChange={set("postal_code")} placeholder="e.g. L4M 1A1" className={inputCls} />
+      </Field>
+      <Field label="Province/State">
+        <select data-testid={`${prefix}-province`} value={value.province || ""} onChange={set("province")} className={inputCls}>
+          <option value="">— select —</option>
+          {PROVINCES.map((p) => <option key={p} value={p}>{p}</option>)}
+        </select>
+      </Field>
+      <Field label="Access code" hint="(e.g. gate code, door or lockbox code)" className="md:col-span-2">
+        <input data-testid={`${prefix}-access`} value={value.access_code || ""} onChange={set("access_code")} className={inputCls} />
+      </Field>
+    </div>
+  );
+}
+
+function Editor({ initial, onClose, onSaved }) {
+  const [form, setForm] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const set = (k, v) => setForm((s) => ({ ...s, [k]: v }));
+  const isFleetForm = form.kind === "commercial" || form.kind === "fleet";
+
+  const addContact = () => set("additional_contacts", [...form.additional_contacts, { ...EMPTY_CONTACT }]);
+  const updateContact = (idx, patch) => set(
+    "additional_contacts",
+    form.additional_contacts.map((c, i) => (i === idx ? { ...c, ...patch } : c)),
+  );
+  const removeContact = (idx) => set("additional_contacts", form.additional_contacts.filter((_, i) => i !== idx));
+
+  const addAddress = () => set("service_addresses", [...form.service_addresses, { ...EMPTY_ADDRESS }]);
+  const updateAddress = (idx, next) => set("service_addresses", form.service_addresses.map((a, i) => (i === idx ? next : a)));
+  const removeAddress = (idx) => set("service_addresses", form.service_addresses.filter((_, i) => i !== idx));
+
+  const save = async (e) => {
+    e.preventDefault();
+    if (!form.first_name.trim() && !form.last_name.trim() && !form.name.trim()) {
+      toast.error("Please enter a contact name.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        ...form,
+        name: form.name || `${form.first_name} ${form.last_name}`.trim(),
+      };
+      const { data } = form.id
+        ? await api.put(`/customers/${form.id}`, payload)
+        : await api.post("/customers", payload);
+      toast.success(form.id ? "Customer updated" : "Customer added");
+      onSaved(data);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not save customer");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="space-y-10">
+      <div>
+        <button type="button" onClick={onClose} className="text-sm font-semibold text-firefox-deep/65 hover:text-firefox-orange inline-flex items-center gap-1 mb-4" data-testid="customer-back-btn"><ArrowLeft size={14} /> Back to customers</button>
+        <h1 className="font-display font-extrabold text-3xl text-firefox-deep">{form.id ? "Edit customer" : "New customer"}</h1>
+      </div>
+
+      {/* Basic Customer Info */}
+      <section className="rounded-2xl border border-firefox-deep/10 bg-white p-6 space-y-6">
+        <h2 className="font-display font-bold text-xl text-firefox-deep">Basic Customer Info</h2>
+
+        <div>
+          <span className="block text-sm font-bold text-firefox-deep mb-2">Customer Type</span>
+          <div className="flex gap-3 flex-wrap">
+            {[
+              { v: "residential", label: "Residential", icon: Home },
+              { v: "commercial", label: "Commercial", icon: Building2 },
+            ].map((opt) => {
+              const on = form.kind === opt.v || (opt.v === "commercial" && form.kind === "fleet");
+              return (
+                <button
+                  key={opt.v}
+                  type="button"
+                  onClick={() => set("kind", opt.v)}
+                  data-testid={`kind-${opt.v}`}
+                  className={`px-4 py-2.5 rounded-lg text-sm font-bold border transition inline-flex items-center gap-2 ${on ? "bg-emerald-500/15 border-emerald-500 text-emerald-700" : "bg-white border-firefox-deep/15 text-firefox-deep hover:border-firefox-orange/40"}`}
+                >
+                  <span className={`w-4 h-4 rounded border flex items-center justify-center ${on ? "bg-emerald-500 border-emerald-500" : "border-firefox-deep/30"}`}>
+                    {on && <span className="text-white text-[10px] font-black">✓</span>}
+                  </span>
+                  <opt.icon size={14} /> {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <Field label="Contact Name *">
+            <div className="grid grid-cols-2 gap-2">
+              <input data-testid="contact-first" value={form.first_name} onChange={(e) => set("first_name", e.target.value)} placeholder="First Name" className={inputCls} />
+              <input data-testid="contact-last" value={form.last_name} onChange={(e) => set("last_name", e.target.value)} placeholder="Last Name" className={inputCls} />
+            </div>
+          </Field>
+          <Field label="Contact Email">
+            <input data-testid="contact-email" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} className={inputCls} />
+          </Field>
+          <Field label="Mobile" hint="(to send SMS/Text alerts to customer)">
+            <input data-testid="contact-mobile" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+1 705 555 0100" className={inputCls} />
+          </Field>
+          <Field label="Phone" hint="(other phone number, e.g. landline)">
+            <input data-testid="contact-phone-alt" value={form.phone_alt} onChange={(e) => set("phone_alt", e.target.value)} className={inputCls} />
+          </Field>
+        </div>
+
+        <div>
+          <span className="block text-sm font-bold text-firefox-deep mb-2">Preferred notification method</span>
+          <div className="flex gap-3 flex-wrap">
+            {[
+              { k: "notify_email", label: "Email", icon: Mail },
+              { k: "notify_sms", label: "SMS/Text", icon: Phone },
+            ].map((n) => {
+              const on = !!form[n.k];
+              return (
+                <button
+                  key={n.k}
+                  type="button"
+                  onClick={() => set(n.k, !form[n.k])}
+                  data-testid={`notify-${n.k}`}
+                  className={`px-4 py-2.5 rounded-lg text-sm font-bold border transition inline-flex items-center gap-2 ${on ? "bg-emerald-500/15 border-emerald-500 text-emerald-700" : "bg-white border-firefox-deep/15 text-firefox-deep hover:border-firefox-orange/40"}`}
+                >
+                  <span className={`w-4 h-4 rounded border flex items-center justify-center ${on ? "bg-emerald-500 border-emerald-500" : "border-firefox-deep/30"}`}>
+                    {on && <span className="text-white text-[10px] font-black">✓</span>}
+                  </span>
+                  <n.icon size={14} /> {n.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <h3 className="font-bold text-firefox-deep">Additional Contacts</h3>
+          <p className="text-sm text-firefox-deep/55">Add other contacts for this customer.</p>
+          <div className="mt-3 space-y-3">
+            {form.additional_contacts.map((c, idx) => (
+              <div key={idx} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-start rounded-lg border border-firefox-deep/10 bg-firefox-deep/[0.02] p-3" data-testid={`additional-contact-${idx}`}>
+                <input placeholder="Name" value={c.name} onChange={(e) => updateContact(idx, { name: e.target.value })} className={`${inputCls} md:col-span-3`} />
+                <input placeholder="Role (e.g. Dispatch)" value={c.role} onChange={(e) => updateContact(idx, { role: e.target.value })} className={`${inputCls} md:col-span-3`} />
+                <input placeholder="Email" type="email" value={c.email} onChange={(e) => updateContact(idx, { email: e.target.value })} className={`${inputCls} md:col-span-3`} />
+                <input placeholder="Phone" value={c.phone} onChange={(e) => updateContact(idx, { phone: e.target.value })} className={`${inputCls} md:col-span-2`} />
+                <button type="button" onClick={() => removeContact(idx)} className="md:col-span-1 p-2.5 rounded-md hover:bg-destructive/10 text-destructive justify-self-end" title="Remove contact"><Trash2 size={16} /></button>
+              </div>
+            ))}
+          </div>
+          <button type="button" onClick={addContact} data-testid="add-contact-btn" className="mt-3 text-emerald-700 font-bold text-sm inline-flex items-center gap-1.5 hover:text-emerald-600"><UserPlus size={14} /> Add New Contact</button>
+        </div>
+      </section>
+
+      {/* Billing Address */}
+      <section className="rounded-2xl border border-firefox-deep/10 bg-white p-6 space-y-5">
+        <h2 className="font-display font-bold text-xl text-firefox-deep">Billing Address</h2>
+        <AddressBlock value={form.billing_address || EMPTY_ADDRESS} onChange={(v) => set("billing_address", v)} prefix="billing" />
+      </section>
+
+      {/* Service Addresses */}
+      <section className="rounded-2xl border border-firefox-deep/10 bg-white p-6 space-y-5">
+        <div className="flex justify-between items-end">
+          <div>
+            <h2 className="font-display font-bold text-xl text-firefox-deep">Service Addresses</h2>
+            <p className="text-sm text-firefox-deep/55">Optional — create a list of service addresses, only if different than billing address.</p>
+          </div>
+        </div>
+
+        <div className="space-y-5">
+          {form.service_addresses.map((a, idx) => (
+            <div key={idx} className="rounded-lg border border-firefox-deep/10 bg-firefox-deep/[0.02] p-4" data-testid={`service-address-${idx}`}>
+              <div className="flex justify-between items-center mb-3">
+                <input
+                  value={a.label || ""}
+                  onChange={(e) => updateAddress(idx, { ...a, label: e.target.value })}
+                  placeholder={`Service location #${idx + 1} (label, optional — e.g. "Main yard")`}
+                  className={`${inputCls} font-bold`}
+                />
+                <button type="button" onClick={() => removeAddress(idx)} className="ml-3 p-2 rounded-md hover:bg-destructive/10 text-destructive" title="Remove address"><Trash2 size={16} /></button>
+              </div>
+              <AddressBlock value={a} onChange={(next) => updateAddress(idx, next)} prefix={`service-${idx}`} />
+            </div>
+          ))}
+        </div>
+
+        <button type="button" onClick={addAddress} data-testid="add-service-address-btn" className="text-emerald-700 font-bold text-sm inline-flex items-center gap-1.5 hover:text-emerald-600"><MapPin size={14} /> Add New Address</button>
+      </section>
+
+      {/* Notes + (for commercial/fleet) form recipient */}
+      <section className="rounded-2xl border border-firefox-deep/10 bg-white p-6 space-y-5">
+        <h2 className="font-display font-bold text-xl text-firefox-deep">Internal notes</h2>
+        <Field label="Notes" hint="(office-only)">
+          <textarea rows={3} value={form.notes || ""} onChange={(e) => set("notes", e.target.value)} className={inputCls} />
+        </Field>
+        {isFleetForm && (
+          <Field label="Forms recipient email" hint="(CC'd on every completed fleet form for this client)">
+            <input type="email" data-testid="form-recipient-input-customer" value={form.form_recipient_email || ""} onChange={(e) => set("form_recipient_email", e.target.value)} placeholder="dispatch@client.com" className={inputCls} />
+          </Field>
+        )}
+      </section>
+
+      <div className="sticky bottom-0 -mx-6 px-6 py-4 bg-white border-t border-firefox-deep/10 flex justify-end gap-2">
+        <button type="button" onClick={onClose} className="btn-secondary px-4 py-2 rounded-md font-bold">Cancel</button>
+        <button type="submit" disabled={saving} data-testid="save-customer-btn" className="btn-primary px-5 py-2 rounded-md font-bold disabled:opacity-40">{saving ? "Saving…" : (form.id ? "Save changes" : "Create customer")}</button>
+      </div>
+    </form>
+  );
+}
 
 export default function Customers() {
   const [items, setItems] = useState([]);
-  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState(EMPTY);
 
   const load = () => api.get("/customers").then((r) => setItems(r.data));
   useEffect(() => { load(); }, []);
 
-  const upd = (k) => (e) => setForm((s) => ({ ...s, [k]: e.target.value }));
-
-  const save = async (e) => {
-    e.preventDefault();
+  const remove = async (id) => {
+    if (!window.confirm("Delete this customer?")) return;
     try {
-      if (editing) await api.put(`/customers/${editing.id}`, form);
-      else await api.post("/customers", form);
-      toast.success(editing ? "Customer updated" : "Customer added");
-      setOpen(false); setEditing(null); setForm(EMPTY); load();
+      await api.delete(`/customers/${id}`);
+      toast.success("Customer deleted");
+      load();
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail));
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not delete");
     }
   };
 
-  const startEdit = (c) => {
-    setEditing(c);
-    setForm({ name: c.name, email: c.email || "", phone: c.phone || "", address: c.address || "", notes: c.notes || "" });
-    setOpen(true);
-  };
-
-  const remove = async (id) => {
-    if (!window.confirm("Delete this customer?")) return;
-    await api.delete(`/customers/${id}`);
-    toast.success("Customer deleted");
-    load();
-  };
+  if (editing) {
+    return (
+      <Editor
+        initial={editing.id ? fromExisting(editing) : newCustomer()}
+        onClose={() => setEditing(null)}
+        onSaved={() => { setEditing(null); load(); }}
+      />
+    );
+  }
 
   return (
-    <div className="p-8 max-w-7xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
         <div>
           <span className="label-eyebrow text-firefox-orange">Customers</span>
-          <h1 className="font-display font-black text-3xl text-firefox-deep mt-1">Your customer book</h1>
+          <h1 className="font-display font-extrabold text-3xl text-firefox-deep mt-1">Your customer book</h1>
         </div>
-        <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setEditing(null); setForm(EMPTY); } }}>
-          <DialogTrigger asChild>
-            <button data-testid={DASH.newCustomerBtn} className="btn-primary px-4 py-2.5 rounded-md text-sm inline-flex items-center gap-2">
-              <Plus size={16} /> New customer
-            </button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader><DialogTitle>{editing ? "Edit customer" : "New customer"}</DialogTitle></DialogHeader>
-            <form onSubmit={save} className="space-y-3">
-              <input required placeholder="Name" value={form.name} onChange={upd("name")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <input placeholder="Email" value={form.email} onChange={upd("email")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <input placeholder="Phone" value={form.phone} onChange={upd("phone")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <input placeholder="Address" value={form.address} onChange={upd("address")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <textarea rows={3} placeholder="Notes" value={form.notes} onChange={upd("notes")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <button data-testid={DASH.saveBtn} className="btn-primary w-full py-2.5 rounded-md font-bold">Save</button>
-            </form>
-          </DialogContent>
-        </Dialog>
+        <button onClick={() => setEditing({})} data-testid={DASH.newCustomerBtn} className="btn-primary px-4 py-2.5 rounded-md text-sm font-bold inline-flex items-center gap-2">
+          <Plus size={16} /> New customer
+        </button>
       </div>
 
       <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
             <tr>
-              <th className="p-4 font-semibold">Name</th>
-              <th className="p-4 font-semibold">Email</th>
-              <th className="p-4 font-semibold">Phone</th>
-              <th className="p-4 font-semibold">Address</th>
+              <th className="p-4 font-semibold">Customer</th>
+              <th className="p-4 font-semibold">Type</th>
+              <th className="p-4 font-semibold">Contact</th>
+              <th className="p-4 font-semibold">Billing city</th>
+              <th className="p-4 font-semibold">Service locations</th>
               <th className="p-4 font-semibold w-28"></th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
-              <tr><td colSpan={5} className="p-8 text-center text-firefox-deep/55">No customers yet. Click &ldquo;New customer&rdquo; to add one.</td></tr>
-            ) : items.map((c) => (
-              <tr key={c.id} className="border-t border-firefox-deep/10">
-                <td className="p-4 font-semibold text-firefox-deep">{c.name}</td>
-                <td className="p-4 text-firefox-deep/75">{c.email}</td>
-                <td className="p-4 text-firefox-deep/75">{c.phone}</td>
-                <td className="p-4 text-firefox-deep/75">{c.address}</td>
-                <td className="p-4 flex gap-2">
-                  <button data-testid={DASH.editBtn(c.id)} onClick={() => startEdit(c)} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
-                  <button data-testid={DASH.deleteBtn(c.id)} onClick={() => remove(c.id)} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
-                </td>
-              </tr>
-            ))}
+              <tr><td colSpan={6} className="p-10 text-center text-firefox-deep/55">No customers yet. Click &ldquo;New customer&rdquo; to add one.</td></tr>
+            ) : items.map((c) => {
+              const kind = c.kind || "residential";
+              const isCom = kind === "commercial" || kind === "fleet";
+              return (
+                <tr key={c.id} className="border-t border-firefox-deep/10" data-testid={`customer-row-${c.id}`}>
+                  <td className="p-4">
+                    <div className="font-semibold text-firefox-deep">{c.name}</div>
+                    {c.email && <div className="text-xs text-firefox-deep/55">{c.email}</div>}
+                  </td>
+                  <td className="p-4">
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide inline-flex items-center gap-1 ${isCom ? "bg-firefox-blue/15 text-firefox-blue" : "bg-firefox-orange/15 text-firefox-orange"}`}>
+                      {isCom ? <><Building2 size={11} /> Commercial</> : <><Home size={11} /> Residential</>}
+                    </span>
+                  </td>
+                  <td className="p-4 text-firefox-deep/75">{c.phone || c.phone_alt || "—"}</td>
+                  <td className="p-4 text-firefox-deep/75">{c.billing_address?.city || (c.address || "").split(",")[1]?.trim() || "—"}</td>
+                  <td className="p-4 text-firefox-deep/75">
+                    {(c.service_addresses?.length || 0) > 0
+                      ? `${c.service_addresses.length} location${c.service_addresses.length === 1 ? "" : "s"}`
+                      : <span className="text-firefox-deep/45">Same as billing</span>}
+                  </td>
+                  <td className="p-4 flex gap-2">
+                    <button data-testid={DASH.editBtn(c.id)} onClick={() => setEditing(c)} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
+                    <button data-testid={DASH.deleteBtn(c.id)} onClick={() => remove(c.id)} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
