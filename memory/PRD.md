@@ -32,6 +32,11 @@
     - Each invoice gets an `invoice_no` (SMW-YYYY-####) + a `public_token` and a public page **`/invoice/{id}?token=...`** with a Stripe Pay-now button.
     - Stripe Checkout session via `emergentintegrations.payments.stripe.checkout`. Success page polls `GET /api/public/invoice/{id}/payment/status` and flips invoice to paid + fires SMS receipt + admin email + Stripe webhook (`/api/webhook/stripe`) for redundancy.
     - Admin Invoices page has Send (re-emails + SMSs the public pay link) and Copy-link actions; admin can also create manual invoices that auto-generate `invoice_no` + `public_token`.
+  - **Fleet form builder & data collection tool**:
+    - Per-customer embedded form template (`customer.form`) — admin builds in `/dashboard/forms` (sections → fields → "Add field"). Field types: date, text, textarea, checkbox, toggle_grid (multi-select chips like unit numbers).
+    - Public **`/forms`** page — technician picks a customer, the form loads, submits → PDF emailed to `forms@simcoemobilewash.com` and CC'd to the customer's stored `form_recipient_email` + the technician's entered email.
+    - Submissions persisted in `form_submissions` with a snapshot of the template at submit time; admin can view + download each submission as a branded PDF.
+    - Customer model extended with `kind` (fleet/residential/commercial) and `form_recipient_email`.
 
 ## Credentials
 - Owner login: `steve@simcoemobilewash.com` / `Harman68#` (in `/app/memory/test_credentials.md`)
@@ -42,13 +47,15 @@
 - Stripe: already set (`STRIPE_API_KEY=sk_test_emergent`)
 
 ## Backlog (P0/P1)
-- P1: Refactor `server.py` into routers (`/app/backend/routes/leads.py`, `payments.py`, `invoices.py`, etc.) — currently ~1800 lines.
+- P1: Make `PUT /api/customers/{id}` PATCH-semantic (today it overwrites omitted fields with empty strings — flagged by testing agent iter 9).
+- P1: Refactor `server.py` into routers (`/app/backend/routes/leads.py`, `payments.py`, `invoices.py`, `forms.py`, etc.) — currently ~2000 lines.
 - P1: Pre-job SMS reminders auto-fired 24h before scheduled jobs (Twilio + scheduler).
-- P1: Replace outdated credentials in `/app/backend/tests/test_quote_pricing.py` (uses `admin@bluecollariq.com`; should use seeded admin).
+- P1: Replace outdated credentials in `/app/backend/tests/test_quote_pricing.py` (uses `admin@bluecollariq.com`).
 - P1: Admin "Re-send PDF quote" one-click on Leads row.
 - P1: Public service detail pages (per city + per service for local SEO).
 - P1: Gallery of before/after photos.
-- P2: `JobUpdate` partial-update model so PATCH /api/jobs/{id} can carry just `{scheduled_at}` or `{status}` (flagged by testing agent, iteration 7).
+- P2: Form builder enhancements — drag-drop section/field reordering, photo upload field, signature field.
+- P2: `JobUpdate` partial-update model so PATCH /api/jobs/{id} can carry just `{scheduled_at}` or `{status}` (flagged in iter 7).
 - P2: Customer-side public quote view shows a calendar of available slots so they can self-schedule after approval.
 - P2: Invoice "balance" billing — after a deposit is paid, one-click "Send balance invoice".
 - P2: Calendar drag-and-drop to reschedule jobs.

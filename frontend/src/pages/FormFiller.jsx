@@ -174,7 +174,7 @@ export default function FormFiller() {
             <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto"><Check size={28} /></div>
             <h1 className="font-display font-extrabold text-3xl text-firefox-deep mt-5">Submitted — thank you!</h1>
             <p className="text-firefox-deep/65 mt-2">A PDF copy has been emailed to forms@simcoemobilewash.com and the client.</p>
-            <button onClick={reset} data-testid="form-submit-another-btn" className="btn-primary mt-6 px-5 py-2.5 rounded-md font-bold">Submit another</button>
+            <button onClick={reset} data-testid="submit-another-btn" className="btn-primary mt-6 px-5 py-2.5 rounded-md font-bold">Submit another</button>
           </section>
         ) : (
           <section className="rounded-2xl border border-firefox-deep/10 bg-white p-8">
@@ -232,11 +232,11 @@ export default function FormFiller() {
                   <h2 className="font-display font-bold text-lg text-firefox-deep">Technician</h2>
                   <div>
                     <label className="block text-sm font-bold text-firefox-deep mb-2">Your name<span className="text-firefox-orange ml-1">*</span></label>
-                    <input data-testid="tech-name" required value={tech.name} onChange={(e) => setTech((s) => ({ ...s, name: e.target.value }))} className="w-full px-4 py-3 rounded-lg border border-firefox-deep/15 bg-white" placeholder="Steve M." />
+                    <input data-testid="tech-name-input" required value={tech.name} onChange={(e) => setTech((s) => ({ ...s, name: e.target.value }))} className="w-full px-4 py-3 rounded-lg border border-firefox-deep/15 bg-white" placeholder="Steve M." />
                   </div>
                   <div>
                     <label className="block text-sm font-bold text-firefox-deep mb-2">Your email <span className="text-firefox-deep/45 font-normal">(optional — get a copy)</span></label>
-                    <input data-testid="tech-email" type="email" value={tech.email} onChange={(e) => setTech((s) => ({ ...s, email: e.target.value }))} className="w-full px-4 py-3 rounded-lg border border-firefox-deep/15 bg-white" placeholder="you@example.com" />
+                    <input data-testid="tech-email-input" type="email" value={tech.email} onChange={(e) => setTech((s) => ({ ...s, email: e.target.value }))} className="w-full px-4 py-3 rounded-lg border border-firefox-deep/15 bg-white" placeholder="you@example.com" />
                   </div>
                 </div>
 
