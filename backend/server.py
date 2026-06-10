@@ -30,6 +30,7 @@ from emergentintegrations.payments.stripe.checkout import (
 from quote_pdf import build_quote_pdf
 from estimate_pdf import build_estimate_pdf
 from form_pdf import build_form_submission_pdf
+from invoice_pdf import build_invoice_pdf
 from notifications import send_sms_safe, send_email_with_attachment
 
 
@@ -1054,14 +1055,57 @@ async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{invoice['id']}?token={invoice['public_token']}" if frontend else ""
     subj = f"Simcoe Mobile Wash {('Deposit ' if invoice.get('kind')=='deposit' else 'Prepayment ' if invoice.get('kind')=='prepay' else '')}invoice {invoice.get('invoice_no','')} — ${float(invoice.get('amount') or 0):.2f}"
+    try:
+        pdf_bytes = build_invoice_pdf(invoice, pay_url=pay_url)
+    except Exception as e:
+        logging.warning(f"Invoice PDF build failed: {e}")
+        pdf_bytes = None
+    pdf_name = f"SMW-Invoice-{invoice.get('invoice_no','').replace('/', '-')}.pdf"
     if invoice.get("customer_email"):
-        background.add_task(_send_customer_email, invoice["customer_email"], subj, _customer_invoice_html(invoice=invoice, pay_url=pay_url))
+        background.add_task(
+            _send_customer_email,
+            invoice["customer_email"],
+            subj,
+            _customer_invoice_html(invoice=invoice, pay_url=pay_url),
+            pdf_bytes,
+            pdf_name,
+        )
     if invoice.get("customer_phone"):
         kind = invoice.get("kind", "standard")
         kind_word = {"deposit": "Deposit", "prepay": "Prepayment", "standard": "Invoice"}.get(kind, "Invoice")
         sms_msg = f"Simcoe Mobile Wash: {kind_word} ${float(invoice.get('amount') or 0):.2f} {invoice.get('currency','CAD')}. Pay: {pay_url}" if pay_url else f"Simcoe Mobile Wash: Your {kind_word.lower()} of ${float(invoice.get('amount') or 0):.2f} is ready. Check your email for the secure pay link."
         background.add_task(send_sms_safe, invoice["customer_phone"], sms_msg)
     return {"pay_url": pay_url}
+
+
+@api.get("/invoices/{iid}/pdf")
+async def admin_invoice_pdf(iid: str, user: dict = Depends(get_current_user)):
+    inv = await db.invoices.find_one({"id": iid, "owner_id": user["id"]}, {"_id": 0})
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
+    pay_url = f"{frontend}/invoice/{iid}?token={inv.get('public_token','')}" if (frontend and inv.get("public_token")) else ""
+    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url)
+    return FastAPIResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="SMW-Invoice-{inv.get("invoice_no","")}.pdf"'},
+    )
+
+
+@api.get("/public/invoice/{iid}/pdf")
+async def public_invoice_pdf(iid: str, token: str):
+    inv = await db.invoices.find_one({"id": iid}, {"_id": 0})
+    if not inv or inv.get("public_token") != token:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
+    pay_url = f"{frontend}/invoice/{iid}?token={token}" if frontend else ""
+    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url)
+    return FastAPIResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="SMW-Invoice-{inv.get("invoice_no","")}.pdf"'},
+    )
 
 
 class InvoiceSendOut(BaseModel):
@@ -1420,6 +1464,64 @@ async def approve_public_estimate(eid: str, body: EstimateApproveIn, background:
         f"<p><strong>{(est.get('customer_snapshot') or {}).get('name','')}</strong> approved <strong>{est.get('estimate_no','')}</strong> for <strong>${float(est.get('grand_total',0)):.2f}</strong>.</p></div>",
     )
     return {"ok": True, "status": "approved", "approved_at": now_iso}
+
+
+@api.post("/estimates/{eid}/convert-to-invoice")
+async def convert_estimate_to_invoice(eid: str, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+    """One-click: clone an approved estimate's line items into a new standard invoice,
+    email + SMS the customer the secure pay link, mark the estimate as 'converted'."""
+    est = await db.estimates.find_one({"id": eid, "owner_id": user["id"]}, {"_id": 0})
+    if not est:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    # Idempotent: if already converted, return the existing invoice
+    if est.get("invoice_id"):
+        existing = await db.invoices.find_one({"id": est["invoice_id"]}, {"_id": 0})
+        if existing:
+            return {"ok": True, "invoice": existing, "already_converted": True}
+    if (est.get("status") or "").lower() not in ("approved", "sent", "draft"):
+        raise HTTPException(status_code=400, detail=f"Cannot convert estimate in status '{est.get('status')}'")
+
+    snap = est.get("customer_snapshot") or {}
+    line_items_invoice: List[Dict[str, Any]] = []
+    for li in est.get("line_items") or []:
+        line_items_invoice.append({
+            "name": li.get("name") or li.get("label") or "",
+            "description": li.get("description") or "",
+            "qty": float(li.get("qty") or 1),
+            "price": float(li.get("price") or 0),
+            "line_total": float(li.get("line_total") or 0),
+            "tax_percent": float(li.get("tax_percent") or 0),
+        })
+    invoice = {
+        "id": str(uuid.uuid4()),
+        "owner_id": user["id"],
+        "public_token": secrets.token_urlsafe(24),
+        "invoice_no": await _next_invoice_no(),
+        "customer_id": est.get("customer_id") or "",
+        "customer_name": snap.get("name") or est.get("customer_name") or "",
+        "customer_email": snap.get("email") or "",
+        "customer_phone": snap.get("phone") or "",
+        "lead_id": est.get("lead_id") or "",
+        "job_id": "",
+        "estimate_id": eid,
+        "amount": float(est.get("grand_total") or 0),
+        "currency": est.get("currency") or "CAD",
+        "status": "unpaid",
+        "kind": "standard",
+        "line_items": line_items_invoice,
+        "due_date": None,
+        "notes": f"Converted from estimate {est.get('estimate_no','')}",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.invoices.insert_one(invoice)
+    invoice.pop("_id", None)
+    # Stamp linkage + flip estimate to 'converted'
+    await db.estimates.update_one(
+        {"id": eid},
+        {"$set": {"status": "converted", "converted_at": invoice["created_at"], "invoice_id": invoice["id"]}},
+    )
+    out = await _dispatch_invoice(invoice, background)
+    return {"ok": True, "invoice": invoice, **out}
 
 # ---------------------------- Public Invoice & Stripe payment ----------------------------
 @api.get("/public/invoice/{iid}")

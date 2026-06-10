@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
-import { Plus, Trash2, Pencil, FileDown, Send, ArrowLeft, ExternalLink, MapPin, KeyRound } from "lucide-react";
+import { Plus, Trash2, Pencil, FileDown, Send, ArrowLeft, ExternalLink, MapPin, KeyRound, Repeat } from "lucide-react";
 import { toast } from "sonner";
 
 const EMPTY_LI = { item_id: "", name: "", description: "", type: "service", qty: 1, price: 0, discount_amount: 0, tax_percent: 13 };
@@ -244,7 +244,29 @@ export function EstimateEditor() {
             <p className="text-firefox-deep/65 text-sm mt-1">Submit your estimate. Include a breakdown of all costs for this job.</p>
           </div>
           {saved && (
-            <a href={`${process.env.REACT_APP_BACKEND_URL}/api/estimates/${saved.id}/pdf`} target="_blank" rel="noreferrer" className="btn-secondary px-4 py-2.5 rounded-md font-bold text-sm inline-flex items-center gap-2"><FileDown size={14} /> Preview PDF</a>
+            <div className="flex gap-2">
+              <a href={`${process.env.REACT_APP_BACKEND_URL}/api/estimates/${saved.id}/pdf`} target="_blank" rel="noreferrer" className="btn-secondary px-4 py-2.5 rounded-md font-bold text-sm inline-flex items-center gap-2"><FileDown size={14} /> Preview PDF</a>
+              {(saved.status === "approved" || saved.status === "sent" || saved.status === "draft") && !saved.invoice_id && (
+                <button
+                  type="button"
+                  data-testid="convert-to-invoice-btn"
+                  onClick={async () => {
+                    if (!window.confirm(`Convert ${saved.estimate_no} into an invoice and send the customer a pay link?`)) return;
+                    try {
+                      const { data } = await api.post(`/estimates/${saved.id}/convert-to-invoice`);
+                      toast.success(`Invoice ${data.invoice.invoice_no} created — pay link sent`);
+                      nav("/dashboard/invoices");
+                    } catch (e) {
+                      toast.error(formatApiError(e.response?.data?.detail) || "Convert failed");
+                    }
+                  }}
+                  className="btn-primary px-4 py-2.5 rounded-md font-bold text-sm inline-flex items-center gap-2"
+                ><Repeat size={14} /> Convert to invoice</button>
+              )}
+              {saved.invoice_id && (
+                <button type="button" onClick={() => nav("/dashboard/invoices")} className="btn-secondary px-4 py-2.5 rounded-md font-bold text-sm inline-flex items-center gap-2 text-emerald-700"><Repeat size={14} /> Invoiced — view</button>
+              )}
+            </div>
           )}
         </div>
       </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Plus, Trash2, Pencil, Send, ExternalLink } from "lucide-react";
+import { Plus, Trash2, Pencil, Send, ExternalLink, FileDown } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 
@@ -130,6 +130,7 @@ export default function Invoices() {
                     {i.status !== "paid" && (i.customer_email || i.customer_phone) && (
                       <button data-testid={`invoice-send-${i.id}`} onClick={() => sendInvoice(i)} title="Send pay link" className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"><Send size={14} /></button>
                     )}
+                    <a href={`${process.env.REACT_APP_BACKEND_URL}/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer" title="PDF" data-testid={`invoice-pdf-${i.id}`} className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"><FileDown size={14} /></a>
                     {i.public_token && (
                       <button data-testid={`invoice-copy-${i.id}`} onClick={() => copyPayLink(i)} title="Copy public pay link" className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><ExternalLink size={14} /></button>
                     )}
