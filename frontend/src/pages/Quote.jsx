@@ -46,16 +46,18 @@ export default function Quote() {
   const enabledServices = pricing?.services || [];
   const toggleService = (key) => setServices((s) => s.includes(key) ? s.filter((k) => k !== key) : [...s, key]);
 
-  // Helper: price one service at its own measurement
+  // Helper: price one service at its own measurement (mirrors backend compute_service_price)
   const priceFor = (s) => {
     if (!s) return 0;
     const unit = s.unit || "sqft";
-    if (s.pricing_mode === "fixed" || unit === "none") return Number(s.fixed_price || 0);
+    const minPrice = Number(s.min_price || 0);
+    if (s.pricing_mode === "fixed" || unit === "none") return Math.max(Number(s.fixed_price || 0), minPrice);
     const qty = Number(measurements[s.key] || 0);
-    if (s.pricing_mode === "sqft") return Number(s.price_per_sqft || 0) * qty;
+    if (qty <= 0) return 0;
+    if (s.pricing_mode === "sqft") return Math.max(Number(s.price_per_sqft || 0) * qty, minPrice);
     const sorted = [...(s.tiers || [])].sort((a, b) => Number(a.max_sqft) - Number(b.max_sqft));
     const t = sorted.find((x) => qty <= Number(x.max_sqft));
-    return t ? Number(t.price) : Number(sorted.slice(-1)[0]?.price || 0);
+    return Math.max(t ? Number(t.price) : Number(sorted.slice(-1)[0]?.price || 0), minPrice);
   };
 
   // Bundles where ALL bundle services overlap with user's selection — show ones that ADD value (more services than user has)

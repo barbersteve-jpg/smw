@@ -5,6 +5,7 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 
 ## Latest changes (2026-06-10)
+- **Per-service minimum price** added. Each service in `pricing_config.services` now has a `min_price` field. Backend `compute_service_price` floors the per-service total at `min_price` whenever that service is actually billed (sqft-mode with qty > 0, or fixed). Admin → Quote Pricing has a new "Minimum price ($)" input next to "Price per sqft ($)". Existing pricing docs auto-migrate, seeding `min_price` from the service's previous `fixed_price`. The Quote wizard's live preview mirrors the same floor.
 - **Quote "Thank You" page** — added one-click **Approve now** button that calls `POST /api/public/quote/{id}/approve`, which flips the lead to `booked` and auto-creates a work order. On approval, the screen switches to a success state: "Thank you, {first name}! We will be in contact to schedule the service." with a **Back to main page** button.
 - **Approve token** is now returned by `POST /api/public/quote/residential` so the success page can self-approve.
 - **Window Cleaning $0 bug fixed**: when a customer accepted a bundle that added new measured services (e.g., window/gutter to a House-only selection), measurements were never collected so prices showed $0. `acceptBundle` now routes back to step 2 if any newly-added service still needs a measurement.

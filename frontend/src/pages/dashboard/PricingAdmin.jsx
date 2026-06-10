@@ -117,11 +117,27 @@ export default function PricingAdmin() {
                 </div>
               )}
               {s.pricing_mode === "sqft" && unit !== "none" && (
-                <div className="max-w-sm">
-                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Price per {unitShort} ($)</label>
-                  <input type="number" step="0.01" value={s.price_per_sqft} onChange={(e) => updateService(idx, { price_per_sqft: Number(e.target.value) })}
-                    className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-                  <p className="text-xs text-firefox-deep/50 mt-2">Customers enter their measurement and the price is calculated as <span className="font-semibold text-firefox-deep">rate × {unitShort}</span>.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Price per {unitShort} ($)</label>
+                    <input type="number" step="0.01" value={s.price_per_sqft} onChange={(e) => updateService(idx, { price_per_sqft: Number(e.target.value) })}
+                      className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" data-testid={`svc-rate-${s.key}`} />
+                    <p className="text-xs text-firefox-deep/50 mt-2">Customers enter their measurement and the price is calculated as <span className="font-semibold text-firefox-deep">rate × {unitShort}</span>.</p>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Minimum price ($)</label>
+                    <input type="number" step="0.01" min="0" value={s.min_price ?? 0} onChange={(e) => updateService(idx, { min_price: Number(e.target.value) })}
+                      className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" data-testid={`svc-min-${s.key}`} />
+                    <p className="text-xs text-firefox-deep/50 mt-2">The quote will never go below this for {s.label.toLowerCase()}. Set to 0 to disable the floor.</p>
+                  </div>
+                </div>
+              )}
+              {(s.pricing_mode === "fixed" || unit === "none") && (
+                <div className="max-w-sm mt-4">
+                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Minimum price ($)</label>
+                  <input type="number" step="0.01" min="0" value={s.min_price ?? 0} onChange={(e) => updateService(idx, { min_price: Number(e.target.value) })}
+                    className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" data-testid={`svc-min-${s.key}`} />
+                  <p className="text-xs text-firefox-deep/50 mt-2">Acts as a floor in case the fixed price is reduced below it.</p>
                 </div>
               )}
             </div>

@@ -1891,14 +1891,14 @@ class DemoRequestIn(BaseModel):
 # Each service has a `unit`: "sqft" | "linear_ft" | "none"
 # Tiers use field `max_sqft` (legacy name) but semantically = "max value of unit".
 DEFAULT_SERVICES: List[Dict[str, Any]] = [
-    {"key": "house_washing",    "label": "House Washing",     "icon": "home",     "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.20, "fixed_price": 240.0, "tiers": []},
-    {"key": "gutter_cleaning",  "label": "Gutter Cleaning",   "icon": "droplets", "unit": "linear_ft", "pricing_mode": "sqft", "price_per_sqft": 1.50, "fixed_price": 150.0, "tiers": []},
-    {"key": "window_cleaning",  "label": "Window Cleaning",   "icon": "sparkles", "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.15, "fixed_price": 180.0, "tiers": []},
-    {"key": "roof_cleaning",    "label": "Roof Cleaning",     "icon": "home",     "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.30, "fixed_price": 350.0, "tiers": []},
-    {"key": "concrete_cleaning","label": "Concrete / Driveway","icon": "square",  "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.25, "fixed_price": 200.0, "tiers": []},
-    {"key": "dryer_vent",       "label": "Dryer Vent Cleaning","icon": "wind",    "unit": "none",      "pricing_mode": "fixed", "price_per_sqft": 0.0,  "fixed_price": 89.0,  "tiers": []},
-    {"key": "deck_cleaning",    "label": "Deck Cleaning",     "icon": "trees",    "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.85, "fixed_price": 220.0, "tiers": []},
-    {"key": "fence_cleaning",   "label": "Fence Cleaning",    "icon": "fence",    "unit": "linear_ft", "pricing_mode": "sqft", "price_per_sqft": 2.50, "fixed_price": 280.0, "tiers": []},
+    {"key": "house_washing",    "label": "House Washing",     "icon": "home",     "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.20, "fixed_price": 240.0, "min_price": 240.0, "tiers": []},
+    {"key": "gutter_cleaning",  "label": "Gutter Cleaning",   "icon": "droplets", "unit": "linear_ft", "pricing_mode": "sqft", "price_per_sqft": 1.50, "fixed_price": 150.0, "min_price": 150.0, "tiers": []},
+    {"key": "window_cleaning",  "label": "Window Cleaning",   "icon": "sparkles", "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.15, "fixed_price": 180.0, "min_price": 180.0, "tiers": []},
+    {"key": "roof_cleaning",    "label": "Roof Cleaning",     "icon": "home",     "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.30, "fixed_price": 350.0, "min_price": 350.0, "tiers": []},
+    {"key": "concrete_cleaning","label": "Concrete / Driveway","icon": "square",  "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.25, "fixed_price": 200.0, "min_price": 200.0, "tiers": []},
+    {"key": "dryer_vent",       "label": "Dryer Vent Cleaning","icon": "wind",    "unit": "none",      "pricing_mode": "fixed", "price_per_sqft": 0.0,  "fixed_price": 89.0,  "min_price": 0.0,   "tiers": []},
+    {"key": "deck_cleaning",    "label": "Deck Cleaning",     "icon": "trees",    "unit": "sqft",      "pricing_mode": "sqft", "price_per_sqft": 0.85, "fixed_price": 220.0, "min_price": 220.0, "tiers": []},
+    {"key": "fence_cleaning",   "label": "Fence Cleaning",    "icon": "fence",    "unit": "linear_ft", "pricing_mode": "sqft", "price_per_sqft": 2.50, "fixed_price": 280.0, "min_price": 280.0, "tiers": []},
 ]
 
 # Sensible unit fallbacks for migration of existing docs missing the field
@@ -1976,27 +1976,49 @@ async def get_pricing_doc() -> Dict[str, Any]:
             {"$set": {"services": services}},
         )
         doc["services"] = services
+    # Migration v4: add `min_price` to existing services (default to fixed_price for sqft-mode services, 0 otherwise)
+    services = doc.get("services") or []
+    needs_minprice_migration = bool(services) and any("min_price" not in s for s in services)
+    if needs_minprice_migration:
+        default_by_key = {s["key"]: s for s in DEFAULT_SERVICES}
+        for s in services:
+            if "min_price" not in s:
+                seed = default_by_key.get(s["key"], {}).get("min_price")
+                if seed is None:
+                    # Fallback: use the service's own fixed_price as a sensible floor for sqft-mode services
+                    seed = float(s.get("fixed_price") or 0) if s.get("pricing_mode") == "sqft" else 0.0
+                s["min_price"] = float(seed)
+        await db.pricing_config.update_one(
+            {"id": "default"},
+            {"$set": {"services": services}},
+        )
+        doc["services"] = services
     return doc
 
 def compute_service_price(service: Dict[str, Any], qty: int) -> float:
-    """qty = sqft or linear feet, depending on service.unit. Ignored for fixed-priced services."""
+    """qty = sqft or linear feet, depending on service.unit. Ignored for fixed-priced services.
+    Per-service minimum (`min_price`) is enforced whenever the service is actually billed
+    (i.e. fixed-priced OR sqft-mode with qty > 0).
+    """
     mode = service.get("pricing_mode", "tiers")
+    min_price = float(service.get("min_price") or 0)
     if mode == "fixed":
-        return float(service.get("fixed_price") or 0)
+        return max(float(service.get("fixed_price") or 0), min_price)
     # For non-fixed services, qty == 0 means no measurement → no charge yet
     if qty <= 0:
         return 0.0
     if mode == "sqft":
-        return round(float(service.get("price_per_sqft") or 0) * qty, 2)
+        raw = float(service.get("price_per_sqft") or 0) * qty
+        return round(max(raw, min_price), 2)
     # tiers — field name is `max_sqft` for legacy, but actually = max value of the service unit
     tiers = sorted(service.get("tiers") or [], key=lambda t: int(t.get("max_sqft") or 0))
     for t in tiers:
         if qty <= int(t.get("max_sqft", 0)):
-            return float(t.get("price") or 0)
+            return max(float(t.get("price") or 0), min_price)
     if tiers:
-        return float(tiers[-1].get("price") or 0)
+        return max(float(tiers[-1].get("price") or 0), min_price)
     rate = float(service.get("price_per_sqft") or 0)
-    return round(rate * qty, 2) if rate > 0 else 0.0
+    return round(max(rate * qty, min_price), 2) if rate > 0 else 0.0
 
 @api.get("/pricing/config")
 async def get_pricing_config():
