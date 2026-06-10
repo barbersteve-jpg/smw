@@ -32,6 +32,32 @@ from estimate_pdf import build_estimate_pdf
 from form_pdf import build_form_submission_pdf
 from notifications import send_sms_safe, send_email_with_attachment
 
+
+SMW_LOGO_URL = "https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/8uvslvfw_SMW%20trunk%20sm-Photoroom.png"
+
+
+def _email_signature() -> str:
+    """Branded signature block appended to every outbound customer/owner email."""
+    return f"""
+    <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:28px;border-top:1px solid #E5E7EB;padding-top:18px;width:100%;font-family:-apple-system,Segoe UI,Arial,sans-serif">
+      <tr>
+        <td valign="middle" style="width:72px;padding-right:14px">
+          <img src="{SMW_LOGO_URL}" alt="Simcoe Mobile Wash" width="60" height="60" style="display:block;border-radius:10px">
+        </td>
+        <td valign="middle" style="color:#0A192F">
+          <div style="font-weight:800;font-size:14px;color:#0A192F">Simcoe Mobile Wash</div>
+          <div style="font-size:12px;color:#6B7280;margin-top:2px">Hot &amp; Cold Water Pressure Washing</div>
+          <div style="font-size:12px;color:#0A192F;margin-top:4px">
+            <a href="tel:+17054316653" style="color:#0A192F;text-decoration:none;font-weight:600">705-431-6653</a>
+            &nbsp;·&nbsp;
+            <a href="mailto:info@simcoemobilewash.com" style="color:#0060DF;text-decoration:none;font-weight:600">info@simcoemobilewash.com</a>
+          </div>
+          <div style="font-size:11px;color:#9CA3AF;margin-top:6px">Serving Simcoe County, Muskoka &amp; York Region since 2012</div>
+        </td>
+      </tr>
+    </table>
+    """
+
 # ---------------------------- Mongo ----------------------------
 mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
@@ -535,7 +561,7 @@ async def submit_public_form(customer_id: str, body: FormSubmissionIn, backgroun
         send_email_with_attachment,
         to=inbox,
         subject=subj,
-        html_body=html_body,
+        html_body=_with_signature(html_body),
         attachment_bytes=pdf_bytes,
         attachment_name=pdf_name,
         cc=cc_list,
@@ -1903,6 +1929,19 @@ class CommercialQuoteIn(BaseModel):
     postal_code: str
     notes: Optional[str] = ""
 
+def _with_signature(html_body: str) -> str:
+    """Append the SMW branded signature to an HTML email body (idempotent)."""
+    if not html_body:
+        return _email_signature()
+    if "data-smw-signature" in html_body:
+        return html_body
+    sig = _email_signature().replace("<table ", "<table data-smw-signature=\"1\" ", 1)
+    # Try to insert just before </body> if present, otherwise append.
+    if "</body>" in html_body:
+        return html_body.replace("</body>", sig + "</body>", 1)
+    return html_body + sig
+
+
 async def _send_owner_email(subject: str, html_body: str) -> Dict[str, Any]:
     """Best-effort owner notification. Returns status; never raises."""
     owner = os.environ.get("MS_FROM_ADDRESS") or os.environ.get("ADMIN_EMAIL", "")
@@ -1917,7 +1956,7 @@ async def _send_owner_email(subject: str, html_body: str) -> Dict[str, Any]:
                 json={
                     "message": {
                         "subject": subject,
-                        "body": {"contentType": "HTML", "content": html_body},
+                        "body": {"contentType": "HTML", "content": _with_signature(html_body)},
                         "toRecipients": [{"emailAddress": {"address": owner}}],
                     },
                     "saveToSentItems": True,
@@ -1934,7 +1973,7 @@ async def _send_customer_email(to_address: str, subject: str, html_body: str, at
     return await send_email_with_attachment(
         to=to_address,
         subject=subject,
-        html_body=html_body,
+        html_body=_with_signature(html_body),
         attachment_bytes=attachment_bytes,
         attachment_name=attachment_name,
     )
