@@ -32,6 +32,7 @@
     - Each invoice gets an `invoice_no` (SMW-YYYY-####) + a `public_token` and a public page **`/invoice/{id}?token=...`** with a Stripe Pay-now button.
     - Stripe Checkout session via `emergentintegrations.payments.stripe.checkout`. Success page polls `GET /api/public/invoice/{id}/payment/status` and flips invoice to paid + fires SMS receipt + admin email + Stripe webhook (`/api/webhook/stripe`) for redundancy.
     - Admin Invoices page has Send (re-emails + SMSs the public pay link) and Copy-link actions; admin can also create manual invoices that auto-generate `invoice_no` + `public_token`.
+  - **Service-address-on-jobs**: When a job is created/edited and a customer is picked, a "Service location" dropdown lists the customer's Billing + each Service Address; the selected location is **snapshotted** into `job.service_address` (so future customer-record edits don't change historical jobs) and the legacy flat `job.address` is auto-derived. When a job's `scheduled_at` is set/changed, the customer SMS now includes `Location: <street, city, prov, postal> · Access: <access_code>` if present.
   - **Rich Customer model** — each customer is residential or commercial; carries `first_name`/`last_name`, mobile + alt phone, notification prefs (email/SMS), additional contacts (multi), a structured **Billing Address** (street/suite/city/postal/province/access_code) and an optional list of **Service Addresses** (each with its own label + access code). Legacy `name`/`address` fields are auto-derived on save so older surfaces (jobs/invoices) keep working. Editor is a clean inline full-page form (not a modal) matching the user's reference.
   - **Fleet form builder & data collection tool**:
     - Per-customer embedded form template (`customer.form`) — admin builds in `/dashboard/forms` (sections → fields → "Add field"). Field types: date, text, textarea, checkbox, toggle_grid (multi-select chips like unit numbers).
@@ -48,15 +49,15 @@
 - Stripe: already set (`STRIPE_API_KEY=sk_test_emergent`)
 
 ## Backlog (P0/P1)
-- P1: Make `PUT /api/customers/{id}` PATCH-semantic (today it overwrites omitted fields with empty strings — flagged by testing agent iter 9).
-- P1: Refactor `server.py` into routers (`/app/backend/routes/leads.py`, `payments.py`, `invoices.py`, `forms.py`, etc.) — currently ~2000 lines.
+- P1: Replace native `<input type=datetime-local>` in Jobs.jsx new/edit modal with the shadcn Calendar + time picker to match the rest of the dashboard (flagged iter 11).
+- P1: Refactor `server.py` (~2090 lines) into routers (`leads.py`, `payments.py`, `invoices.py`, `forms.py`, `jobs.py`, `customers.py`).
 - P1: Pre-job SMS reminders auto-fired 24h before scheduled jobs (Twilio + scheduler).
-- P1: Replace outdated credentials in `/app/backend/tests/test_quote_pricing.py` (uses `admin@bluecollariq.com`).
+- P1: Delete or update stale pytest files — `test_quote_pricing.py`, `test_bundles.py`, `test_measurements.py`, `backend_test.py` (outdated assertions/credentials, flagged in iter 11).
 - P1: Admin "Re-send PDF quote" one-click on Leads row.
 - P1: Public service detail pages (per city + per service for local SEO).
 - P1: Gallery of before/after photos.
 - P2: Form builder enhancements — drag-drop section/field reordering, photo upload field, signature field.
-- P2: `JobUpdate` partial-update model so PATCH /api/jobs/{id} can carry just `{scheduled_at}` or `{status}` (flagged in iter 7).
+- P2: `JobUpdate` partial-update model so PATCH /api/jobs/{id} can carry just `{scheduled_at}` or `{status}`.
 - P2: Customer-side public quote view shows a calendar of available slots so they can self-schedule after approval.
 - P2: Invoice "balance" billing — after a deposit is paid, one-click "Send balance invoice".
 - P2: Calendar drag-and-drop to reschedule jobs.
