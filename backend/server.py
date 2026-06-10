@@ -170,11 +170,17 @@ class QuoteIn(BaseModel):
     notes: Optional[str] = ""
 
 class InvoiceIn(BaseModel):
-    customer_id: str
+    customer_id: Optional[str] = ""
     customer_name: Optional[str] = ""
+    customer_email: Optional[str] = ""
+    customer_phone: Optional[str] = ""
     job_id: Optional[str] = ""
+    lead_id: Optional[str] = ""
     amount: float
+    currency: Optional[str] = "CAD"
     status: str = "unpaid"  # unpaid | paid | overdue
+    kind: str = "standard"  # standard | deposit | prepay
+    line_items: List[Dict[str, Any]] = []
     due_date: Optional[str] = None
     notes: Optional[str] = ""
 
@@ -525,23 +531,63 @@ async def delete_quote(qid: str, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 # ---------------------------- Invoices ----------------------------
+async def _next_invoice_no() -> str:
+    """Generate the next human-friendly invoice number (SMW-YYYY-####)."""
+    year = datetime.now(timezone.utc).year
+    prefix = f"SMW-{year}-"
+    last = await db.invoices.find(
+        {"invoice_no": {"$regex": f"^{prefix}"}}
+    ).sort("invoice_no", -1).limit(1).to_list(1)
+    n = 1
+    if last:
+        try:
+            n = int(last[0]["invoice_no"].split("-")[-1]) + 1
+        except Exception:
+            n = 1
+    return f"{prefix}{n:04d}"
+
+
 @api.get("/invoices")
 async def list_invoices(user: dict = Depends(get_current_user)):
     return await db.invoices.find({"owner_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+
 
 @api.post("/invoices")
 async def create_invoice(body: InvoiceIn, user: dict = Depends(get_current_user)):
     doc = body.model_dump()
     doc["id"] = str(uuid.uuid4())
     doc["owner_id"] = user["id"]
+    doc["public_token"] = secrets.token_urlsafe(24)
+    doc["invoice_no"] = await _next_invoice_no()
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
+    # Backfill customer fields from related customer/lead if missing
+    if doc.get("customer_id") and not doc.get("customer_name"):
+        c = await db.customers.find_one({"id": doc["customer_id"], "owner_id": user["id"]})
+        if c:
+            doc["customer_name"] = c.get("name", "")
+            doc["customer_email"] = doc.get("customer_email") or c.get("email", "")
+            doc["customer_phone"] = doc.get("customer_phone") or c.get("phone", "")
+    if doc.get("lead_id") and not doc.get("customer_name"):
+        lead = await db.demo_requests.find_one({"id": doc["lead_id"]})
+        if lead:
+            doc["customer_name"] = lead.get("name", "")
+            doc["customer_email"] = doc.get("customer_email") or lead.get("email", "")
+            doc["customer_phone"] = doc.get("customer_phone") or lead.get("phone", "")
     await db.invoices.insert_one(doc)
     doc.pop("_id", None)
     return doc
 
 @api.put("/invoices/{iid}")
 async def update_invoice(iid: str, body: InvoiceIn, user: dict = Depends(get_current_user)):
-    res = await db.invoices.update_one({"id": iid, "owner_id": user["id"]}, {"$set": body.model_dump()})
+    existing = await db.invoices.find_one({"id": iid, "owner_id": user["id"]})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Not found")
+    data = body.model_dump()
+    # Preserve immutable fields
+    for k in ("public_token", "invoice_no", "stripe_session_id", "paid_at"):
+        if existing.get(k) is not None:
+            data[k] = existing[k]
+    res = await db.invoices.update_one({"id": iid, "owner_id": user["id"]}, {"$set": data})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Not found")
     return await db.invoices.find_one({"id": iid}, {"_id": 0})
@@ -552,6 +598,267 @@ async def delete_invoice(iid: str, user: dict = Depends(get_current_user)):
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
+
+
+# ---------------------------- Invoice: send / payment request ----------------------------
+def _customer_invoice_html(*, invoice: dict, pay_url: str) -> str:
+    kind = invoice.get("kind", "standard")
+    title_map = {
+        "deposit": "Deposit invoice",
+        "prepay": "Prepayment invoice",
+        "standard": "Invoice",
+    }
+    headline_map = {
+        "deposit": "Deposit required to lock in your booking",
+        "prepay": "Prepayment to confirm your service",
+        "standard": "Your invoice is ready",
+    }
+    title = title_map.get(kind, "Invoice")
+    headline = headline_map.get(kind, "Your invoice is ready")
+    name = invoice.get("customer_name") or "there"
+    first = name.split(" ")[0] if name else "there"
+    line_items_html = ""
+    for li in invoice.get("line_items") or []:
+        qty = li.get("qty") or 0
+        unit = li.get("unit") or ""
+        qty_html = ""
+        if unit and unit != "none" and qty:
+            unit_lbl = "sqft" if unit == "sqft" else ("lin ft" if unit == "linear_ft" else "")
+            qty_html = f"<span style='color:#6B7280;font-size:12px;margin-left:6px'>({int(qty):,} {unit_lbl})</span>"
+        line_items_html += (
+            f"<tr><td style='padding:8px 0;border-bottom:1px solid #E5E7EB;color:#0A192F;font-weight:600'>"
+            f"{li.get('label','')}{qty_html}</td>"
+            f"<td style='padding:8px 0;border-bottom:1px solid #E5E7EB;text-align:right;color:#0A192F;font-weight:600'>"
+            f"${float(li.get('price') or 0):.2f}</td></tr>"
+        )
+    return f"""
+    <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
+      <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E5E7EB">
+        <div style="background:#0A192F;padding:24px 28px;text-align:center">
+          <img src="https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/8uvslvfw_SMW%20trunk%20sm-Photoroom.png" alt="Simcoe Mobile Wash" width="120" height="120" style="display:inline-block;border-radius:12px">
+          <div style="color:rgba(255,255,255,0.75);font-size:12px;letter-spacing:0.12em;text-transform:uppercase;margin-top:10px">{title} · {invoice.get('invoice_no','')}</div>
+        </div>
+        <div style="padding:28px">
+          <h1 style="margin:0 0 6px;font-size:22px;color:#0A192F">Hi {first}, {headline.lower()}.</h1>
+          <p style="margin:0 0 18px;color:#4B5563;line-height:1.5">Tap <strong>Pay now</strong> to settle securely via Stripe — credit card, Apple Pay, or Google Pay accepted.</p>
+          <table style="width:100%;border-collapse:collapse;margin-top:8px">
+            {line_items_html or '<tr><td style="padding:8px 0;color:#0A192F">' + (invoice.get('notes') or 'Service charge') + '</td><td></td></tr>'}
+            <tr><td style='padding:14px 0 0;border-top:2px solid #0A192F;font-size:18px;font-weight:700;color:#0A192F'>Amount due</td><td style='padding:14px 0 0;border-top:2px solid #0A192F;text-align:right;font-size:22px;font-weight:800;color:#FF7139'>${float(invoice.get('amount') or 0):.2f} {invoice.get('currency','CAD')}</td></tr>
+          </table>
+          <div style="margin-top:28px;text-align:center">
+            <a href="{pay_url}" style="display:inline-block;background:#FF7139;color:#FFFFFF;text-decoration:none;font-weight:800;padding:14px 28px;border-radius:8px;font-size:16px">Pay now &rarr;</a>
+          </div>
+          <p style="margin:18px 0 0;color:#6B7280;font-size:12px;text-align:center">Or call us at <a href="tel:+17054316653" style="color:#0060DF">705-431-6653</a>.</p>
+        </div>
+        <div style="padding:18px 28px;background:#F9FAFB;color:#9CA3AF;font-size:11px;text-align:center">
+          Simcoe Mobile Wash · Serving Simcoe County, Muskoka &amp; York Region since 2012
+        </div>
+      </div>
+    </div>
+    """
+
+
+async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
+    """Email + SMS the customer with the public Pay-now link. Best-effort."""
+    frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
+    pay_url = f"{frontend}/invoice/{invoice['id']}?token={invoice['public_token']}" if frontend else ""
+    subj = f"Simcoe Mobile Wash {('Deposit ' if invoice.get('kind')=='deposit' else 'Prepayment ' if invoice.get('kind')=='prepay' else '')}invoice {invoice.get('invoice_no','')} — ${float(invoice.get('amount') or 0):.2f}"
+    if invoice.get("customer_email"):
+        background.add_task(_send_customer_email, invoice["customer_email"], subj, _customer_invoice_html(invoice=invoice, pay_url=pay_url))
+    if invoice.get("customer_phone"):
+        kind = invoice.get("kind", "standard")
+        kind_word = {"deposit": "Deposit", "prepay": "Prepayment", "standard": "Invoice"}.get(kind, "Invoice")
+        sms_msg = f"Simcoe Mobile Wash: {kind_word} ${float(invoice.get('amount') or 0):.2f} {invoice.get('currency','CAD')}. Pay: {pay_url}" if pay_url else f"Simcoe Mobile Wash: Your {kind_word.lower()} of ${float(invoice.get('amount') or 0):.2f} is ready. Check your email for the secure pay link."
+        background.add_task(send_sms_safe, invoice["customer_phone"], sms_msg)
+    return {"pay_url": pay_url}
+
+
+class InvoiceSendOut(BaseModel):
+    pass
+
+
+@api.post("/invoices/{iid}/send")
+async def send_invoice(iid: str, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+    inv = await db.invoices.find_one({"id": iid, "owner_id": user["id"]}, {"_id": 0})
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if not inv.get("public_token"):
+        # backfill for any legacy invoice
+        inv["public_token"] = secrets.token_urlsafe(24)
+        await db.invoices.update_one({"id": iid}, {"$set": {"public_token": inv["public_token"]}})
+    out = await _dispatch_invoice(inv, background)
+    return {"ok": True, **out}
+
+
+class PaymentRequestIn(BaseModel):
+    kind: str = "deposit"           # 'deposit' | 'prepay'
+    percent: Optional[float] = None  # only for deposit; defaults to settings.default_deposit_percent
+    notes: Optional[str] = ""
+
+
+@api.post("/leads/{lead_id}/payment-request")
+async def request_lead_payment(lead_id: str, body: PaymentRequestIn, background: BackgroundTasks, user: dict = Depends(require_admin)):
+    """Admin asks the customer to prepay (full) or pay a deposit on an approved quote."""
+    lead = await db.demo_requests.find_one({"id": lead_id})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    total = float(lead.get("total") or 0)
+    if total <= 0:
+        raise HTTPException(status_code=400, detail="Lead has no total; cannot request payment")
+    kind = (body.kind or "deposit").lower()
+    if kind == "prepay":
+        amount = total
+    else:
+        pricing = await get_pricing_doc()
+        pct = float(body.percent if body.percent is not None else (pricing.get("default_deposit_percent") or 25.0))
+        pct = max(1.0, min(pct, 100.0))
+        amount = round(total * pct / 100.0, 2)
+    invoice = {
+        "id": str(uuid.uuid4()),
+        "owner_id": user["id"],
+        "public_token": secrets.token_urlsafe(24),
+        "invoice_no": await _next_invoice_no(),
+        "customer_id": "",
+        "customer_name": lead.get("name", ""),
+        "customer_email": lead.get("email", ""),
+        "customer_phone": lead.get("phone", ""),
+        "lead_id": lead_id,
+        "job_id": "",
+        "amount": amount,
+        "currency": lead.get("currency", "CAD"),
+        "status": "unpaid",
+        "kind": kind,
+        "line_items": lead.get("line_items") or [],
+        "due_date": None,
+        "notes": body.notes or ("Deposit to lock in scheduling" if kind == "deposit" else "Prepayment for monthly/recurring service"),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.invoices.insert_one(invoice)
+    invoice.pop("_id", None)
+    out = await _dispatch_invoice(invoice, background)
+    return {"ok": True, "invoice": invoice, **out}
+
+
+# ---------------------------- Public Invoice & Stripe payment ----------------------------
+@api.get("/public/invoice/{iid}")
+async def get_public_invoice(iid: str, token: str):
+    inv = await db.invoices.find_one({"id": iid}, {"_id": 0})
+    if not inv or inv.get("public_token") != token:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    return {
+        "id": inv["id"],
+        "invoice_no": inv.get("invoice_no"),
+        "customer_name": inv.get("customer_name", ""),
+        "customer_email": inv.get("customer_email", ""),
+        "kind": inv.get("kind", "standard"),
+        "amount": float(inv.get("amount") or 0),
+        "currency": inv.get("currency", "CAD"),
+        "status": inv.get("status", "unpaid"),
+        "line_items": inv.get("line_items") or [],
+        "notes": inv.get("notes") or "",
+        "due_date": inv.get("due_date"),
+        "created_at": inv.get("created_at"),
+        "paid_at": inv.get("paid_at"),
+    }
+
+
+class InvoicePayIn(BaseModel):
+    token: str
+    origin_url: str
+
+
+@api.post("/public/invoice/{iid}/pay")
+async def pay_public_invoice(iid: str, body: InvoicePayIn, request: Request):
+    inv = await db.invoices.find_one({"id": iid})
+    if not inv or inv.get("public_token") != body.token:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if inv.get("status") == "paid":
+        raise HTTPException(status_code=400, detail="Invoice already paid")
+    amount = float(inv.get("amount") or 0)
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Invoice amount must be positive")
+    host_url = str(request.base_url).rstrip("/")
+    webhook_url = f"{host_url}/api/webhook/stripe"
+    sc = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
+    origin = body.origin_url.rstrip("/")
+    success_url = f"{origin}/invoice/{iid}/success?session_id={{CHECKOUT_SESSION_ID}}&token={body.token}"
+    cancel_url = f"{origin}/invoice/{iid}?token={body.token}"
+    ckreq = CheckoutSessionRequest(
+        amount=amount,
+        currency=(inv.get("currency", "CAD") or "CAD").lower(),
+        success_url=success_url,
+        cancel_url=cancel_url,
+        metadata={"invoice_id": iid, "invoice_no": inv.get("invoice_no", ""), "kind": inv.get("kind", "standard")},
+    )
+    session: CheckoutSessionResponse = await sc.create_checkout_session(ckreq)
+    await db.payment_transactions.insert_one({
+        "id": str(uuid.uuid4()),
+        "session_id": session.session_id,
+        "invoice_id": iid,
+        "amount": amount,
+        "currency": (inv.get("currency", "CAD") or "CAD").lower(),
+        "status": "initiated",
+        "payment_status": "pending",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    await db.invoices.update_one({"id": iid}, {"$set": {"stripe_session_id": session.session_id}})
+    return {"url": session.url, "session_id": session.session_id}
+
+
+async def _mark_invoice_paid(invoice: dict, background: Optional[BackgroundTasks] = None) -> dict:
+    """Idempotently flip an invoice to paid and trigger notifications."""
+    if invoice.get("status") == "paid":
+        return invoice
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await db.invoices.update_one({"id": invoice["id"]}, {"$set": {"status": "paid", "paid_at": now_iso}})
+    invoice["status"] = "paid"
+    invoice["paid_at"] = now_iso
+    amt = float(invoice.get("amount") or 0)
+    kind_word = {"deposit": "Deposit", "prepay": "Prepayment", "standard": "Invoice"}.get(invoice.get("kind", "standard"), "Invoice")
+    # Customer SMS receipt
+    if invoice.get("customer_phone"):
+        msg = f"Simcoe Mobile Wash: {kind_word} ${amt:.2f} {invoice.get('currency','CAD')} received — thank you! (#{invoice.get('invoice_no','')})"
+        if background is not None:
+            background.add_task(send_sms_safe, invoice["customer_phone"], msg)
+        else:
+            try:
+                send_sms_safe(invoice["customer_phone"], msg)
+            except Exception:
+                pass
+    # Owner email
+    html = (
+        f"<div style='font-family:Arial,sans-serif;color:#0A192F'>"
+        f"<h2 style='color:#16A34A;margin:0 0 8px'>Payment received</h2>"
+        f"<p><strong>{invoice.get('customer_name','')}</strong> paid <strong>${amt:.2f}</strong> on invoice <strong>{invoice.get('invoice_no','')}</strong> ({kind_word.lower()}).</p>"
+        f"</div>"
+    )
+    if background is not None:
+        background.add_task(_send_owner_email, f"Payment received — ${amt:.2f} ({invoice.get('customer_name','')})", html)
+    return invoice
+
+
+@api.get("/public/invoice/{iid}/payment/status")
+async def public_invoice_payment_status(iid: str, token: str, session_id: str, request: Request, background: BackgroundTasks):
+    inv = await db.invoices.find_one({"id": iid})
+    if not inv or inv.get("public_token") != token:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    host_url = str(request.base_url).rstrip("/")
+    sc = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=f"{host_url}/api/webhook/stripe")
+    status: CheckoutStatusResponse = await sc.get_checkout_status(session_id)
+    # Persist transaction status
+    txn = await db.payment_transactions.find_one({"session_id": session_id})
+    if txn and txn.get("payment_status") != "paid" and status.payment_status == "paid":
+        await db.payment_transactions.update_one(
+            {"session_id": session_id},
+            {"$set": {"payment_status": "paid", "status": "complete"}},
+        )
+    if status.payment_status == "paid":
+        await _mark_invoice_paid(inv, background)
+    return {
+        "status": status.status,
+        "payment_status": status.payment_status,
+        "invoice_status": (await db.invoices.find_one({"id": iid}, {"_id": 0}))["status"],
+    }
 
 # ---------------------------- Dashboard ----------------------------
 @api.get("/dashboard/overview")
@@ -665,7 +972,7 @@ async def payment_status(session_id: str, request: Request, user: dict = Depends
     }
 
 @api.post("/webhook/stripe")
-async def stripe_webhook(request: Request):
+async def stripe_webhook(request: Request, background: BackgroundTasks):
     body = await request.body()
     sc = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url="")
     try:
@@ -675,6 +982,10 @@ async def stripe_webhook(request: Request):
                 {"session_id": evt.session_id},
                 {"$set": {"payment_status": "paid", "status": "complete"}},
             )
+            # If the session was for a customer invoice, mark it paid + notify.
+            inv = await db.invoices.find_one({"stripe_session_id": evt.session_id})
+            if inv:
+                await _mark_invoice_paid(inv, background)
     except Exception as e:
         logging.warning(f"Stripe webhook error: {e}")
     return JSONResponse({"received": True})
@@ -786,6 +1097,7 @@ DEFAULT_PRICING_DOC = {
     "currency": "CAD",
     "tax_rate": 0.13,
     "min_quote": 240.0,
+    "default_deposit_percent": 25.0,
     "services": DEFAULT_SERVICES,
     "bundles": DEFAULT_BUNDLES,
 }
@@ -865,7 +1177,7 @@ async def get_pricing_config():
 
 @api.put("/pricing/config")
 async def update_pricing_config(payload: Dict[str, Any], user: dict = Depends(require_admin)):
-    allowed = {k: v for k, v in payload.items() if k in {"currency", "tax_rate", "min_quote", "services", "bundles"}}
+    allowed = {k: v for k, v in payload.items() if k in {"currency", "tax_rate", "min_quote", "default_deposit_percent", "services", "bundles"}}
 
     # Validate bundle service_keys reference real services
     if "bundles" in allowed and allowed["bundles"]:

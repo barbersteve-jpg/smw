@@ -6,6 +6,8 @@ import { Toaster } from "@/components/ui/sonner";
 import Landing from "@/pages/Landing";
 import Quote from "@/pages/Quote";
 import QuoteApprove from "@/pages/QuoteApprove";
+import Invoice from "@/pages/Invoice";
+import InvoiceSuccess from "@/pages/InvoiceSuccess";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -31,6 +33,8 @@ function App() {
             <Route path="/" element={<Landing />} />
             <Route path="/quote" element={<Quote />} />
             <Route path="/quote/approve/:id" element={<QuoteApprove />} />
+            <Route path="/invoice/:id" element={<Invoice />} />
+            <Route path="/invoice/:id/success" element={<InvoiceSuccess />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
 

@@ -1,8 +1,15 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown } from "lucide-react";
+import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 
 const STATUSES = ["new", "contacted", "quoted", "booked", "lost"];
 const STATUS_TONE = {
@@ -36,6 +43,17 @@ export default function Leads() {
       load();
       if (data.work_order_id) nav("/dashboard/jobs");
     } catch { toast.error("Could not approve"); }
+  };
+
+  const requestPayment = async (lead, kind, percent) => {
+    try {
+      const { data } = await api.post(`/leads/${lead.id}/payment-request`, { kind, percent });
+      const amt = data?.invoice?.amount?.toFixed?.(2);
+      toast.success(`${kind === "prepay" ? "Prepayment" : "Deposit"} invoice ${data?.invoice?.invoice_no || ""} sent — $${amt}`);
+      load();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || "Could not request payment");
+    }
   };
 
   const remove = async (id) => {
@@ -120,6 +138,30 @@ export default function Leads() {
                   )}
                   {l.status === "booked" && (
                     <span className="text-xs font-bold uppercase tracking-widest text-emerald-700 inline-flex items-center gap-1"><CheckCircle2 size={14} /> Booked</span>
+                  )}
+                  {l.type === "residential" && (l.total || 0) > 0 && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button data-testid={`lead-payment-${l.id}`} className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1">
+                          <DollarSign size={14} /> Request payment
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-56">
+                        <DropdownMenuItem onClick={() => requestPayment(l, "prepay")} data-testid={`lead-prepay-${l.id}`}>
+                          <DollarSign size={14} className="mr-2 text-firefox-orange" /> Full prepay (${(l.total || 0).toFixed(2)})
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onClick={() => requestPayment(l, "deposit")} data-testid={`lead-deposit-default-${l.id}`}>
+                          <Percent size={14} className="mr-2 text-firefox-blue" /> Deposit (default %)
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => requestPayment(l, "deposit", 25)}>
+                          <Percent size={14} className="mr-2 text-firefox-blue" /> Deposit 25%
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => requestPayment(l, "deposit", 50)}>
+                          <Percent size={14} className="mr-2 text-firefox-blue" /> Deposit 50%
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   )}
                   <button onClick={() => remove(l.id)} data-testid={`lead-delete-${l.id}`} className="p-2 rounded hover:bg-destructive/10 text-destructive">
                     <Trash2 size={14} />

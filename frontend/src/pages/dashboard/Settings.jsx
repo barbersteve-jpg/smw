@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
@@ -8,6 +8,34 @@ export default function Settings() {
   const { user } = useAuth();
   const [sms, setSms] = useState({ to: "", message: "" });
   const [email, setEmail] = useState({ to: "", subject: "", body: "" });
+  const [deposit, setDeposit] = useState({ percent: 25, currency: "CAD", tax_rate: 0.13, min_quote: 240, loaded: false });
+
+  useEffect(() => {
+    api.get("/pricing/config").then((r) => {
+      setDeposit({
+        percent: r.data.default_deposit_percent ?? 25,
+        currency: r.data.currency || "CAD",
+        tax_rate: r.data.tax_rate ?? 0.13,
+        min_quote: r.data.min_quote ?? 240,
+        loaded: true,
+      });
+    }).catch(() => {});
+  }, []);
+
+  const saveDeposit = async (e) => {
+    e.preventDefault();
+    try {
+      await api.put("/pricing/config", {
+        default_deposit_percent: parseFloat(deposit.percent) || 25,
+        currency: deposit.currency,
+        tax_rate: parseFloat(deposit.tax_rate) || 0.13,
+        min_quote: parseFloat(deposit.min_quote) || 0,
+      });
+      toast.success("Payment settings saved");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not save");
+    }
+  };
 
   const sendSms = async (e) => {
     e.preventDefault();
@@ -40,6 +68,41 @@ export default function Settings() {
           <div><div className="label-eyebrow text-firefox-deep/55">Business</div><div className="mt-1 font-medium">{user?.business_name || "—"}</div></div>
           <div><div className="label-eyebrow text-firefox-deep/55">Plan</div><div className="mt-1 font-medium uppercase">{user?.plan}</div></div>
         </div>
+      </section>
+
+      <section className="rounded-xl border border-firefox-deep/10 bg-white p-6 mt-6">
+        <h3 className="font-display font-bold text-lg text-firefox-deep">Payments</h3>
+        <p className="text-sm text-firefox-deep/65 mt-1">Default deposit percent applied when you click <strong>Request payment &rarr; Deposit (default %)</strong> on an approved quote.</p>
+        <form onSubmit={saveDeposit} className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4 items-end">
+          <label className="text-xs font-bold uppercase tracking-widest text-firefox-deep/55">
+            Default deposit %
+            <input
+              type="number" min="1" max="100" step="0.5"
+              data-testid="deposit-percent-input"
+              value={deposit.percent}
+              onChange={(e) => setDeposit((s) => ({ ...s, percent: e.target.value }))}
+              className="block mt-1 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 text-firefox-deep font-mono normal-case tracking-normal"
+            />
+          </label>
+          <label className="text-xs font-bold uppercase tracking-widest text-firefox-deep/55">
+            Tax rate (HST)
+            <input
+              type="number" min="0" max="1" step="0.001"
+              value={deposit.tax_rate}
+              onChange={(e) => setDeposit((s) => ({ ...s, tax_rate: e.target.value }))}
+              className="block mt-1 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 text-firefox-deep font-mono normal-case tracking-normal"
+            />
+          </label>
+          <label className="text-xs font-bold uppercase tracking-widest text-firefox-deep/55">
+            Currency
+            <input
+              value={deposit.currency}
+              onChange={(e) => setDeposit((s) => ({ ...s, currency: e.target.value.toUpperCase() }))}
+              className="block mt-1 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 text-firefox-deep font-mono normal-case tracking-normal"
+            />
+          </label>
+          <button data-testid="payments-save-btn" className="btn-primary md:col-span-3 py-2.5 rounded-md font-bold">Save payment settings</button>
+        </form>
       </section>
 
       <section className="rounded-xl border border-firefox-deep/10 bg-white p-6 mt-6">

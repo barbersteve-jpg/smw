@@ -1,0 +1,36 @@
+{
+  "summary": "Full regression of new invoice-first Stripe payment flow. Backend: 18/18 pytest pass (test_invoice_payments.py 8/8 + test_quote_pdf_and_sms.py 5/5 + NEW test_invoice_payments_extra.py 5/5 covering deposit-without-percent uses pricing.default_deposit_percent, already-paid POST /pay returns 400, payment/status polling endpoint shape, manual POST /api/invoices auto-fills invoice_no+public_token and PUT preserves them across edits, POST /api/notifications/sms helper is wired/no-500). Frontend (Playwright on prod URL, all 5 surfaces): (1) /invoice/:id?token=... renders transparent SMW logo, data-testid='invoice-number' shows 'SMW-2026-0028', data-testid='invoice-amount' shows '$113.00 CAD', kind badge 'DEPOSIT INVOICE' visible, data-testid='pay-now-btn' label 'Pay $113.00 now' — click fires POST /api/public/invoice/{id}/pay (verified via network capture, not followed into checkout.stripe.com), zero console errors. (2) /invoice/:id/success?session_id=...&token=... renders [data-testid='invoice-success-state'] with 'Confirming your payment...' polling copy; with a bad/dummy session_id it transitions to an error card 'Something went wrong / Could not check status.' (graceful failure). (3) /dashboard/leads has 69 booked-residential leads each showing data-testid='lead-payment-{id}' dropdown — opens to 4 items 'Full prepay ($X)', 'Deposit (default %)' [data-testid='lead-deposit-default-{id}'], 'Deposit 25%', 'Deposit 50%', with data-testid='lead-prepay-{id}'. Selecting 'Deposit (default %)' created invoice SMW-2026-0030 and toasted 'Deposit invoice SMW-2026-0030 sent — $180.80'. (4) /dashboard/invoices shows 30 data-testid='invoice-send-{id}' + 30 data-testid='invoice-copy-{id}' rows with invoice_no (mono-style) visible; Send clicked → POST /api/invoices/{id}/send 200 + toast 'Sent to uitest2@example.com'. (5) /dashboard/settings Payments card has data-testid='deposit-percent-input' + data-testid='payments-save-btn' — Save flashes 'Payment settings saved' toast, and direct API GET /api/pricing/config round-trip confirms persistence (40 → 33 → 25 verified). Default deposit percent round-trips correctly. Zero blocking issues.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_invoice_payments.py",
+    "/app/backend/tests/test_invoice_payments_extra.py",
+    "/app/backend/tests/test_quote_pdf_and_sms.py",
+    "/app/test_reports/pytest/iter8_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Pytest in this repo reads REACT_APP_BACKEND_URL from env and falls back to http://localhost:8001. Auth cookies are Secure;SameSite=None so they will NOT attach on plain http://localhost — pytest must be run with REACT_APP_BACKEND_URL exported (this caught the initial 6/13 failure). Consider a conftest.py fixture that auto-loads the value from /app/frontend/.env to remove this footgun for future iterations.",
+    "POST /api/public/invoice/{id}/pay correctly persists stripe_session_id on the invoice doc (verified in test_public_invoice_pay_creates_stripe_session).",
+    "InvoiceSuccess.jsx polling page surfaces a friendly error card on session lookup failure (e.g., expired/fake session_id) — confirmed by passing a synthetic cs_test_dummy and observing the 'Something went wrong / Could not check status.' state. Suggestion: the requirements mention a '~30s timeout → Still processing' message, which we couldn't exercise without a real-but-pending Stripe session; the immediate error path is correct, but it may be worth confirming the soft-timeout copy path is also reachable in the long-poll case.",
+    "Leads payment dropdown 'Deposit (default %)' correctly uses the live pricing_config.default_deposit_percent (during testing it was 40% mid-run, yielding $180.80 on a $452 lead — math correct).",
+    "send_sms_safe is now wired against real Twilio creds; POST /api/notifications/sms returned 2xx in tests when invoking with a same-from-to bounce target — helper handles Twilio rejection without raising. Did NOT spam any real customer numbers."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_invoice_payments_extra.py (NEW — 5 additional pytest cases)"
+  ],
+  "success_rate": {"backend": "100% (18/18 pytest)", "frontend": "100% — /invoice public, /invoice/:id/success, /dashboard/leads, /dashboard/invoices, /dashboard/settings all functional with zero console errors and transparent logo on every surface"},
+  "test_credentials": "steve@simcoemobilewash.com / Harman68#",
+  "seed_data_creation": "Created TEST_* and UITEST* residential leads + invoices during pytest and Playwright runs; all cleaned up at end (2 demo_requests + 29 invoices removed). default_deposit_percent restored to 25.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "REGRESSION SUITE: /app/backend/tests/test_invoice_payments.py (8) + test_invoice_payments_extra.py (5) + test_quote_pdf_and_sms.py (5) = 18 cases. MUST run with REACT_APP_BACKEND_URL=https://service-dispatch-50.preview.emergentagent.com exported, otherwise auth cookies (Secure;SameSite=None) will not attach over http://localhost:8001 and 6 tests fail with 401 (mis-leading symptom — actually env issue, not code regression). Note: /app/backend/tests/test_quote_pricing.py uses outdated admin@bluecollariq.com creds — IGNORE (P2 backlog, unrelated). Frontend public Invoice page testids: invoice-number, invoice-amount, pay-now-btn. Success page wrapper: invoice-success-state. Admin Leads dropdown: lead-payment-{id} → lead-prepay-{id} | lead-deposit-default-{id} | (Deposit 25% / 50% inline). Admin Invoices: invoice-send-{id}, invoice-copy-{id}. Settings: deposit-percent-input, payments-save-btn.",
+  "rca_of_the_issue": "N/A — no bugs found. The initial 6/13 pytest failure was operator error (REACT_APP_BACKEND_URL not exported in shell); after exporting, 18/18 pass."
+}
