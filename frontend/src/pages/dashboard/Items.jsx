@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
 import { Plus, Trash2, Pencil, Search, Package, Wrench } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "sonner";
 
 const EMPTY = { name: "", description: "", type: "service", price: 0, tax_percent: 13, discount_percent: 0, cost: 0, vendor: "", customer_group: "", active: true };
@@ -122,7 +122,10 @@ export default function Items() {
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg">
-          <DialogHeader><DialogTitle>{editing ? "Edit item" : "New item"}</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>{editing ? "Edit item" : "New item"}</DialogTitle>
+            <DialogDescription>{editing ? "Update the catalog details for this item." : "Add a new service or product to the catalog."}</DialogDescription>
+          </DialogHeader>
           <form onSubmit={save} className="space-y-3">
             <input required placeholder="Item name" value={form.name} onChange={upd("name")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" data-testid="item-name-input" />
             <textarea rows={2} placeholder="Description" value={form.description} onChange={upd("description")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />

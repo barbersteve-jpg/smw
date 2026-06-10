@@ -32,6 +32,13 @@
     - Each invoice gets an `invoice_no` (SMW-YYYY-####) + a `public_token` and a public page **`/invoice/{id}?token=...`** with a Stripe Pay-now button.
     - Stripe Checkout session via `emergentintegrations.payments.stripe.checkout`. Success page polls `GET /api/public/invoice/{id}/payment/status` and flips invoice to paid + fires SMS receipt + admin email + Stripe webhook (`/api/webhook/stripe`) for redundancy.
     - Admin Invoices page has Send (re-emails + SMSs the public pay link) and Copy-link actions; admin can also create manual invoices that auto-generate `invoice_no` + `public_token`.
+  - **Items catalog + Estimates module** (Markate-style):
+    - `/dashboard/items` — services/products catalog with type, price, tax%, discount%, cost, vendor, customer-group.
+    - `/dashboard/estimates` list + builder at `/dashboard/estimates/new` and `/dashboard/estimates/:id`. Customer picker auto-populates Job Location (Billing + each Service address, with access-code chip). Line items pull from the Items catalog with autocomplete; per-line totals + Subtotal / Markup% / Tax / Adjustment / Grand Total compute client-side and server-side.
+    - Estimate # auto-assigned (`EST-2470, EST-2471, …`), expiry defaults to +28 days. Save / "Save & send" (email to customer with PDF + SMS pay link to phone).
+    - **Branded Markate-style PDF** generator (`estimate_pdf.py`): FROM/TO blocks, JOB / JOB LOCATION with access code, line-item table (Services · Qty · Price · Discount · Tax · Total), totals, Page 2 acceptance + signature.
+    - **Public approval page** at `/estimate/:id?token=...` with Download PDF + Approve (typed-name digital signature).
+    - **Auto-draft on residential public quote**: every `POST /api/public/quote/residential` also seeds a draft Estimate, tied via `lead_id` and stamped `notes="Auto-imported from public quote …"` — admin can polish & re-issue from the new flow.
   - **Service-address-on-jobs**: When a job is created/edited and a customer is picked, a "Service location" dropdown lists the customer's Billing + each Service Address; the selected location is **snapshotted** into `job.service_address` (so future customer-record edits don't change historical jobs) and the legacy flat `job.address` is auto-derived. When a job's `scheduled_at` is set/changed, the customer SMS now includes `Location: <street, city, prov, postal> · Access: <access_code>` if present.
   - **Rich Customer model** — each customer is residential or commercial; carries `first_name`/`last_name`, mobile + alt phone, notification prefs (email/SMS), additional contacts (multi), a structured **Billing Address** (street/suite/city/postal/province/access_code) and an optional list of **Service Addresses** (each with its own label + access code). Legacy `name`/`address` fields are auto-derived on save so older surfaces (jobs/invoices) keep working. Editor is a clean inline full-page form (not a modal) matching the user's reference.
   - **Fleet form builder & data collection tool**:
@@ -49,13 +56,16 @@
 - Stripe: already set (`STRIPE_API_KEY=sk_test_emergent`)
 
 ## Backlog (P0/P1)
-- P1: Replace native `<input type=datetime-local>` in Jobs.jsx new/edit modal with the shadcn Calendar + time picker to match the rest of the dashboard (flagged iter 11).
-- P1: Refactor `server.py` (~2090 lines) into routers (`leads.py`, `payments.py`, `invoices.py`, `forms.py`, `jobs.py`, `customers.py`).
+- P1: Replace native `<input type=date>` in EstimateEditor (and `<input type=datetime-local>` in Jobs.jsx) with the shadcn Calendar — flagged iters 11 & 12.
+- P1: Re-theme invoice PDFs to match the Markate estimate look (consistency).
+- P1: Refactor `server.py` (~2120 lines) into routers (`leads.py`, `payments.py`, `invoices.py`, `forms.py`, `jobs.py`, `customers.py`, `estimates.py`, `items.py`).
 - P1: Pre-job SMS reminders auto-fired 24h before scheduled jobs (Twilio + scheduler).
-- P1: Delete or update stale pytest files — `test_quote_pricing.py`, `test_bundles.py`, `test_measurements.py`, `backend_test.py` (outdated assertions/credentials, flagged in iter 11).
+- P1: Delete or update stale pytest files — `test_quote_pricing.py`, `test_bundles.py`, `test_measurements.py`, `backend_test.py`.
 - P1: Admin "Re-send PDF quote" one-click on Leads row.
 - P1: Public service detail pages (per city + per service for local SEO).
 - P1: Gallery of before/after photos.
+- P2: "Convert estimate → invoice" one-click on approved estimates.
+- P2: Bulk-add items dialog inside the EstimateEditor.
 - P2: Form builder enhancements — drag-drop section/field reordering, photo upload field, signature field.
 - P2: `JobUpdate` partial-update model so PATCH /api/jobs/{id} can carry just `{scheduled_at}` or `{status}`.
 - P2: Customer-side public quote view shows a calendar of available slots so they can self-schedule after approval.
