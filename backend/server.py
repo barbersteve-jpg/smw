@@ -28,6 +28,7 @@ from emergentintegrations.payments.stripe.checkout import (
 )
 
 from quote_pdf import build_quote_pdf
+from form_pdf import build_form_submission_pdf
 from notifications import send_sms_safe, send_email_with_attachment
 
 # ---------------------------- Mongo ----------------------------
@@ -136,6 +137,36 @@ class CustomerIn(BaseModel):
     phone: Optional[str] = ""
     address: Optional[str] = ""
     notes: Optional[str] = ""
+    kind: Optional[str] = "fleet"  # "fleet" | "residential" | "commercial"
+    form_recipient_email: Optional[str] = ""  # cc'd on every completed form for this client
+
+
+class FormField(BaseModel):
+    id: str
+    type: str  # "date" | "text" | "textarea" | "checkbox" | "toggle_grid"
+    label: str
+    required: bool = False
+    options: List[str] = []  # for toggle_grid
+    placeholder: Optional[str] = ""
+
+
+class FormSection(BaseModel):
+    id: str
+    title: str = ""
+    fields: List[FormField] = []
+
+
+class FormTemplateIn(BaseModel):
+    title: str = ""
+    description: Optional[str] = ""
+    sections: List[FormSection] = []
+    active: bool = True
+
+
+class FormSubmissionIn(BaseModel):
+    tech_name: str = ""
+    tech_email: Optional[str] = ""
+    data: Dict[str, Any] = {}
 
 class JobIn(BaseModel):
     title: str
@@ -297,6 +328,191 @@ async def delete_customer(customer_id: str, user: dict = Depends(get_current_use
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
+
+
+# ---------------------------- Customer-attached form templates ----------------------------
+@api.put("/customers/{customer_id}/form")
+async def upsert_customer_form(customer_id: str, body: FormTemplateIn, user: dict = Depends(get_current_user)):
+    """Save/update the form template embedded inside a customer record."""
+    customer = await db.customers.find_one({"id": customer_id, "owner_id": user["id"]})
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    form_doc = body.model_dump()
+    form_doc["updated_at"] = datetime.now(timezone.utc).isoformat()
+    await db.customers.update_one({"id": customer_id, "owner_id": user["id"]}, {"$set": {"form": form_doc}})
+    return form_doc
+
+
+@api.delete("/customers/{customer_id}/form")
+async def delete_customer_form(customer_id: str, user: dict = Depends(get_current_user)):
+    res = await db.customers.update_one(
+        {"id": customer_id, "owner_id": user["id"]},
+        {"$unset": {"form": ""}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return {"ok": True}
+
+
+# ---------------------------- Public Form Filler ----------------------------
+@api.get("/public/forms/customers")
+async def list_form_customers():
+    """Customers that have an active form template — used by the public form picker."""
+    docs = await db.customers.find(
+        {"form.active": {"$ne": False}, "form.sections": {"$exists": True, "$ne": []}},
+        {"_id": 0, "id": 1, "name": 1, "form.title": 1, "form.description": 1, "form.active": 1, "kind": 1},
+    ).sort("name", 1).to_list(500)
+    out = []
+    for d in docs:
+        if d.get("form") and d["form"].get("active") is False:
+            continue
+        out.append({
+            "id": d.get("id"),
+            "name": d.get("name", ""),
+            "form_title": (d.get("form") or {}).get("title", ""),
+        })
+    return out
+
+
+@api.get("/public/forms/customers/{customer_id}")
+async def get_public_customer_form(customer_id: str):
+    customer = await db.customers.find_one({"id": customer_id}, {"_id": 0})
+    if not customer or not customer.get("form") or not customer["form"].get("sections"):
+        raise HTTPException(status_code=404, detail="Form not found")
+    if customer["form"].get("active") is False:
+        raise HTTPException(status_code=404, detail="Form not available")
+    return {
+        "customer_id": customer["id"],
+        "customer_name": customer.get("name", ""),
+        "form": customer["form"],
+    }
+
+
+@api.post("/public/forms/customers/{customer_id}/submit")
+async def submit_public_form(customer_id: str, body: FormSubmissionIn, background: BackgroundTasks):
+    customer = await db.customers.find_one({"id": customer_id})
+    if not customer or not customer.get("form") or not customer["form"].get("sections"):
+        raise HTTPException(status_code=404, detail="Form not found")
+    template = customer["form"]
+    if template.get("active") is False:
+        raise HTTPException(status_code=403, detail="Form is no longer active")
+
+    submission = {
+        "id": str(uuid.uuid4()),
+        "customer_id": customer_id,
+        "customer_name": customer.get("name", ""),
+        "owner_id": customer.get("owner_id"),
+        "form_snapshot": template,  # capture so historical submissions stay accurate
+        "form_title": template.get("title") or "Form",
+        "tech_name": (body.tech_name or "").strip(),
+        "tech_email": (body.tech_email or "").strip(),
+        "data": body.data or {},
+        "submitted_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.form_submissions.insert_one(submission)
+    submission.pop("_id", None)
+
+    # Render PDF + email to forms@simcoemobilewash.com AND the client's stored recipient.
+    try:
+        pdf_bytes = build_form_submission_pdf(
+            customer_name=submission["customer_name"],
+            form_title=submission["form_title"],
+            submission_id=submission["id"],
+            tech_name=submission["tech_name"],
+            tech_email=submission["tech_email"],
+            submitted_at=submission["submitted_at"],
+            sections=template.get("sections") or [],
+            data=submission["data"],
+        )
+    except Exception as e:
+        logging.warning(f"Form PDF build failed: {e}")
+        pdf_bytes = None
+
+    inbox = os.environ.get("FORMS_INBOX", "forms@simcoemobilewash.com")
+    pdf_name = f"SMW-Form-{submission['id'][:8].upper()}.pdf"
+    subj = f"{template.get('title') or 'Form'} — {submission['customer_name']} ({submission['submitted_at'][:10]})"
+
+    html_body = _form_submission_email_html(submission)
+
+    # Always to forms@ ; CC the client's stored recipient if set (or the tech's entered email)
+    client_recipient = (customer.get("form_recipient_email") or "").strip()
+    tech_recipient = submission["tech_email"]
+    cc_list = [a for a in {client_recipient, tech_recipient} if a]
+
+    background.add_task(
+        send_email_with_attachment,
+        to=inbox,
+        subject=subj,
+        html_body=html_body,
+        attachment_bytes=pdf_bytes,
+        attachment_name=pdf_name,
+        cc=cc_list,
+    )
+
+    return {"ok": True, "submission_id": submission["id"]}
+
+
+def _form_submission_email_html(submission: dict) -> str:
+    title = submission.get("form_title") or "Form"
+    return f"""
+    <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
+      <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E5E7EB">
+        <div style="background:#0A192F;padding:20px 28px;color:#FFFFFF">
+          <div style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:rgba(255,255,255,0.7)">New form submission</div>
+          <h1 style="margin:6px 0 0;font-size:22px">{title}</h1>
+        </div>
+        <div style="padding:24px 28px">
+          <p style="margin:0 0 4px;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Customer</p>
+          <p style="margin:0 0 14px;font-size:16px;font-weight:700">{submission.get('customer_name','')}</p>
+          <p style="margin:0 0 4px;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Submitted by</p>
+          <p style="margin:0 0 14px">{submission.get('tech_name','—')}{' · ' + submission.get('tech_email') if submission.get('tech_email') else ''}</p>
+          <p style="margin:0 0 4px;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Submitted at</p>
+          <p style="margin:0 0 14px">{submission.get('submitted_at','')[:19].replace('T', ' ')} UTC</p>
+          <p style="margin:18px 0 0;color:#4B5563;font-size:13px">A printable PDF copy is attached.</p>
+        </div>
+      </div>
+    </div>
+    """
+
+
+# ---------------------------- Admin: form submissions ----------------------------
+@api.get("/form-submissions")
+async def list_form_submissions(user: dict = Depends(get_current_user), customer_id: Optional[str] = None):
+    q: Dict[str, Any] = {"owner_id": user["id"]}
+    if customer_id:
+        q["customer_id"] = customer_id
+    docs = await db.form_submissions.find(q, {"_id": 0, "form_snapshot": 0}).sort("submitted_at", -1).to_list(500)
+    return docs
+
+
+@api.get("/form-submissions/{sid}")
+async def get_form_submission(sid: str, user: dict = Depends(get_current_user)):
+    doc = await db.form_submissions.find_one({"id": sid, "owner_id": user["id"]}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    return doc
+
+
+@api.get("/form-submissions/{sid}/pdf")
+async def download_form_submission_pdf(sid: str, user: dict = Depends(get_current_user)):
+    doc = await db.form_submissions.find_one({"id": sid, "owner_id": user["id"]}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    pdf_bytes = build_form_submission_pdf(
+        customer_name=doc.get("customer_name", ""),
+        form_title=doc.get("form_title", "Form"),
+        submission_id=doc["id"],
+        tech_name=doc.get("tech_name", ""),
+        tech_email=doc.get("tech_email", ""),
+        submitted_at=doc.get("submitted_at", ""),
+        sections=(doc.get("form_snapshot") or {}).get("sections") or [],
+        data=doc.get("data") or {},
+    )
+    return FastAPIResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="SMW-Form-{sid[:8].upper()}.pdf"'},
+    )
 
 # ---------------------------- Staff (Resources) ----------------------------
 @api.get("/staff")

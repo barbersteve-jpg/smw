@@ -8,6 +8,7 @@ import Quote from "@/pages/Quote";
 import QuoteApprove from "@/pages/QuoteApprove";
 import Invoice from "@/pages/Invoice";
 import InvoiceSuccess from "@/pages/InvoiceSuccess";
+import FormFiller from "@/pages/FormFiller";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -23,6 +24,7 @@ import Leads from "@/pages/dashboard/Leads";
 import PricingAdmin from "@/pages/dashboard/PricingAdmin";
 import Staff from "@/pages/dashboard/Staff";
 import Settings from "@/pages/dashboard/Settings";
+import Forms from "@/pages/dashboard/Forms";
 
 function App() {
   return (
@@ -35,6 +37,7 @@ function App() {
             <Route path="/quote/approve/:id" element={<QuoteApprove />} />
             <Route path="/invoice/:id" element={<Invoice />} />
             <Route path="/invoice/:id/success" element={<InvoiceSuccess />} />
+            <Route path="/forms" element={<FormFiller />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
 
@@ -46,6 +49,7 @@ function App() {
                 <Route path="jobs" element={<Jobs />} />
                 <Route path="quotes" element={<Quotes />} />
                 <Route path="invoices" element={<Invoices />} />
+                <Route path="forms" element={<Forms />} />
                 <Route path="schedule" element={<Schedule />} />
                 <Route path="billing" element={<Billing />} />
                 <Route path="pricing" element={<PricingAdmin />} />

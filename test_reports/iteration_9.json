@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 9 — Full e2e validation of new fleet form builder + public form filler. All 6 pytest cases in test_forms.py pass against the preview URL. Admin /dashboard/forms loads cleanly (Forms nav, Customers/Submissions tabs, Edit/Create form actions). Builder supports sections, all 5 field types, required toggle, live chip preview for toggle_grid. Public /forms picker lists only active fleet customers, date auto-fills today, chips toggle with data-selected, browser-native required validation fires for missing tech name, submit produces form-success-state + 'Submit another'. Deep link /forms?customer=<id> auto-selects. No webpack red overlay; no console errors other than expected 401 from /api/auth/me on public page. Customer PUT round-trip of kind/form_recipient_email confirmed via curl.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/customers/{id}", "issue": "PUT response shows email/phone reset to empty strings when those fields are omitted from request body (replace-semantics vs patch-semantics). Not in scope of this iteration but worth noting — affects edit flows where partial updates are expected."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/forms tech name input", "issues": ["Lacks data-testid='tech-name-input' (review_request did not mandate one, but it would make automated submission flows more robust). Currently selectable via placeholder='Steve M.' only."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_forms.py",
+    "/app/test_reports/pytest/forms.xml"
+  ],
+  "action_items": [
+    "Optional: add data-testid='tech-name-input' (and 'tech-email-input', 'submit-another-btn') on /forms for stronger automated testing.",
+    "Optional follow-up (not part of this iteration): make PUT /api/customers/{id} idempotent for omitted fields (currently overwrites email/phone with empty strings)."
+  ],
+  "critical_code_review_comments": [
+    "Builder UX is clean — sections + per-section 'Add field' buttons + live chip preview is exactly per spec.",
+    "Public picker correctly filters by active && sections.length > 0 — verified via 4 seeded customers (Active, Submit, Inactive (Draft), InactiveSubmit (Draft)).",
+    "Submission persistence + form_snapshot copy is correct; PDF endpoint returns Content-Type application/pdf and starts with %PDF- (validated in test_forms).",
+    "Submission rejection for inactive forms returns 403/404 — covered by test_submission_rejects_inactive_form."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "steve@simcoemobilewash.com / Harman68#",
+  "seed_data_creation": "Test runs created several ZZZ-prefixed fleet customers (ZZZ ActiveFleet PyTest, ZZZ DraftFleet PyTest, ZZZ SubmitFleet PyTest, ZZZ InactiveSubmit PyTest, ZZZ KindTest) and 3 form_submissions for Acme Logistics. These are visible in admin Customers + Forms tabs.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "test_forms.py is the canonical regression for the form builder/filler. Pre-existing test_quote_pricing.py still uses outdated admin@bluecollariq.com creds (P1 backlog, ignore). The new form admin/public UI fully integrates with the backend; the only minor nit is the tech-name input missing a data-testid. Note PUT /api/customers/{id} has replace semantics — may be intentional but documented here in case it surfaces later. MS Graph email send is fire-and-forget BackgroundTask; submit endpoint returns 200 immediately, so no email log visible in API response (verified backend logs show no exceptions).",
+  "rca of the issue": "No critical issues identified. All requested feature behaviours validated end-to-end."
+}
