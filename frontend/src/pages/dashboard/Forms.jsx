@@ -441,6 +441,14 @@ export default function Forms() {
                   <td className="p-4 text-right flex justify-end gap-1">
                     <button onClick={() => setViewing(s)} title="View" data-testid={`view-submission-${s.id}`} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Eye size={14} /></button>
                     <a href={`${process.env.REACT_APP_BACKEND_URL}/api/form-submissions/${s.id}/pdf`} target="_blank" rel="noreferrer" title="PDF" data-testid={`pdf-submission-${s.id}`} className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"><FileDown size={14} /></a>
+                    <button onClick={async () => {
+                      if (!window.confirm("Delete this submission permanently?")) return;
+                      try {
+                        await api.delete(`/form-submissions/${s.id}`);
+                        setSubmissions((prev) => prev.filter((x) => x.id !== s.id));
+                        toast.success("Submission deleted");
+                      } catch (e) { toast.error(formatApiError(e.response?.data?.detail) || "Delete failed"); }
+                    }} title="Delete" data-testid={`delete-submission-${s.id}`} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
                   </td>
                 </tr>
               ))}

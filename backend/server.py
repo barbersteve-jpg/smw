@@ -612,6 +612,14 @@ async def get_form_submission(sid: str, user: dict = Depends(get_current_user)):
     return doc
 
 
+@api.delete("/form-submissions/{sid}")
+async def delete_form_submission(sid: str, user: dict = Depends(get_current_user)):
+    res = await db.form_submissions.delete_one({"id": sid, "owner_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    return {"ok": True}
+
+
 @api.get("/form-submissions/{sid}/pdf")
 async def download_form_submission_pdf(sid: str, user: dict = Depends(get_current_user)):
     doc = await db.form_submissions.find_one({"id": sid, "owner_id": user["id"]}, {"_id": 0})
