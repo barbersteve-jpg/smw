@@ -10,6 +10,13 @@ const ICONS = { home: Home, droplets: Droplets, sparkles: Sparkles, square: Squa
 
 const FREQUENCIES = ["one-time", "weekly", "bi-weekly", "monthly"];
 
+// Services that need their OWN measurement from the customer (not derived from the house sqft)
+const SEPARATE_MEASURE = {
+  deck_cleaning: { label: "Deck area", unit_word: "sq ft", placeholder: "e.g. 300" },
+  concrete_cleaning: { label: "Concrete / driveway area", unit_word: "sq ft", placeholder: "e.g. 600" },
+  fence_cleaning: { label: "Fence length", unit_word: "linear ft", placeholder: "e.g. 120" },
+};
+
 const UNIT_LABEL = {
   sqft: { full: "square feet", short: "sqft", placeholder: "e.g. 1800", help: "Enter the building's exterior square footage." },
   linear_ft: { full: "linear feet", short: "lin ft", placeholder: "e.g. 120", help: "Enter total linear feet (perimeter)." },
@@ -31,7 +38,8 @@ export default function Quote() {
   const [kind, setKind] = useState(null); // 'residential' | 'commercial'
   const [step, setStep] = useState(0); // 0=choose, 1=services, 2=property, 25=bundles, 3=contact, 4=result
   const [services, setServices] = useState([]); // keys
-  const [propertySqft, setPropertySqft] = useState(""); // master house/property square footage — used as qty for ALL sqft/linear_ft services
+  const [propertySqft, setPropertySqft] = useState(""); // master house/property square footage — used as qty for house-based services
+  const [extraMeasurements, setExtraMeasurements] = useState({}); // per-service inputs for deck / concrete / fence
   const [bundleKey, setBundleKey] = useState(null);
   const [contact, setContact] = useState({
     first_name: "", last_name: "", email: "", phone: "",
@@ -46,19 +54,20 @@ export default function Quote() {
   const enabledServices = pricing?.services || [];
   const toggleService = (key) => setServices((s) => s.includes(key) ? s.filter((k) => k !== key) : [...s, key]);
 
-  // Auto-derive measurements: every sqft/linear_ft service in the catalog uses the single property sqft value.
-  // We populate for ALL measured services (not just selected) so bundle previews show real prices for
-  // additional services the bundle might add. Services with unit="none" use their fixed price.
+  // Auto-derive measurements: house-based services use the single property sqft value, while
+  // deck / concrete / fence use their own customer-entered measurement. We populate for ALL
+  // measured services (not just selected) so bundle previews show real prices for additional
+  // services the bundle might add. Services with unit="none" use their fixed price.
   const measurements = useMemo(() => {
     const sqft = Number(propertySqft || 0);
     const out = {};
     for (const s of enabledServices) {
       const unit = s.unit || "sqft";
       if (unit === "none" || s.pricing_mode === "fixed") continue;
-      out[s.key] = sqft;
+      out[s.key] = SEPARATE_MEASURE[s.key] ? Number(extraMeasurements[s.key] || 0) : sqft;
     }
     return out;
-  }, [propertySqft, enabledServices]);
+  }, [propertySqft, extraMeasurements, enabledServices]);
 
   // Helper: price one service using the master property sqft (mirrors backend compute_service_price)
   const priceFor = (s) => {
@@ -87,7 +96,11 @@ export default function Quote() {
       if (!isSuperset) continue;
       const items = (b.service_keys || []).map((k) => {
         const sv = map[k];
-        return { key: k, label: sv?.label || k, unit: sv?.unit || "sqft", qty: Number(measurements[k] || 0), price: Math.round(priceFor(sv) * 100) / 100 };
+        const raw = Math.round(priceFor(sv) * 100) / 100;
+        // Bundle may add a deck/concrete/fence service the user hasn't measured yet — preview at its minimum ("from") price
+        const needsInput = SEPARATE_MEASURE[k] && Number(measurements[k] || 0) <= 0 && sv?.pricing_mode !== "fixed";
+        const price = needsInput ? Math.round(Number(sv?.min_price || 0) * 100) / 100 : raw;
+        return { key: k, label: sv?.label || k, unit: sv?.unit || "sqft", qty: Number(measurements[k] || 0), price, from_min: !!needsInput };
       });
       const original = items.reduce((s, i) => s + i.price, 0);
       const dtype = (b.discount_type || "percent").toLowerCase();
@@ -137,15 +150,19 @@ export default function Quote() {
   }, [kind, services, measurements, pricing, enabledServices, bundleKey]);
 
   const canProceed1 = services.length > 0;
-  // Step 2 valid when property sqft is set (provided any selected service actually needs a measurement)
+  const isMeasured = (s) => s && (s.unit || "sqft") !== "none" && s.pricing_mode !== "fixed";
+  // Master sqft input is needed only when a selected service derives from the house size
   const anyMeasuredService = services.some((k) => {
     const s = enabledServices.find((x) => x.key === k);
-    if (!s) return false;
-    const unit = s.unit || "sqft";
-    return !(unit === "none" || s.pricing_mode === "fixed");
+    return isMeasured(s) && !SEPARATE_MEASURE[k];
+  });
+  // Deck / concrete / fence: selected services that need their own measurement
+  const separateNeeded = services.filter((k) => {
+    const s = enabledServices.find((x) => x.key === k);
+    return isMeasured(s) && SEPARATE_MEASURE[k];
   });
   const canProceed2 = kind === "residential"
-    ? (!anyMeasuredService || Number(propertySqft || 0) > 0)
+    ? (!anyMeasuredService || Number(propertySqft || 0) > 0) && separateNeeded.every((k) => Number(extraMeasurements[k] || 0) > 0)
     : true;
   const canProceed3 = contact.first_name && contact.last_name && contact.email && contact.phone && contact.street_address && contact.postal_code && (kind !== "commercial" || commercial.company_name);
 
@@ -178,11 +195,21 @@ export default function Quote() {
     } finally { setSubmitting(false); }
   };
 
-  // Accept a bundle: expand services to bundle's services + remember key, then go to contact.
-  // Master propertySqft already drives qty for any newly-added sqft/linear_ft services so prices are never $0.
+  // Accept a bundle: expand services to bundle's services + remember key. If the bundle adds a
+  // deck/concrete/fence service the customer hasn't measured yet, send them back to step 2 to enter it.
   const acceptBundle = (b) => {
-    setServices(b.service_keys || []);
+    const keys = b.service_keys || [];
+    setServices(keys);
     setBundleKey(b.key);
+    const missing = keys.filter((k) => {
+      const s = enabledServices.find((x) => x.key === k);
+      return isMeasured(s) && SEPARATE_MEASURE[k] && Number(extraMeasurements[k] || 0) <= 0;
+    });
+    if (missing.length) {
+      toast.info(`Almost there — enter your ${missing.map((k) => SEPARATE_MEASURE[k].label.toLowerCase()).join(" and ")} to finalize the bundle price.`);
+      setStep(2);
+      return;
+    }
     setStep(3);
   };
   const skipBundle = () => { setBundleKey(null); setStep(3); };
@@ -318,7 +345,7 @@ export default function Quote() {
               <span className="label-eyebrow text-firefox-blue">Property information</span>
             </div>
             <h2 className="font-display font-black text-3xl text-firefox-deep">Enter your property size</h2>
-            <p className="text-firefox-deep/65 mt-1 text-sm">Approximate is fine — we&apos;ll confirm during the site visit. We use this one number to price every service you selected.</p>
+            <p className="text-firefox-deep/65 mt-1 text-sm">Approximate is fine — we&apos;ll confirm during the site visit.{separateNeeded.length > 0 && " Deck, concrete and fence are measured separately below."}</p>
 
             {anyMeasuredService && (
               <div className="mt-6 rounded-xl border-2 border-firefox-orange/40 bg-firefox-orange/[0.04] p-6">
@@ -350,21 +377,47 @@ export default function Quote() {
                 if (!s) return null;
                 const unit = s.unit || "sqft";
                 const fixed = unit === "none" || s.pricing_mode === "fixed";
+                const sep = !fixed && SEPARATE_MEASURE[k];
                 const livePrice = priceFor(s);
                 return (
-                  <div key={k} data-testid={`svc-row-${k}`} className="flex items-center justify-between gap-3 rounded-md border border-firefox-deep/10 px-4 py-3 bg-white">
-                    <div>
-                      <div className="font-semibold text-firefox-deep">{s.label}</div>
-                      <div className="text-xs text-firefox-deep/55 mt-0.5">
-                        {fixed
-                          ? "Flat-rate service"
-                          : `Calculated from your property size · $${Number(s.price_per_sqft || 0).toFixed(2)}/${(UNIT_LABEL[unit] || {}).short || "sqft"}${Number(s.min_price || 0) > 0 ? ` · $${Number(s.min_price).toFixed(0)} min` : ""}`}
+                  <div key={k} data-testid={`svc-row-${k}`} className={`rounded-md border px-4 py-3 bg-white ${sep ? "border-firefox-blue/30 bg-firefox-blue/[0.03]" : "border-firefox-deep/10"}`}>
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <div className="font-semibold text-firefox-deep">{s.label}</div>
+                        <div className="text-xs text-firefox-deep/55 mt-0.5">
+                          {fixed
+                            ? "Flat-rate service"
+                            : sep
+                              ? `$${Number(s.price_per_sqft || 0).toFixed(2)}/${(UNIT_LABEL[unit] || {}).short || "sqft"}${Number(s.min_price || 0) > 0 ? ` · $${Number(s.min_price).toFixed(0)} min` : ""}`
+                              : `Calculated from your property size · $${Number(s.price_per_sqft || 0).toFixed(2)}/${(UNIT_LABEL[unit] || {}).short || "sqft"}${Number(s.min_price || 0) > 0 ? ` · $${Number(s.min_price).toFixed(0)} min` : ""}`}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] uppercase tracking-widest text-firefox-deep/50">Live price</div>
+                        <div data-testid={`svc-price-${k}`} className="font-display font-black text-xl text-firefox-orange">${livePrice.toFixed(2)}</div>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase tracking-widest text-firefox-deep/50">Live price</div>
-                      <div data-testid={`svc-price-${k}`} className="font-display font-black text-xl text-firefox-orange">${livePrice.toFixed(2)}</div>
-                    </div>
+                    {sep && (
+                      <div className="mt-3 pt-3 border-t border-firefox-blue/15 flex items-center gap-3 flex-wrap">
+                        <label htmlFor={`measure-${k}`} className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/65">
+                          {SEPARATE_MEASURE[k].label} *
+                        </label>
+                        <input
+                          id={`measure-${k}`}
+                          data-testid={`measure-input-${k}`}
+                          type="number"
+                          min={1}
+                          step={1}
+                          inputMode="numeric"
+                          placeholder={SEPARATE_MEASURE[k].placeholder}
+                          value={extraMeasurements[k] || ""}
+                          onChange={(e) => setExtraMeasurements((m) => ({ ...m, [k]: Math.max(0, Number(e.target.value || 0)).toString() }))}
+                          className="w-40 px-3 py-2 rounded-md border-2 border-firefox-deep/15 font-bold text-firefox-deep"
+                        />
+                        <span className="text-sm font-semibold text-firefox-deep/65">{SEPARATE_MEASURE[k].unit_word}</span>
+                        {Number(extraMeasurements[k] || 0) <= 0 && <span className="text-xs font-semibold text-firefox-orange">Required to continue</span>}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -425,7 +478,7 @@ export default function Quote() {
                           <Check size={14} className="text-firefox-orange" />
                           {it.label}
                         </span>
-                        <span className="text-firefox-deep/55 text-xs">${it.price.toFixed(2)}</span>
+                        <span className="text-firefox-deep/55 text-xs">{it.from_min ? "from " : ""}${it.price.toFixed(2)}</span>
                       </li>
                     ))}
                   </ul>
@@ -437,7 +490,7 @@ export default function Quote() {
                     </div>
                     <div className="flex items-baseline justify-between mt-1">
                       <span className="text-sm font-semibold text-firefox-deep">Bundle price</span>
-                      <span className="font-display font-black text-3xl text-firefox-orange">${b.bundle_total.toFixed(2)}</span>
+                      <span className="font-display font-black text-3xl text-firefox-orange">{b.items.some((it) => it.from_min) ? "from " : ""}${b.bundle_total.toFixed(2)}</span>
                     </div>
                     <p className="text-[10px] uppercase tracking-widest text-firefox-deep/45 mt-1">Before tax</p>
                   </div>

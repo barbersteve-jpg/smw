@@ -5,6 +5,7 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 
 ## Latest changes (2026-06-12)
+- Quote wizard: deck & concrete now require their own sqft input, fence requires linear-ft input (customer-entered, required to continue). House/windows/gutters/roof still derive from master property sqft. Bundles that add an unmeasured deck/concrete/fence service show "from $min" pricing and route the customer back to step 2 to enter the missing measurement.
 - Customer CSV import (Markate export format): `POST /api/customers/import` + "Import CSV" button on Customers page. Supports residential/commercial/fleet kinds (Company → commercial, Group contains "fleet" → fleet), multi-line Additional Contacts per commercial customer, up to 16 service addresses, Group stored on record. Duplicate-safe (skips by email or name, idempotent re-import). Search box added to Customers list. Imported 1,925 customers into preview.
 - Form submissions: added `DELETE /api/form-submissions/{sid}` + delete button in dashboard Submissions tab. Deleted all preview form templates (4) + submissions (2) per user request.
 - Removed "Made with Emergent" badge from `frontend/public/index.html`.
