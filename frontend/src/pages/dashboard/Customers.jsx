@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
-import { Plus, Trash2, Pencil, ArrowLeft, MapPin, Mail, Phone, Building2, Home, UserPlus } from "lucide-react";
+import { Plus, Trash2, Pencil, ArrowLeft, MapPin, Mail, Phone, Building2, Home, UserPlus, Upload, Loader2 } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 
@@ -284,9 +284,31 @@ function Editor({ initial, onClose, onSaved }) {
 export default function Customers() {
   const [items, setItems] = useState([]);
   const [editing, setEditing] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const [search, setSearch] = useState("");
+  const fileRef = useRef(null);
 
   const load = () => api.get("/customers").then((r) => setItems(r.data));
   useEffect(() => { load(); }, []);
+
+  const onImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-selecting the same file
+    if (!file) return;
+    setImporting(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const { data } = await api.post("/customers/import", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      toast.success(`Import complete — ${data.created} added, ${data.skipped_duplicates} duplicates skipped.`);
+      if (data.errors?.length) toast.warning(`${data.errors.length} row(s) had errors. First: ${data.errors[0]}`);
+      load();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Import failed");
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const remove = async (id) => {
     if (!window.confirm("Delete this customer?")) return;
@@ -316,10 +338,24 @@ export default function Customers() {
           <span className="label-eyebrow text-firefox-orange">Customers</span>
           <h1 className="font-display font-extrabold text-3xl text-firefox-deep mt-1">Your customer book</h1>
         </div>
-        <button onClick={() => setEditing({})} data-testid={DASH.newCustomerBtn} className="btn-primary px-4 py-2.5 rounded-md text-sm font-bold inline-flex items-center gap-2">
-          <Plus size={16} /> New customer
-        </button>
+        <div className="flex gap-2">
+          <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={onImportFile} className="hidden" data-testid="import-customers-file-input" />
+          <button onClick={() => fileRef.current?.click()} disabled={importing} data-testid="import-customers-btn" className="btn-secondary px-4 py-2.5 rounded-md text-sm font-bold inline-flex items-center gap-2 disabled:opacity-50">
+            {importing ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} {importing ? "Importing…" : "Import CSV"}
+          </button>
+          <button onClick={() => setEditing({})} data-testid={DASH.newCustomerBtn} className="btn-primary px-4 py-2.5 rounded-md text-sm font-bold inline-flex items-center gap-2">
+            <Plus size={16} /> New customer
+          </button>
+        </div>
       </div>
+
+      <input
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search by name, email, phone or city…"
+        data-testid="customer-search-input"
+        className="w-full md:w-96 px-4 py-2.5 rounded-md border border-firefox-deep/15 bg-white text-firefox-deep focus:outline-none focus:ring-2 focus:ring-firefox-orange/40 focus:border-firefox-orange"
+      />
 
       <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
         <table className="w-full text-sm">
@@ -334,9 +370,16 @@ export default function Customers() {
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? (
-              <tr><td colSpan={6} className="p-10 text-center text-firefox-deep/55">No customers yet. Click &ldquo;New customer&rdquo; to add one.</td></tr>
-            ) : items.map((c) => {
+            {(() => {
+              const q = search.trim().toLowerCase();
+              const visible = !q ? items : items.filter((c) =>
+                [c.name, c.email, c.phone, c.phone_alt, c.billing_address?.city, c.group, ...(c.additional_contacts || []).flatMap((a) => [a.name, a.email])]
+                  .some((v) => (v || "").toLowerCase().includes(q))
+              );
+              if (visible.length === 0) {
+                return <tr><td colSpan={6} className="p-10 text-center text-firefox-deep/55">{items.length === 0 ? "No customers yet. Click \u201cNew customer\u201d to add one, or import a CSV." : "No customers match your search."}</td></tr>;
+              }
+              return visible.map((c) => {
               const kind = c.kind || "residential";
               const isCom = kind === "commercial" || kind === "fleet";
               return (
@@ -363,7 +406,8 @@ export default function Customers() {
                   </td>
                 </tr>
               );
-            })}
+            });
+            })()}
           </tbody>
         </table>
       </div>

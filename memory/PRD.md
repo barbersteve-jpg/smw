@@ -4,6 +4,12 @@
 1. Build a site similar to https://www.getjobber.com/industries/pressure-washing-software/
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 
+## Latest changes (2026-06-12)
+- Customer CSV import (Markate export format): `POST /api/customers/import` + "Import CSV" button on Customers page. Supports residential/commercial/fleet kinds (Company → commercial, Group contains "fleet" → fleet), multi-line Additional Contacts per commercial customer, up to 16 service addresses, Group stored on record. Duplicate-safe (skips by email or name, idempotent re-import). Search box added to Customers list. Imported 1,925 customers into preview.
+- Form submissions: added `DELETE /api/form-submissions/{sid}` + delete button in dashboard Submissions tab. Deleted all preview form templates (4) + submissions (2) per user request.
+- Removed "Made with Emergent" badge from `frontend/public/index.html`.
+- Production deployed at https://service-dispatch-50.emergent.host, custom domain simcoemobilewash.com linked and serving (www → apex 308 redirect).
+
 ## Latest changes (2026-06-10)
 - **Single property-sqft input** drives every service price. The Quote wizard's Step 2 now asks for ONE number — your house / property square footage — and that value is automatically used as the qty for every selected sqft- and linear_ft-based service (Window Cleaning, Gutter Cleaning, Concrete, Deck, Roof, Fence). No more per-service measurements, no more $0 prices on the bundle screen, no more bouncing back to step 2 after picking a bundle.
 - **Per-service minimum price** added. Each service in `pricing_config.services` now has a `min_price` field. Backend `compute_service_price` floors the per-service total at `min_price` whenever that service is actually billed (sqft-mode with qty > 0, or fixed). Admin → Quote Pricing has a new "Minimum price ($)" input next to "Price per sqft ($)". Existing pricing docs auto-migrate, seeding `min_price` from the service's previous `fixed_price`. The Quote wizard's live preview mirrors the same floor.

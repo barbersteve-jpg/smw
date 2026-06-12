@@ -14,7 +14,7 @@ import httpx
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional, Dict, Any
 
-from fastapi import FastAPI, APIRouter, Request, Response, HTTPException, Depends, BackgroundTasks
+from fastapi import FastAPI, APIRouter, Request, Response, HTTPException, Depends, BackgroundTasks, UploadFile, File
 from fastapi.responses import JSONResponse, Response as FastAPIResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -395,7 +395,7 @@ async def refresh_token(request: Request, response: Response):
 # ---------------------------- Customers CRUD ----------------------------
 @api.get("/customers")
 async def list_customers(user: dict = Depends(get_current_user)):
-    docs = await db.customers.find({"owner_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    docs = await db.customers.find({"owner_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(20000)
     return docs
 
 def _normalize_customer_payload(doc: dict) -> dict:
@@ -448,6 +448,123 @@ async def delete_customer(customer_id: str, user: dict = Depends(get_current_use
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
+
+# ---------------------------- Customer CSV import (Markate-compatible) ----------------------------
+def _parse_additional_contacts(raw: str) -> List[dict]:
+    """Markate exports contacts as newline-separated lines: 'Name, email, mobile, phone' ('-' = empty)."""
+    out = []
+    for line in (raw or "").splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 2:
+            continue
+        if len(parts) > 4:  # name itself contained commas
+            parts = [",".join(parts[:-3]).strip()] + parts[-3:]
+        while len(parts) < 4:
+            parts.append("")
+        name, email, mobile, phone = [("" if p == "-" else p) for p in parts[:4]]
+        if not (name or email or mobile or phone):
+            continue
+        out.append({"name": name, "role": "", "email": email, "phone": mobile or phone})
+    return out
+
+
+def _row_to_customer(row: Dict[str, str], owner_id: str) -> dict:
+    g = lambda k: (row.get(k) or "").strip()
+    company = g("Company")
+    group = g("Group")
+    first, last = g("First Name"), g("Last Name")
+    display = g("Display Name") or company or f"{first} {last}".strip()
+    if "fleet" in group.lower():
+        kind = "fleet"
+    elif company:
+        kind = "commercial"
+    else:
+        kind = "residential"
+    email, mobile, phone = g("Email"), g("Mobile"), g("Phone")
+
+    def addr(prefix: str, label: str = "") -> Optional[dict]:
+        street = g(f"{prefix} Street")
+        if not street:
+            return None
+        return {
+            "label": label, "street": street, "suite": g(f"{prefix} Suite/Unit"),
+            "city": g(f"{prefix} City"), "province": g(f"{prefix} State"),
+            "postal_code": g(f"{prefix} Zip"), "access_code": "", "notes": "",
+        }
+
+    service_addresses = []
+    for i in range(1, 17):
+        a = addr(f"Address-{i}", label=f"Location #{i}")
+        if a:
+            service_addresses.append(a)
+
+    doc = {
+        "id": str(uuid.uuid4()),
+        "owner_id": owner_id,
+        "name": display,
+        "first_name": first,
+        "last_name": last,
+        "email": email,
+        "phone": mobile,
+        "phone_alt": phone,
+        "kind": kind,
+        "group": group,
+        "notes": g("Notes"),
+        "notify_email": bool(email),
+        "notify_sms": bool(mobile),
+        "form_recipient_email": "",
+        "additional_contacts": _parse_additional_contacts(row.get("Additional Contacts") or ""),
+        "billing_address": addr("Address"),
+        "service_addresses": service_addresses,
+        "source": "csv_import",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    return _normalize_customer_payload(doc)
+
+
+@api.post("/customers/import")
+async def import_customers(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    """Import customers from a CSV (Markate export format). Residential & commercial supported;
+    commercial rows keep all their additional contacts. Duplicates (same email or same name) are skipped."""
+    import csv as _csv
+    import io as _io
+    content = await file.read()
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = content.decode("latin-1")
+    reader = _csv.DictReader(_io.StringIO(text))
+    if not reader.fieldnames or "Display Name" not in reader.fieldnames:
+        raise HTTPException(status_code=400, detail="Unrecognized CSV format — expected a Markate customer export with a 'Display Name' column.")
+
+    existing = await db.customers.find({"owner_id": user["id"]}, {"_id": 0, "email": 1, "name": 1}).to_list(20000)
+    seen_emails = {(c.get("email") or "").strip().lower() for c in existing if (c.get("email") or "").strip()}
+    seen_names = {(c.get("name") or "").strip().lower() for c in existing if (c.get("name") or "").strip()}
+
+    created, skipped, errors = 0, 0, []
+    batch = []
+    for idx, row in enumerate(reader, start=2):
+        try:
+            doc = _row_to_customer(row, user["id"])
+            if not doc.get("name"):
+                skipped += 1
+                continue
+            email_key = (doc.get("email") or "").strip().lower()
+            name_key = doc["name"].strip().lower()
+            if (email_key and email_key in seen_emails) or name_key in seen_names:
+                skipped += 1
+                continue
+            if email_key:
+                seen_emails.add(email_key)
+            seen_names.add(name_key)
+            batch.append(doc)
+            created += 1
+        except Exception as e:
+            errors.append(f"Row {idx}: {e}")
+    if batch:
+        await db.customers.insert_many(batch)
+    return {"total_rows": created + skipped + len(errors), "created": created, "skipped_duplicates": skipped, "errors": errors[:20]}
+
 
 # ---------------------------- Customer-attached form templates ----------------------------
 @api.put("/customers/{customer_id}/form")
