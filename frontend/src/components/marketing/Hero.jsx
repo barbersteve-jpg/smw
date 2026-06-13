@@ -14,10 +14,10 @@ export default function Hero() {
             <MapPin size={14} /> Mobile · Hot & cold water · {BIZ.serviceCounties}
           </span>
           <h1 className="font-display font-black text-firefox-deep text-5xl sm:text-6xl lg:text-7xl mt-5 leading-[0.95]">
-            We bring the <span className="text-firefox-orange">heat</span>, water and pressure — right to your driveway.
+            We bring the <span className="text-firefox-orange">heat</span>, water and power — right to your driveway.
           </h1>
           <p className="mt-6 text-lg text-firefox-deep/70 max-w-xl leading-relaxed">
-            From cottage exteriors and decks to fleet trucks, heavy equipment and frozen drain thawing — Simcoe Mobile Wash has been the dependable, hot-water pressure washing crew across Simcoe County since {BIZ.servingSince}.
+            From cottage exteriors and decks to fleet trucks, heavy equipment and frozen drain thawing — Simcoe Mobile Wash has been the dependable, hot-water power washing crew across Simcoe County since {BIZ.servingSince}.
           </p>
 
           <div className="mt-8 flex flex-col sm:flex-row gap-4">
@@ -38,7 +38,7 @@ export default function Hero() {
           </div>
 
           <ul className="mt-8 flex flex-wrap gap-x-5 gap-y-2 text-sm text-firefox-deep/70">
-            {["Hot water pressure", "One-time or scheduled", "Fleet & residential", "Year-round (de-icing too)"].map((x) => (
+            {["Hot water power", "One-time or scheduled", "Fleet & residential", "Year-round (de-icing too)"].map((x) => (
               <li key={x} className="flex items-center gap-2">
                 <CheckCircle2 size={16} className="text-firefox-orange" /> {x}
               </li>

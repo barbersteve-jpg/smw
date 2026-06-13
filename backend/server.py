@@ -47,7 +47,7 @@ def _email_signature() -> str:
         </td>
         <td valign="middle" style="color:#0A192F">
           <div style="font-weight:800;font-size:14px;color:#0A192F">Simcoe Mobile Wash</div>
-          <div style="font-size:12px;color:#6B7280;margin-top:2px">Hot &amp; Cold Water Pressure Washing</div>
+          <div style="font-size:12px;color:#6B7280;margin-top:2px">Hot &amp; Cold Water Power Washing</div>
           <div style="font-size:12px;color:#0A192F;margin-top:4px">
             <a href="tel:+17054316653" style="color:#0A192F;text-decoration:none;font-weight:600">705-431-6653</a>
             &nbsp;·&nbsp;
@@ -987,7 +987,7 @@ async def _create_work_order_from_lead(lead: dict, owner_id: str) -> Optional[di
         "lead_id": lead["id"],
         "customer_id": "",
         "customer_name": lead.get("name") or "",
-        "title": services_summary or "Pressure washing service",
+        "title": services_summary or "Power washing service",
         "description": lead.get("message") or "",
         "address": lead.get("address") or "",
         "price": float(lead.get("total") or 0),
@@ -1022,7 +1022,7 @@ async def _create_work_order_from_estimate(est: dict) -> Optional[dict]:
         "estimate_id": est["id"],
         "customer_id": est.get("customer_id") or "",
         "customer_name": snap.get("name") or est.get("customer_name") or "",
-        "title": est.get("job_name") or services_summary or "Pressure washing service",
+        "title": est.get("job_name") or services_summary or "Power washing service",
         "description": est.get("notes") or "",
         "address": flat_addr,
         "service_address": est.get("service_address") or None,

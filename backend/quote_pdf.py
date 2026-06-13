@@ -102,7 +102,7 @@ def build_quote_pdf(
     story.append(header)
     story.append(Spacer(1, 4))
     story.append(Paragraph(
-        f"Hot &amp; Cold Water Pressure Washing &nbsp;·&nbsp; {business_address}",
+        f"Hot &amp; Cold Water Power Washing &nbsp;·&nbsp; {business_address}",
         sub,
     ))
     story.append(Spacer(1, 14))

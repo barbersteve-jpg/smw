@@ -70,7 +70,7 @@ export default function Register() {
           </Link>
           <div className="max-w-md">
             <h2 className="font-display font-black text-3xl leading-tight">Built for crews who get their hands wet.</h2>
-            <p className="text-white/70 mt-3">Used by 12,000+ pressure washing operators across North America.</p>
+            <p className="text-white/70 mt-3">Used by 12,000+ power washing operators across North America.</p>
           </div>
         </div>
       </div>

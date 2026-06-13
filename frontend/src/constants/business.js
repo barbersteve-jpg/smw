@@ -1,7 +1,7 @@
 // Centralized business info for Simcoe Mobile Wash
 export const BIZ = {
   name: "Simcoe Mobile Wash",
-  tagline: "Hot & Cold Water Pressure Washing",
+  tagline: "Hot & Cold Water Power Washing",
   phone: "705-431-6653",
   phoneHref: "tel:+17054316653",
   email: "info@simcoemobilewash.com",

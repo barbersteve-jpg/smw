@@ -15,7 +15,7 @@ export default function MarketingNav() {
           <BrandMark size={48} />
           <div className="leading-tight">
             <div className="font-display font-extrabold text-lg text-firefox-deep tracking-tight">{BIZ.name}</div>
-            <div className="text-[10px] uppercase tracking-[0.18em] text-firefox-blue font-semibold">Hot &amp; cold water pressure washing</div>
+            <div className="text-[10px] uppercase tracking-[0.18em] text-firefox-blue font-semibold">Hot &amp; cold water power washing</div>
           </div>
         </Link>
         <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-firefox-deep/80">

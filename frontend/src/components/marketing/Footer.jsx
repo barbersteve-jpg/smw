@@ -16,7 +16,7 @@ export default function Footer() {
             </div>
           </div>
           <p className="mt-5 text-white/65 max-w-sm text-sm leading-relaxed">
-            Hot &amp; cold water pressure washing for residential, commercial, fleet and equipment across {BIZ.serviceCounties}.
+            Hot &amp; cold water power washing for residential, commercial, fleet and equipment across {BIZ.serviceCounties}.
           </p>
         </div>
 
