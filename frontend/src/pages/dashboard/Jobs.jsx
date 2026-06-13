@@ -4,6 +4,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Plus, Trash2, Pencil, RepeatIcon, Users, MapPin, KeyRound } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
+import { useBulkSelection } from "@/hooks/useBulkSelection";
+import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 
 const EMPTY = { title: "", customer_id: "", customer_name: "", description: "", scheduled_at: "", status: "scheduled", price: 0, address: "", service_address: null, service_address_key: "", staff_ids: [], recurrence: "none", recurrence_until: "", lead_id: "", line_items: [] };
 const STATUSES = ["scheduled", "in_progress", "completed", "cancelled"];
@@ -84,6 +86,7 @@ export default function Jobs() {
     if (!window.confirm("Delete this work order? All future recurring occurrences will also be deleted.")) return;
     await api.delete(`/jobs/${id}`); toast.success("Deleted"); load();
   };
+  const sel = useBulkSelection(visible);
 
   const statusBadge = (s) => {
     const map = { scheduled: "bg-firefox-blue/15 text-firefox-blue", in_progress: "bg-firefox-orange/15 text-firefox-orange", completed: "bg-emerald-500/15 text-emerald-700", cancelled: "bg-firefox-deep/10 text-firefox-deep/55" };

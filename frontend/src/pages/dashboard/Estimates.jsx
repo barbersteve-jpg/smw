@@ -3,6 +3,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Plus, Trash2, Pencil, FileDown, Send, ArrowLeft, ExternalLink, MapPin, KeyRound, Repeat } from "lucide-react";
 import { toast } from "sonner";
+import { useBulkSelection } from "@/hooks/useBulkSelection";
+import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 
 const EMPTY_LI = { item_id: "", name: "", description: "", type: "service", qty: 1, price: 0, discount_amount: 0, tax_percent: 13 };
 
@@ -28,6 +30,8 @@ export function EstimatesList() {
     await api.delete(`/estimates/${id}`); toast.success("Deleted");
     setItems((s) => s.filter((x) => x.id !== id));
   };
+  const reload = () => api.get("/estimates").then((r) => setItems(r.data));
+  const sel = useBulkSelection(items);
 
   return (
     <div className="space-y-6">
@@ -40,16 +44,51 @@ export function EstimatesList() {
           <Plus size={16} /> New estimate
         </button>
       </div>
+      <BulkDeleteBar
+        count={sel.count}
+        onClear={sel.clear}
+        selectedIds={sel.selectedIds}
+        resourcePath="/estimates"
+        noun="estimate"
+        nounPlural="estimates"
+        testIdPrefix="estimates-bulk"
+        onDeleted={() => { sel.clear(); reload(); }}
+      />
       <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
-            <tr><th className="p-4">Estimate #</th><th className="p-4">Customer</th><th className="p-4">Job</th><th className="p-4">Date</th><th className="p-4 text-right">Total</th><th className="p-4">Status</th><th className="p-4 w-44 text-right"></th></tr>
+            <tr>
+              <th className="p-4 w-10">
+                <input
+                  type="checkbox"
+                  checked={sel.allVisibleSelected}
+                  ref={(el) => { if (el) el.indeterminate = !sel.allVisibleSelected && sel.someVisibleSelected; }}
+                  onChange={sel.toggleAll}
+                  className="accent-firefox-orange cursor-pointer"
+                  data-testid="estimates-select-all"
+                  aria-label="Select all estimates"
+                />
+              </th>
+              <th className="p-4">Estimate #</th><th className="p-4">Customer</th><th className="p-4">Job</th><th className="p-4">Date</th><th className="p-4 text-right">Total</th><th className="p-4">Status</th><th className="p-4 w-44 text-right"></th>
+            </tr>
           </thead>
           <tbody>
-            {loading ? <tr><td colSpan={7} className="p-10 text-center text-firefox-deep/55">Loading…</td></tr> : items.length === 0 ? (
-              <tr><td colSpan={7} className="p-10 text-center text-firefox-deep/55">No estimates yet. Click &ldquo;New estimate&rdquo; to start.</td></tr>
-            ) : items.map((e) => (
-              <tr key={e.id} className="border-t border-firefox-deep/10" data-testid={`estimate-row-${e.id}`}>
+            {loading ? <tr><td colSpan={8} className="p-10 text-center text-firefox-deep/55">Loading…</td></tr> : items.length === 0 ? (
+              <tr><td colSpan={8} className="p-10 text-center text-firefox-deep/55">No estimates yet. Click &ldquo;New estimate&rdquo; to start.</td></tr>
+            ) : items.map((e) => {
+              const checked = sel.isSelected(e.id);
+              return (
+              <tr key={e.id} className={`border-t border-firefox-deep/10 ${checked ? "bg-firefox-orange/[0.04]" : ""}`} data-testid={`estimate-row-${e.id}`}>
+                <td className="p-4">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => sel.toggle(e.id)}
+                    className="accent-firefox-orange cursor-pointer"
+                    data-testid={`estimates-select-${e.id}`}
+                    aria-label={`Select estimate ${e.estimate_no}`}
+                  />
+                </td>
                 <td className="p-4 font-mono text-xs font-bold text-firefox-deep">{e.estimate_no}</td>
                 <td className="p-4">
                   <div className="font-semibold text-firefox-deep">{e.customer_name || (e.customer_snapshot?.name) || "—"}</div>
@@ -65,7 +104,8 @@ export function EstimatesList() {
                   <button onClick={() => remove(e.id)} title="Delete" className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

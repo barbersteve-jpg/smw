@@ -1,0 +1,34 @@
+{
+  "summary": "Frontend-only testing of new bulk-delete feature across 10 dashboard pages. Verified checkbox columns, select-all/per-row toggles, action bar, confirm dialog (cancel + delete), clear, and end-to-end delete on Customers (2 ZZZ test customers removed, list went 8 -> 6, success toast 'Deleted 2 customers'). 9 of 10 pages pass. ONE CRITICAL BUG: Work Orders (Jobs) page imports useBulkSelection and BulkDeleteBar but never renders checkboxes in the table or the BulkDeleteBar component - the feature is completely missing on /dashboard/jobs.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Jobs.jsx (/dashboard/jobs - Work Orders page)",
+        "issue": "Bulk-delete feature is completely missing from the JSX. The file imports useBulkSelection and BulkDeleteBar at the top (lines 7-8) and instantiates the hook (line 89: const sel = useBulkSelection(visible)), but the table header (line 239) has no checkbox column, the table rows (lines 246-274) have no per-row checkbox cell, and the BulkDeleteBar component is never rendered anywhere in the return JSX. As a result, all of these required testIds are missing: jobs-select-all, jobs-select-{id}, jobs-bulk-action-bar, jobs-bulk-delete-btn, jobs-bulk-clear-btn, jobs-bulk-confirm-dialog, jobs-bulk-confirm-cancel, jobs-bulk-confirm-delete. Verified live: 0 checkboxes found, action bar absent. Table has 8 columns (no checkbox column).",
+        "selector": "[data-testid^='jobs-select-'] -> 0 elements found",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Fix Jobs.jsx (/app/frontend/src/pages/dashboard/Jobs.jsx): add a checkbox <th> in the thead (line 239), add a <td> with <input type=checkbox data-testid={`jobs-select-${j.id}`} onChange={() => sel.toggle(j.id)} checked={sel.isSelected(j.id)} /> in each tbody row, wire the header checkbox to sel.toggleAll/allVisibleSelected/someVisibleSelected with data-testid='jobs-select-all', and render <BulkDeleteBar count={sel.count} onClear={sel.clear} selectedIds={sel.selectedIds} resourcePath='/jobs' noun='work order' nounPlural='work orders' testIdPrefix='jobs-bulk' onDeleted={() => { sel.clear(); load(); }} /> above the table (matching the pattern used in Quotes.jsx and Customers.jsx)."
+  ],
+  "critical_code_review_comments": [
+    "Jobs.jsx imports useBulkSelection + BulkDeleteBar and computes 'sel' on line 89 but never consumes it in the JSX - dead code / incomplete feature.",
+    "BulkDeleteBar.jsx uses a sequential for-loop with await api.delete per id (not Promise.all). For large bulk deletes (e.g. selecting all 206 leads), this will be very slow. Consider Promise.allSettled or batching.",
+    "BulkDeleteBar.jsx error handling: only the first failure's message is surfaced (failures[0]?.msg) - other failure messages are silently dropped.",
+    "useBulkSelection.js uses visibleIds.includes(id) on every render (O(n*m)) - could be optimized to a Set lookup, but acceptable for current dashboard sizes.",
+    "Quotes page test confirmed selection works but the system has no quotes; cannot exercise full flow on production-like data without seeding."
+  ],
+  "updated_files": [],
+  "success_rate": { "backend": "n/a (skipped)", "frontend": "90% (9/10 pages)" },
+  "seed_data_creation": "None. Deleted 2 existing ZZZ-prefixed test customers (0f1edea7... and e8e76c5c...) as part of end-to-end verification on /dashboard/customers - the bulk delete loop succeeded and the toast 'Deleted 2 customers' fired.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All 10 testIds match the spec for these pages: customers-, quotes-, estimates-, invoices-, leads-, items-, staff-, submissions- (forms tab). The pattern is: {prefix}-select-all, {prefix}-select-{id}, {prefix}-bulk-action-bar, {prefix}-bulk-delete-btn, {prefix}-bulk-clear-btn, {prefix}-bulk-confirm-dialog, {prefix}-bulk-confirm-cancel, {prefix}-bulk-confirm-delete. Note the BulkDeleteBar receives testIdPrefix like 'customers-bulk' (NOT just 'customers'), so action-bar/clear/delete/confirm-* are all under -bulk- namespace - this differs from the per-row select testIds which are NOT under -bulk-. Quotes had 'No quotes yet.' so per-row could not be exercised; main agent may want to seed a few quotes to fully verify. Jobs page MUST be patched (see action_items).",
+  "rca of the issue": "Jobs.jsx was partially refactored: the developer added the imports and the sel = useBulkSelection(visible) hook but forgot to actually render the checkboxes and the BulkDeleteBar. Compare to Customers.jsx (lines 386-394) and Quotes.jsx (lines 73-81) where BulkDeleteBar is rendered above the table, and the table header + rows include the checkbox column. The same pattern needs to be applied to Jobs.jsx. Repro: navigate to /dashboard/jobs after login - the table has no checkbox column and no orange bar appears regardless of interaction."
+}

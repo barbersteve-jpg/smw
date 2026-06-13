@@ -3,6 +3,8 @@ import { api, formatApiError } from "@/lib/api";
 import { Plus, Trash2, Pencil, Search, Package, Wrench } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { useBulkSelection } from "@/hooks/useBulkSelection";
+import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 
 const EMPTY = { name: "", description: "", type: "service", price: 0, tax_percent: 13, discount_percent: 0, cost: 0, vendor: "", customer_group: "", active: true };
 
@@ -53,6 +55,7 @@ export default function Items() {
     if (!window.confirm("Delete this item?")) return;
     await api.delete(`/items/${id}`); toast.success("Deleted"); load();
   };
+  const sel = useBulkSelection(filtered);
 
   return (
     <div className="space-y-6">
@@ -79,10 +82,31 @@ export default function Items() {
         </select>
       </div>
 
+      <BulkDeleteBar
+        count={sel.count}
+        onClear={sel.clear}
+        selectedIds={sel.selectedIds}
+        resourcePath="/items"
+        noun="item"
+        nounPlural="items"
+        testIdPrefix="items-bulk"
+        onDeleted={() => { sel.clear(); load(); }}
+      />
       <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
             <tr>
+              <th className="p-4 w-10">
+                <input
+                  type="checkbox"
+                  checked={sel.allVisibleSelected}
+                  ref={(el) => { if (el) el.indeterminate = !sel.allVisibleSelected && sel.someVisibleSelected; }}
+                  onChange={sel.toggleAll}
+                  className="accent-firefox-orange cursor-pointer"
+                  data-testid="items-select-all"
+                  aria-label="Select all items"
+                />
+              </th>
               <th className="p-4 font-semibold">Name</th>
               <th className="p-4 font-semibold">Type</th>
               <th className="p-4 font-semibold text-right">Price</th>
@@ -94,9 +118,21 @@ export default function Items() {
           </thead>
           <tbody>
             {filtered.length === 0 ? (
-              <tr><td colSpan={7} className="p-10 text-center text-firefox-deep/55">No items match your search.</td></tr>
-            ) : filtered.map((i) => (
-              <tr key={i.id} className="border-t border-firefox-deep/10" data-testid={`item-row-${i.id}`}>
+              <tr><td colSpan={8} className="p-10 text-center text-firefox-deep/55">No items match your search.</td></tr>
+            ) : filtered.map((i) => {
+              const checked = sel.isSelected(i.id);
+              return (
+              <tr key={i.id} className={`border-t border-firefox-deep/10 ${checked ? "bg-firefox-orange/[0.04]" : ""}`} data-testid={`item-row-${i.id}`}>
+                <td className="p-4">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => sel.toggle(i.id)}
+                    className="accent-firefox-orange cursor-pointer"
+                    data-testid={`items-select-${i.id}`}
+                    aria-label={`Select item ${i.name}`}
+                  />
+                </td>
                 <td className="p-4">
                   <div className="font-semibold text-firefox-deep">{i.name}</div>
                   {i.description && <div className="text-xs text-firefox-deep/55 mt-0.5 max-w-md">{i.description}</div>}
@@ -115,7 +151,8 @@ export default function Items() {
                   <button data-testid={`item-delete-${i.id}`} onClick={() => remove(i.id)} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
 import { Plus, Trash2, Pencil, ArrowLeft, MapPin, Mail, Phone, Building2, Home, UserPlus, Upload, Loader2 } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
+import { useBulkSelection } from "@/hooks/useBulkSelection";
+import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 
 const PROVINCES = [
   "ON", "QC", "BC", "AB", "MB", "SK", "NS", "NB", "NL", "PE", "NT", "YT", "NU",
@@ -357,10 +359,55 @@ export default function Customers() {
         className="w-full md:w-96 px-4 py-2.5 rounded-md border border-firefox-deep/15 bg-white text-firefox-deep focus:outline-none focus:ring-2 focus:ring-firefox-orange/40 focus:border-firefox-orange"
       />
 
+      <CustomersTable
+        items={items}
+        search={search}
+        onEdit={setEditing}
+        onRemoveOne={remove}
+        onReload={load}
+      />
+    </div>
+  );
+}
+
+function CustomersTable({ items, search, onEdit, onRemoveOne, onReload }) {
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((c) =>
+      [c.name, c.email, c.phone, c.phone_alt, c.billing_address?.city, c.group, ...(c.additional_contacts || []).flatMap((a) => [a.name, a.email])]
+        .some((v) => (v || "").toLowerCase().includes(q))
+    );
+  }, [items, search]);
+  const sel = useBulkSelection(visible);
+
+  return (
+    <>
+      <BulkDeleteBar
+        count={sel.count}
+        onClear={sel.clear}
+        selectedIds={sel.selectedIds}
+        resourcePath="/customers"
+        noun="customer"
+        nounPlural="customers"
+        testIdPrefix="customers-bulk"
+        onDeleted={() => { sel.clear(); onReload(); }}
+      />
       <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
             <tr>
+              <th className="p-4 w-10">
+                <input
+                  type="checkbox"
+                  checked={sel.allVisibleSelected}
+                  ref={(el) => { if (el) el.indeterminate = !sel.allVisibleSelected && sel.someVisibleSelected; }}
+                  onChange={sel.toggleAll}
+                  className="accent-firefox-orange cursor-pointer"
+                  data-testid="customers-select-all"
+                  aria-label="Select all customers"
+                />
+              </th>
               <th className="p-4 font-semibold">Customer</th>
               <th className="p-4 font-semibold">Type</th>
               <th className="p-4 font-semibold">Contact</th>
@@ -370,20 +417,24 @@ export default function Customers() {
             </tr>
           </thead>
           <tbody>
-            {(() => {
-              const q = search.trim().toLowerCase();
-              const visible = !q ? items : items.filter((c) =>
-                [c.name, c.email, c.phone, c.phone_alt, c.billing_address?.city, c.group, ...(c.additional_contacts || []).flatMap((a) => [a.name, a.email])]
-                  .some((v) => (v || "").toLowerCase().includes(q))
-              );
-              if (visible.length === 0) {
-                return <tr><td colSpan={6} className="p-10 text-center text-firefox-deep/55">{items.length === 0 ? "No customers yet. Click \u201cNew customer\u201d to add one, or import a CSV." : "No customers match your search."}</td></tr>;
-              }
-              return visible.map((c) => {
+            {visible.length === 0 ? (
+              <tr><td colSpan={7} className="p-10 text-center text-firefox-deep/55">{items.length === 0 ? "No customers yet. Click \u201cNew customer\u201d to add one, or import a CSV." : "No customers match your search."}</td></tr>
+            ) : visible.map((c) => {
               const kind = c.kind || "residential";
               const isCom = kind === "commercial" || kind === "fleet";
+              const checked = sel.isSelected(c.id);
               return (
-                <tr key={c.id} className="border-t border-firefox-deep/10" data-testid={`customer-row-${c.id}`}>
+                <tr key={c.id} className={`border-t border-firefox-deep/10 ${checked ? "bg-firefox-orange/[0.04]" : ""}`} data-testid={`customer-row-${c.id}`}>
+                  <td className="p-4">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => sel.toggle(c.id)}
+                      className="accent-firefox-orange cursor-pointer"
+                      data-testid={`customers-select-${c.id}`}
+                      aria-label={`Select ${c.name}`}
+                    />
+                  </td>
                   <td className="p-4">
                     <div className="font-semibold text-firefox-deep">{c.name}</div>
                     {c.email && <div className="text-xs text-firefox-deep/55">{c.email}</div>}
@@ -401,16 +452,15 @@ export default function Customers() {
                       : <span className="text-firefox-deep/45">Same as billing</span>}
                   </td>
                   <td className="p-4 flex gap-2">
-                    <button data-testid={DASH.editBtn(c.id)} onClick={() => setEditing(c)} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
-                    <button data-testid={DASH.deleteBtn(c.id)} onClick={() => remove(c.id)} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
+                    <button data-testid={DASH.editBtn(c.id)} onClick={() => onEdit(c)} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
+                    <button data-testid={DASH.deleteBtn(c.id)} onClick={() => onRemoveOne(c.id)} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
                   </td>
                 </tr>
               );
-            });
-            })()}
+            })}
           </tbody>
         </table>
       </div>
-    </div>
+    </>
   );
 }

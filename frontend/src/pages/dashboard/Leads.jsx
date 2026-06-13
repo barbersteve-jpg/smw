@@ -10,6 +10,8 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { useBulkSelection } from "@/hooks/useBulkSelection";
+import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 
 const STATUSES = ["new", "contacted", "quoted", "booked", "lost"];
 const STATUS_TONE = {
@@ -62,6 +64,7 @@ export default function Leads() {
   };
 
   const visible = filter === "all" ? items : items.filter((x) => (x.status || "new") === filter);
+  const sel = useBulkSelection(visible);
 
   return (
     <div className="p-8 max-w-7xl mx-auto">
@@ -85,18 +88,55 @@ export default function Leads() {
         </div>
       </div>
 
+      <BulkDeleteBar
+        count={sel.count}
+        onClear={sel.clear}
+        selectedIds={sel.selectedIds}
+        resourcePath="/leads"
+        noun="lead"
+        nounPlural="leads"
+        testIdPrefix="leads-bulk"
+        onDeleted={() => { sel.clear(); load(); }}
+      />
+
       {visible.length === 0 ? (
         <div className="rounded-xl border border-dashed border-firefox-deep/20 bg-white p-10 text-center text-firefox-deep/55">
           No leads {filter !== "all" ? `with status "${filter}"` : "yet"}.
         </div>
       ) : (
+        <>
+          <div className="flex items-center gap-3 text-sm text-firefox-deep/65">
+            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={sel.allVisibleSelected}
+                ref={(el) => { if (el) el.indeterminate = !sel.allVisibleSelected && sel.someVisibleSelected; }}
+                onChange={sel.toggleAll}
+                className="accent-firefox-orange cursor-pointer"
+                data-testid="leads-select-all"
+              />
+              Select all {visible.length} on this view
+            </label>
+          </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {visible.map((l) => (
-            <article key={l.id} className="rounded-xl border border-firefox-deep/10 bg-white p-5">
+          {visible.map((l) => {
+            const checked = sel.isSelected(l.id);
+            return (
+            <article key={l.id} className={`rounded-xl border bg-white p-5 transition ${checked ? "border-firefox-orange ring-1 ring-firefox-orange/30" : "border-firefox-deep/10"}`}>
               <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="font-display font-bold text-lg text-firefox-deep">{l.name}</div>
-                  <div className="text-xs text-firefox-deep/55">{new Date(l.created_at).toLocaleString()}</div>
+                <div className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => sel.toggle(l.id)}
+                    className="mt-1 accent-firefox-orange cursor-pointer"
+                    data-testid={`leads-select-${l.id}`}
+                    aria-label={`Select lead ${l.name}`}
+                  />
+                  <div>
+                    <div className="font-display font-bold text-lg text-firefox-deep">{l.name}</div>
+                    <div className="text-xs text-firefox-deep/55">{new Date(l.created_at).toLocaleString()}</div>
+                  </div>
                 </div>
                 <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_TONE[l.status || "new"] || STATUS_TONE.new}`}>{(l.status || "new").toUpperCase()}</span>
               </div>
@@ -169,8 +209,10 @@ export default function Leads() {
                 </div>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
+        </>
       )}
     </div>
   );

@@ -4,6 +4,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Plus, Trash2, Pencil } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
+import { useBulkSelection } from "@/hooks/useBulkSelection";
+import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 
 const EMPTY = { customer_id: "", customer_name: "", title: "", line_items: [], total: 0, status: "draft", notes: "" };
 
@@ -36,6 +38,7 @@ export default function Quotes() {
 
   const startEdit = (q) => { setEditing(q); setForm({ ...EMPTY, ...q }); setOpen(true); };
   const remove = async (id) => { if (!window.confirm("Delete?")) return; await api.delete(`/quotes/${id}`); toast.success("Deleted"); load(); };
+  const sel = useBulkSelection(items);
 
   return (
     <div className="p-8 max-w-7xl mx-auto">
@@ -67,15 +70,50 @@ export default function Quotes() {
         </Dialog>
       </div>
 
+      <BulkDeleteBar
+        count={sel.count}
+        onClear={sel.clear}
+        selectedIds={sel.selectedIds}
+        resourcePath="/quotes"
+        noun="quote"
+        nounPlural="quotes"
+        testIdPrefix="quotes-bulk"
+        onDeleted={() => { sel.clear(); load(); }}
+      />
       <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
-            <tr><th className="p-4">Title</th><th className="p-4">Customer</th><th className="p-4">Total</th><th className="p-4">Status</th><th className="p-4 w-28"></th></tr>
+            <tr>
+              <th className="p-4 w-10">
+                <input
+                  type="checkbox"
+                  checked={sel.allVisibleSelected}
+                  ref={(el) => { if (el) el.indeterminate = !sel.allVisibleSelected && sel.someVisibleSelected; }}
+                  onChange={sel.toggleAll}
+                  className="accent-firefox-orange cursor-pointer"
+                  data-testid="quotes-select-all"
+                  aria-label="Select all quotes"
+                />
+              </th>
+              <th className="p-4">Title</th><th className="p-4">Customer</th><th className="p-4">Total</th><th className="p-4">Status</th><th className="p-4 w-28"></th>
+            </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? <tr><td colSpan={5} className="p-8 text-center text-firefox-deep/55">No quotes yet.</td></tr> :
-              items.map((q) => (
-                <tr key={q.id} className="border-t border-firefox-deep/10">
+            {items.length === 0 ? <tr><td colSpan={6} className="p-8 text-center text-firefox-deep/55">No quotes yet.</td></tr> :
+              items.map((q) => {
+                const checked = sel.isSelected(q.id);
+                return (
+                <tr key={q.id} className={`border-t border-firefox-deep/10 ${checked ? "bg-firefox-orange/[0.04]" : ""}`}>
+                  <td className="p-4">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => sel.toggle(q.id)}
+                      className="accent-firefox-orange cursor-pointer"
+                      data-testid={`quotes-select-${q.id}`}
+                      aria-label={`Select quote ${q.title}`}
+                    />
+                  </td>
                   <td className="p-4 font-semibold text-firefox-deep">{q.title}</td>
                   <td className="p-4 text-firefox-deep/75">{q.customer_name}</td>
                   <td className="p-4 font-semibold text-firefox-deep">${(q.total || 0).toFixed(2)}</td>
@@ -85,7 +123,8 @@ export default function Quotes() {
                     <button data-testid={DASH.deleteBtn(q.id)} onClick={() => remove(q.id)} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
           </tbody>
         </table>
       </div>

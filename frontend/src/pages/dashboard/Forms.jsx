@@ -3,6 +3,8 @@ import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { Plus, Trash2, ClipboardList, ExternalLink, Eye, FileDown, ArrowLeft, GripVertical, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useBulkSelection } from "@/hooks/useBulkSelection";
+import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 
 const FIELD_TYPES = [
   { value: "section_heading", label: "Section heading (no input)" },
@@ -302,6 +304,7 @@ export default function Forms() {
     const url = `${window.location.origin}/forms`;
     navigator.clipboard?.writeText(url).then(() => toast.success("Public form URL copied — share with techs"), () => toast.info(url));
   };
+  const sel = useBulkSelection(submissions);
 
   if (editing) {
     return (
@@ -418,10 +421,32 @@ export default function Forms() {
         </div>
         </>
       ) : (
+        <div className="space-y-3">
+        <BulkDeleteBar
+          count={sel.count}
+          onClear={sel.clear}
+          selectedIds={sel.selectedIds}
+          resourcePath="/form-submissions"
+          noun="submission"
+          nounPlural="submissions"
+          testIdPrefix="submissions-bulk"
+          onDeleted={() => { sel.clear(); reload(); }}
+        />
         <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
           <table className="w-full text-sm">
             <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
               <tr>
+                <th className="p-4 w-10">
+                  <input
+                    type="checkbox"
+                    checked={sel.allVisibleSelected}
+                    ref={(el) => { if (el) el.indeterminate = !sel.allVisibleSelected && sel.someVisibleSelected; }}
+                    onChange={sel.toggleAll}
+                    className="accent-firefox-orange cursor-pointer"
+                    data-testid="submissions-select-all"
+                    aria-label="Select all submissions"
+                  />
+                </th>
                 <th className="p-4">Submitted</th>
                 <th className="p-4">Customer</th>
                 <th className="p-4">Form</th>
@@ -431,9 +456,21 @@ export default function Forms() {
             </thead>
             <tbody>
               {submissions.length === 0 ? (
-                <tr><td colSpan={5} className="p-10 text-center text-firefox-deep/55">No submissions yet.</td></tr>
-              ) : submissions.map((s) => (
-                <tr key={s.id} className="border-t border-firefox-deep/10" data-testid={`submission-row-${s.id}`}>
+                <tr><td colSpan={6} className="p-10 text-center text-firefox-deep/55">No submissions yet.</td></tr>
+              ) : submissions.map((s) => {
+                const checked = sel.isSelected(s.id);
+                return (
+                <tr key={s.id} className={`border-t border-firefox-deep/10 ${checked ? "bg-firefox-orange/[0.04]" : ""}`} data-testid={`submission-row-${s.id}`}>
+                  <td className="p-4">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => sel.toggle(s.id)}
+                      className="accent-firefox-orange cursor-pointer"
+                      data-testid={`submissions-select-${s.id}`}
+                      aria-label={`Select submission ${s.id}`}
+                    />
+                  </td>
                   <td className="p-4 font-mono text-xs text-firefox-deep">{(s.submitted_at || "").slice(0, 19).replace("T", " ")}</td>
                   <td className="p-4 font-semibold text-firefox-deep">{s.customer_name}</td>
                   <td className="p-4 text-firefox-deep/75">{s.form_title}</td>
@@ -451,9 +488,11 @@ export default function Forms() {
                     }} title="Delete" data-testid={`delete-submission-${s.id}`} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
+        </div>
         </div>
       )}
 

@@ -4,6 +4,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Plus, Trash2, Pencil, Send, ExternalLink, FileDown } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
+import { useBulkSelection } from "@/hooks/useBulkSelection";
+import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 
 const EMPTY = { customer_id: "", customer_name: "", customer_email: "", customer_phone: "", job_id: "", amount: 0, status: "unpaid", due_date: "", notes: "" };
 
@@ -65,6 +67,7 @@ export default function Invoices() {
       () => toast.info(url),
     );
   };
+  const sel = useBulkSelection(items);
 
   return (
     <div className="p-8 max-w-7xl mx-auto">
@@ -101,15 +104,50 @@ export default function Invoices() {
         </Dialog>
       </div>
 
+      <BulkDeleteBar
+        count={sel.count}
+        onClear={sel.clear}
+        selectedIds={sel.selectedIds}
+        resourcePath="/invoices"
+        noun="invoice"
+        nounPlural="invoices"
+        testIdPrefix="invoices-bulk"
+        onDeleted={() => { sel.clear(); load(); }}
+      />
       <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
-            <tr><th className="p-4">Invoice</th><th className="p-4">Customer</th><th className="p-4">Amount</th><th className="p-4">Due</th><th className="p-4">Status</th><th className="p-4 w-44"></th></tr>
+            <tr>
+              <th className="p-4 w-10">
+                <input
+                  type="checkbox"
+                  checked={sel.allVisibleSelected}
+                  ref={(el) => { if (el) el.indeterminate = !sel.allVisibleSelected && sel.someVisibleSelected; }}
+                  onChange={sel.toggleAll}
+                  className="accent-firefox-orange cursor-pointer"
+                  data-testid="invoices-select-all"
+                  aria-label="Select all invoices"
+                />
+              </th>
+              <th className="p-4">Invoice</th><th className="p-4">Customer</th><th className="p-4">Amount</th><th className="p-4">Due</th><th className="p-4">Status</th><th className="p-4 w-44"></th>
+            </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? <tr><td colSpan={6} className="p-8 text-center text-firefox-deep/55">No invoices yet.</td></tr> :
-              items.map((i) => (
-                <tr key={i.id} className="border-t border-firefox-deep/10">
+            {items.length === 0 ? <tr><td colSpan={7} className="p-8 text-center text-firefox-deep/55">No invoices yet.</td></tr> :
+              items.map((i) => {
+                const checked = sel.isSelected(i.id);
+                return (
+                <tr key={i.id} className={`border-t border-firefox-deep/10 ${checked ? "bg-firefox-orange/[0.04]" : ""}`}>
+                  <td className="p-4">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => sel.toggle(i.id)}
+                      className="accent-firefox-orange cursor-pointer"
+                      data-testid={`invoices-select-${i.id}`}
+                      aria-label={`Select invoice ${i.invoice_no || i.id}`}
+                    />
+                  </td>
                   <td className="p-4">
                     <div className="font-mono text-xs font-bold text-firefox-deep">{i.invoice_no || "—"}</div>
                     {i.kind && i.kind !== "standard" && (
@@ -138,7 +176,8 @@ export default function Invoices() {
                     <button data-testid={DASH.deleteBtn(i.id)} onClick={() => remove(i.id)} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
           </tbody>
         </table>
       </div>

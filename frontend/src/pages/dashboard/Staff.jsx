@@ -3,6 +3,8 @@ import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Plus, Trash2, Pencil, User } from "lucide-react";
 import { toast } from "sonner";
+import { useBulkSelection } from "@/hooks/useBulkSelection";
+import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 
 const COLORS = ["#FF7139", "#0060DF", "#16A34A", "#9333EA", "#DC2626", "#0891B2", "#CA8A04"];
 const EMPTY = { name: "", role: "Tech", email: "", phone: "", color: "#FF7139", active: true };
@@ -30,6 +32,7 @@ export default function Staff() {
 
   const startEdit = (s) => { setEditing(s); setForm({ ...EMPTY, ...s }); setOpen(true); };
   const remove = async (id) => { if (!window.confirm("Delete this staff member?")) return; await api.delete(`/staff/${id}`); toast.success("Deleted"); load(); };
+  const sel = useBulkSelection(items);
 
   return (
     <div className="p-8 max-w-7xl mx-auto">
@@ -66,14 +69,49 @@ export default function Staff() {
         </Dialog>
       </div>
 
+      <BulkDeleteBar
+        count={sel.count}
+        onClear={sel.clear}
+        selectedIds={sel.selectedIds}
+        resourcePath="/staff"
+        noun="staff member"
+        nounPlural="staff members"
+        testIdPrefix="staff-bulk"
+        onDeleted={() => { sel.clear(); load(); }}
+      />
+
       {items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-firefox-deep/20 bg-white p-10 text-center text-firefox-deep/55">
           No staff yet. Add your first crew member to start assigning work orders.
         </div>
       ) : (
+        <>
+          <div className="flex items-center gap-3 text-sm text-firefox-deep/65 mb-3">
+            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={sel.allVisibleSelected}
+                ref={(el) => { if (el) el.indeterminate = !sel.allVisibleSelected && sel.someVisibleSelected; }}
+                onChange={sel.toggleAll}
+                className="accent-firefox-orange cursor-pointer"
+                data-testid="staff-select-all"
+              />
+              Select all {items.length} staff
+            </label>
+          </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {items.map((s) => (
-            <article key={s.id} className="rounded-xl border border-firefox-deep/10 bg-white p-5 flex items-start gap-3">
+          {items.map((s) => {
+            const checked = sel.isSelected(s.id);
+            return (
+            <article key={s.id} className={`rounded-xl border bg-white p-5 flex items-start gap-3 transition ${checked ? "border-firefox-orange ring-1 ring-firefox-orange/30" : "border-firefox-deep/10"}`}>
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => sel.toggle(s.id)}
+                className="mt-2 accent-firefox-orange cursor-pointer"
+                data-testid={`staff-select-${s.id}`}
+                aria-label={`Select staff ${s.name}`}
+              />
               <div className="w-11 h-11 rounded-md flex items-center justify-center text-white" style={{ background: s.color }}>
                 <User size={18} />
               </div>
@@ -87,8 +125,10 @@ export default function Staff() {
                 <button onClick={() => remove(s.id)} className="p-1.5 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
+        </>
       )}
     </div>
   );
