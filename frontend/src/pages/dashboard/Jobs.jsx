@@ -233,17 +233,51 @@ export default function Jobs() {
         </div>
       </div>
 
+      <BulkDeleteBar
+        count={sel.count}
+        onClear={sel.clear}
+        selectedIds={sel.selectedIds}
+        resourcePath="/jobs"
+        noun="work order"
+        nounPlural="work orders"
+        testIdPrefix="jobs-bulk"
+        onDeleted={() => { sel.clear(); load(); }}
+      />
       <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
-            <tr><th className="p-4">Title</th><th className="p-4">Customer</th><th className="p-4">Scheduled</th><th className="p-4">Staff</th><th className="p-4">Recurrence</th><th className="p-4">Price</th><th className="p-4">Status</th><th className="p-4 w-28"></th></tr>
+            <tr>
+              <th className="p-4 w-10">
+                <input
+                  type="checkbox"
+                  checked={sel.allVisibleSelected}
+                  ref={(el) => { if (el) el.indeterminate = !sel.allVisibleSelected && sel.someVisibleSelected; }}
+                  onChange={sel.toggleAll}
+                  className="accent-firefox-orange cursor-pointer"
+                  data-testid="jobs-select-all"
+                  aria-label="Select all work orders"
+                />
+              </th>
+              <th className="p-4">Title</th><th className="p-4">Customer</th><th className="p-4">Scheduled</th><th className="p-4">Staff</th><th className="p-4">Recurrence</th><th className="p-4">Price</th><th className="p-4">Status</th><th className="p-4 w-28"></th>
+            </tr>
           </thead>
           <tbody>
-            {visible.length === 0 ? <tr><td colSpan={8} className="p-8 text-center text-firefox-deep/55">No work orders yet.</td></tr> :
+            {visible.length === 0 ? <tr><td colSpan={9} className="p-8 text-center text-firefox-deep/55">No work orders yet.</td></tr> :
               visible.map((j) => {
                 const occ = childrenByParent[j.id] || [];
+                const checked = sel.isSelected(j.id);
                 return (
-                  <tr key={j.id} className={`border-t border-firefox-deep/10 ${j.parent_job_id ? "bg-firefox-deep/[0.02]" : ""}`}>
+                  <tr key={j.id} className={`border-t border-firefox-deep/10 ${j.parent_job_id ? "bg-firefox-deep/[0.02]" : ""} ${checked ? "bg-firefox-orange/[0.04]" : ""}`}>
+                    <td className="p-4">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => sel.toggle(j.id)}
+                        className="accent-firefox-orange cursor-pointer"
+                        data-testid={`jobs-select-${j.id}`}
+                        aria-label={`Select work order ${j.title}`}
+                      />
+                    </td>
                     <td className="p-4 font-semibold text-firefox-deep">
                       {j.parent_job_id && <span className="text-firefox-deep/40 mr-1">↳</span>}
                       {j.title}
