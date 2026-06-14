@@ -1,0 +1,35 @@
+{
+  "summary": "Frontend-only testing for P2 per-city SEO pages (Simcoe Mobile Wash). Verified 18 city landing pages at /power-washing-{slug}, SEO meta (title/description/canonical/og), 2x JSON-LD scripts (LocalBusiness + BreadcrumbList), CTAs with ?city= pre-fill, Nearby section links, hyphenated slugs, homepage Service Area links, sitemap.xml, and robots.txt. 8/9 acceptance criteria fully pass. 1 issue found: invalid city slug does NOT redirect to home (React Router shows 'No routes matched location' because routes are enumerated and the CityPage component never renders for unknown slugs, so its <Navigate to='/' /> early-return is unreachable).",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "App.js routing for city pages",
+        "issue": "Visiting /power-washing-doesnotexist (or any unknown slug) does NOT redirect to '/'. It shows React Router warning 'No routes matched location /power-washing-doesnotexist' and renders nothing (blank route). The <Navigate to='/' replace /> inside CityPage.jsx is unreachable because routes are enumerated only for valid slugs in getAllCityPages(). User explicitly required this redirect.",
+        "selector": "URL /power-washing-doesnotexist",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Add a catch-all city route in App.js so unknown slugs hit CityPage and trigger its Navigate-to-home fallback. Example: add <Route path='/power-washing-:slug' element={<CityPage />} /> AFTER the enumerated routes (note: React Router v6 dynamic :slug DOES support full-segment params; the constraint cited was only for *partial* in-segment params like /power-washing-:slug being merged with prefix — but using a separate route with path='/power-washing-:slug' works and CityPage already reads useParams().slug). Alternatively add an explicit <Route path='/power-washing-*' element={<Navigate to='/' replace />} /> as a fallback catch-all.",
+    "Optional: add data-testid='hero-hook-paragraph' on the city hook <p> so future tests can assert unique per-city copy more cleanly."
+  ],
+  "critical_code_review_comments": [
+    "CityPage.jsx hard-codes SITE_ORIGIN = 'https://www.simcoemobilewash.com' — fine for canonical/og while in preview, but worth flagging if a multi-env config is later needed.",
+    "Nearby-cities matcher in CityPage.jsx uses substring matching (includes both directions). For 'Innisfil (across the lake)' in Georgina's nearby list this works, but a more explicit slug-based mapping in cities.js (nearby: ['innisfil', 'bradford']) would be more robust.",
+    "sitemap.xml is static — when new cities are added to /constants/cities.js it must be manually kept in sync. Consider generating it at build-time from CITIES.",
+    "robots.txt served in preview is the platform's default (Cloudflare content-signals), NOT the file in /app/frontend/public/robots.txt. Confirmed status 200; production will serve our custom file. Acceptable per request."
+  ],
+  "updated_files": [],
+  "success_rate": { "backend": "N/A (skipped)", "frontend": "89% (8/9 acceptance criteria pass)" },
+  "test_credentials": "None required (all routes public).",
+  "seed_data_creation": "None.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All city pages verified live at https://service-dispatch-50.preview.emergentagent.com/power-washing-{slug}. Confirmed: H1 contains city name, document.title is unique per city, meta description + canonical present, exactly 2 application/ld+json scripts (LocalBusiness + BreadcrumbList), data-testid='city-{slug}-cta-quote' and '-cta-quote-bottom' present, CTA navigates to /quote?city={Name}, nearby section has 2-5 links with data-testid='city-{slug}-nearby-{nearby-slug}', hyphenated slugs big-bay-point and bradford-west-gwillimbury work, homepage has 18 data-testid='service-area-link-{slug}' links and clicking 'Barrie' lands on /power-washing-barrie, /sitemap.xml returns 200 application/xml with exactly 20 <url> entries, /robots.txt returns 200 (platform-injected in preview, acceptable). ONLY FAILING ITEM: invalid slug does not redirect home — see action_items for fix.",
+  "rca of the issue": "App.js enumerates routes via getAllCityPages().map(...). Each route's element is <CityPage staticSlug={c.slug} />. For an unknown slug like 'doesnotexist', no route matches, so no component is mounted — React Router just logs 'No routes matched location' and renders nothing inside <Routes>. The early-return <Navigate to='/' replace /> in CityPage.jsx (line 16) is only reachable when a route matches and the component mounts, which never happens for unknown slugs. Fix: add a wildcard route after the enumerated ones, e.g. <Route path='/power-washing-:slug' element={<CityPage />} /> (this will match any /power-washing-X URL not already covered; CityPage will then read params.slug and Navigate-to-home for unknown slugs). Place this AFTER the enumerated routes so exact matches win. React Router v6 picks more specific routes first."
+}

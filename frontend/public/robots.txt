@@ -1,0 +1,14 @@
+# Simcoe Mobile Wash — robots
+User-agent: *
+Allow: /
+
+# Disallow private app paths (these are dashboards / public-only-via-token endpoints)
+Disallow: /dashboard
+Disallow: /login
+Disallow: /register
+Disallow: /invoice/
+Disallow: /estimate/
+Disallow: /quote/approve/
+Disallow: /forms
+
+Sitemap: https://www.simcoemobilewash.com/sitemap.xml

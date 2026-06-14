@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Home, Building2, ArrowLeft, ArrowRight, Check, Phone, Droplets, Mail, Sparkles, Square, Wind, Trees, Shrub } from "lucide-react";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
@@ -34,6 +34,9 @@ const Step = ({ n, label, active, done }) => (
 
 export default function Quote() {
   const nav = useNavigate();
+  const [searchParams] = useSearchParams();
+  const presetCity = searchParams.get("city");
+  const initialCity = presetCity && BIZ.cities.includes(presetCity) ? presetCity : BIZ.cities[0];
   const [pricing, setPricing] = useState(null);
   const [kind, setKind] = useState(null); // 'residential' | 'commercial'
   const [step, setStep] = useState(0); // 0=choose, 1=services, 2=property, 25=bundles, 3=contact, 4=result
@@ -43,7 +46,7 @@ export default function Quote() {
   const [bundleKey, setBundleKey] = useState(null);
   const [contact, setContact] = useState({
     first_name: "", last_name: "", email: "", phone: "",
-    street_address: "", city: BIZ.cities[0], postal_code: "", email_ok: true, notes: "",
+    street_address: "", city: initialCity, postal_code: "", email_ok: true, notes: "",
   });
   const [commercial, setCommercial] = useState({ company_name: "", building_sqft: "", frequency: "one-time" });
   const [submitting, setSubmitting] = useState(false);

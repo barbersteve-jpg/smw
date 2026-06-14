@@ -1,5 +1,7 @@
 import { MapPin, Phone } from "lucide-react";
+import { Link } from "react-router-dom";
 import { BIZ } from "@/constants/business";
+import { CITIES } from "@/constants/cities";
 
 export default function ServiceArea() {
   return (
@@ -24,12 +26,28 @@ export default function ServiceArea() {
         <div className="lg:col-span-7">
           <div className="rounded-2xl border border-firefox-deep/10 bg-white p-6">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {BIZ.cities.map((c) => (
-                <div key={c} className="flex items-center gap-2 text-firefox-deep">
-                  <MapPin size={14} className="text-firefox-orange shrink-0" />
-                  <span className="text-sm font-medium">{c}</span>
-                </div>
-              ))}
+              {CITIES.map((c) => {
+                const inner = (
+                  <>
+                    <MapPin size={14} className="text-firefox-orange shrink-0" />
+                    <span className="text-sm font-medium">{c.name}</span>
+                  </>
+                );
+                return c.hasContent ? (
+                  <Link
+                    key={c.slug}
+                    to={`/power-washing-${c.slug}`}
+                    data-testid={`service-area-link-${c.slug}`}
+                    className="flex items-center gap-2 text-firefox-deep hover:text-firefox-orange transition group"
+                  >
+                    {inner}
+                  </Link>
+                ) : (
+                  <div key={c.name} className="flex items-center gap-2 text-firefox-deep">
+                    {inner}
+                  </div>
+                );
+              })}
             </div>
           </div>
           <div className="mt-5 grid grid-cols-3 gap-4 text-center">

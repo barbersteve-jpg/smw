@@ -1,5 +1,6 @@
 import "@/App.css";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { HelmetProvider } from "react-helmet-async";
 import { AuthProvider } from "@/context/AuthContext";
 import { Toaster } from "@/components/ui/sonner";
 
@@ -12,6 +13,8 @@ import FormFiller from "@/pages/FormFiller";
 import PublicEstimate from "@/pages/PublicEstimate";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
+import CityPage from "@/pages/CityPage";
+import { getAllCityPages } from "@/constants/cities";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import Overview from "@/pages/dashboard/Overview";
@@ -32,6 +35,7 @@ import { EstimatesList, EstimateEditor } from "@/pages/dashboard/Estimates";
 function App() {
   return (
     <div className="App">
+      <HelmetProvider>
       <BrowserRouter>
         <AuthProvider>
           <Routes>
@@ -44,6 +48,9 @@ function App() {
             <Route path="/estimate/:id" element={<PublicEstimate />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
+            {getAllCityPages().map((c) => (
+              <Route key={c.slug} path={`/power-washing-${c.slug}`} element={<CityPage staticSlug={c.slug} />} />
+            ))}
 
             <Route element={<ProtectedRoute />}>
               <Route path="/dashboard" element={<DashboardLayout />}>
@@ -69,6 +76,7 @@ function App() {
           <Toaster richColors position="top-right" />
         </AuthProvider>
       </BrowserRouter>
+      </HelmetProvider>
     </div>
   );
 }
