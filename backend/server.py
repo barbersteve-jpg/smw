@@ -505,6 +505,7 @@ def _row_to_customer(row: Dict[str, str], owner_id: str) -> dict:
         "name": display,
         "first_name": first,
         "last_name": last,
+        "business_name": company,
         "email": email,
         "phone": mobile,
         "phone_alt": phone,
