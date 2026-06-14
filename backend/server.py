@@ -181,6 +181,7 @@ class CustomerIn(BaseModel):
     name: str
     first_name: Optional[str] = ""
     last_name: Optional[str] = ""
+    business_name: Optional[str] = ""   # company name for commercial/fleet customers
     email: Optional[str] = ""
     phone: Optional[str] = ""           # mobile (SMS-able)
     phone_alt: Optional[str] = ""       # other phone (landline)

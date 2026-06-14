@@ -15,6 +15,7 @@ import Login from "@/pages/Login";
 import Register from "@/pages/Register";
 import CityPage from "@/pages/CityPage";
 import { getAllCityPages } from "@/constants/cities";
+import { Navigate } from "react-router-dom";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import Overview from "@/pages/dashboard/Overview";
@@ -72,6 +73,8 @@ function App() {
                 <Route path="settings" element={<Settings />} />
               </Route>
             </Route>
+            {/* Global catch-all: unknown URL → home (covers /power-washing-{unknown-slug} too). */}
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <Toaster richColors position="top-right" />
         </AuthProvider>

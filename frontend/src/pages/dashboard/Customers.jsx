@@ -19,6 +19,7 @@ function newCustomer() {
     first_name: "",
     last_name: "",
     name: "",
+    business_name: "",
     email: "",
     phone: "",
     phone_alt: "",
@@ -106,7 +107,12 @@ function Editor({ initial, onClose, onSaved }) {
 
   const save = async (e) => {
     e.preventDefault();
-    if (!form.first_name.trim() && !form.last_name.trim() && !form.name.trim()) {
+    const isCom = form.kind === "commercial" || form.kind === "fleet";
+    if (isCom && !form.business_name.trim()) {
+      toast.error("Please enter a company name for commercial customers.");
+      return;
+    }
+    if (!form.first_name.trim() && !form.last_name.trim() && !form.name.trim() && !form.business_name.trim()) {
       toast.error("Please enter a contact name.");
       return;
     }
@@ -114,7 +120,7 @@ function Editor({ initial, onClose, onSaved }) {
     try {
       const payload = {
         ...form,
-        name: form.name || `${form.first_name} ${form.last_name}`.trim(),
+        name: form.name || `${form.first_name} ${form.last_name}`.trim() || form.business_name,
       };
       const { data } = form.id
         ? await api.put(`/customers/${form.id}`, payload)
@@ -166,7 +172,18 @@ function Editor({ initial, onClose, onSaved }) {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <Field label="Contact Name *">
+          {isFleetForm && (
+            <Field label="Company Name *" className="md:col-span-2">
+              <input
+                data-testid="company-name"
+                value={form.business_name || ""}
+                onChange={(e) => set("business_name", e.target.value)}
+                placeholder="e.g. Acme Logistics Inc."
+                className={inputCls}
+              />
+            </Field>
+          )}
+          <Field label={isFleetForm ? "Primary Contact Name *" : "Contact Name *"}>
             <div className="grid grid-cols-2 gap-2">
               <input data-testid="contact-first" value={form.first_name} onChange={(e) => set("first_name", e.target.value)} placeholder="First Name" className={inputCls} />
               <input data-testid="contact-last" value={form.last_name} onChange={(e) => set("last_name", e.target.value)} placeholder="Last Name" className={inputCls} />
@@ -375,7 +392,7 @@ function CustomersTable({ items, search, onEdit, onRemoveOne, onReload }) {
     const q = search.trim().toLowerCase();
     if (!q) return items;
     return items.filter((c) =>
-      [c.name, c.email, c.phone, c.phone_alt, c.billing_address?.city, c.group, ...(c.additional_contacts || []).flatMap((a) => [a.name, a.email])]
+      [c.name, c.business_name, c.email, c.phone, c.phone_alt, c.billing_address?.city, c.group, ...(c.additional_contacts || []).flatMap((a) => [a.name, a.email])]
         .some((v) => (v || "").toLowerCase().includes(q))
     );
   }, [items, search]);
@@ -436,8 +453,19 @@ function CustomersTable({ items, search, onEdit, onRemoveOne, onReload }) {
                     />
                   </td>
                   <td className="p-4">
-                    <div className="font-semibold text-firefox-deep">{c.name}</div>
-                    {c.email && <div className="text-xs text-firefox-deep/55">{c.email}</div>}
+                    {isCom && c.business_name ? (
+                      <>
+                        <div className="font-semibold text-firefox-deep inline-flex items-center gap-1.5">
+                          <Building2 size={13} className="text-firefox-blue shrink-0" /> {c.business_name}
+                        </div>
+                        <div className="text-xs text-firefox-deep/65 mt-0.5">{c.name}{c.email && <> · <span className="text-firefox-deep/55">{c.email}</span></>}</div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="font-semibold text-firefox-deep">{c.name}</div>
+                        {c.email && <div className="text-xs text-firefox-deep/55">{c.email}</div>}
+                      </>
+                    )}
                   </td>
                   <td className="p-4">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide inline-flex items-center gap-1 ${isCom ? "bg-firefox-blue/15 text-firefox-blue" : "bg-firefox-orange/15 text-firefox-orange"}`}>
