@@ -4,8 +4,8 @@ import pytest
 import requests
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://service-dispatch-50.preview.emergentagent.com").rstrip("/")
-ADMIN_EMAIL = "steve@simcoemobilewash.com"
-ADMIN_PASSWORD = "Harman68#"
+ADMIN_EMAIL = os.environ.get("TEST_ADMIN_EMAIL", "steve@simcoemobilewash.com")
+ADMIN_PASSWORD = os.environ.get("TEST_ADMIN_PASSWORD", "Harman68#")
 
 
 @pytest.fixture(scope="module")

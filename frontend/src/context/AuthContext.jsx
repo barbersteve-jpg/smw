@@ -45,7 +45,12 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
-    try { await api.post("/auth/logout"); } catch {}
+    try {
+      await api.post("/auth/logout");
+    } catch (err) {
+      // logout should never block the user — log for debugging and move on
+      console.warn("Logout request failed (continuing):", err?.message || err);
+    }
     localStorage.removeItem("access_token");
     setUser(false);
   };
