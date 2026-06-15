@@ -10,30 +10,35 @@ export default function Settings() {
   const [sms, setSms] = useState({ to: "", message: "" });
   const [email, setEmail] = useState({ to: "", subject: "", body: "" });
   const [deposit, setDeposit] = useState({ percent: 25, currency: "CAD", tax_rate: 0.13, hst_number: "", min_quote: 240, loaded: false });
+  const [savedHst, setSavedHst] = useState("");
 
   useEffect(() => {
     api.get("/pricing/config").then((r) => {
+      const hst = r.data.hst_number || "";
       setDeposit({
         percent: r.data.default_deposit_percent ?? 25,
         currency: r.data.currency || "CAD",
         tax_rate: r.data.tax_rate ?? 0.13,
-        hst_number: r.data.hst_number || "",
+        hst_number: hst,
         min_quote: r.data.min_quote ?? 240,
         loaded: true,
       });
+      setSavedHst(hst);
     }).catch(() => {});
   }, []);
 
   const saveDeposit = async (e) => {
     e.preventDefault();
     try {
-      await api.put("/pricing/config", {
+      const payload = {
         default_deposit_percent: parseFloat(deposit.percent) || 25,
         currency: deposit.currency,
         tax_rate: parseFloat(deposit.tax_rate) || 0.13,
         hst_number: (deposit.hst_number || "").trim(),
         min_quote: parseFloat(deposit.min_quote) || 0,
-      });
+      };
+      await api.put("/pricing/config", payload);
+      setSavedHst(payload.hst_number);
       toast.success("Payment settings saved");
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || "Could not save");
@@ -108,15 +113,33 @@ export default function Settings() {
           </label>
           <label className="text-xs font-bold uppercase tracking-widest text-firefox-deep/55 md:col-span-3">
             GST/HST Number
+            {savedHst ? (
+              <span
+                data-testid="hst-saved-badge"
+                className="ml-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 text-[10px] font-bold tracking-wide normal-case"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                On file: <span data-testid="hst-saved-value" className="font-mono">{savedHst}</span>
+              </span>
+            ) : (
+              <span className="ml-2 inline-block px-2 py-0.5 rounded-full bg-firefox-deep/10 text-firefox-deep/55 text-[10px] font-bold tracking-wide normal-case">
+                Not set
+              </span>
+            )}
+            {savedHst && deposit.hst_number.trim() !== savedHst && (
+              <span className="ml-2 inline-block px-2 py-0.5 rounded-full bg-firefox-orange/15 text-firefox-orange text-[10px] font-bold tracking-wide normal-case">
+                Unsaved changes
+              </span>
+            )}
             <input
               data-testid="hst-number-input"
               value={deposit.hst_number}
               onChange={(e) => setDeposit((s) => ({ ...s, hst_number: e.target.value }))}
               placeholder="e.g. 12345 6789 RT0001"
-              className="block mt-1 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 text-firefox-deep font-mono normal-case tracking-normal"
+              className="block mt-2 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 text-firefox-deep font-mono normal-case tracking-normal"
             />
             <span className="block mt-1 text-[11px] font-normal normal-case tracking-normal text-firefox-deep/55">
-              Printed on every invoice and estimate. Leave blank to omit.
+              Printed on every invoice, estimate and email signature. Leave blank to omit.
             </span>
           </label>
           <button data-testid="payments-save-btn" className="btn-primary md:col-span-3 py-2.5 rounded-md font-bold">Save payment settings</button>
