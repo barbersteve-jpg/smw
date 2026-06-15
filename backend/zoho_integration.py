@@ -1,0 +1,530 @@
+"""
+Zoho Books integration — one-way sync of customers, invoices, and payments
+from this dashboard into Zoho Books.
+
+OAuth 2.0 (authorization-code grant + offline refresh tokens). Tokens stored
+per-owner in MongoDB collection `zoho_connections`. Sync attempts logged to
+`zoho_sync_log` for visibility.
+
+Public surface used by server.py:
+    - register_routes(api, get_current_user, db)            → mounts /api/zoho/*
+    - schedule_customer_sync(background, owner_id, customer_id)
+    - schedule_invoice_sync(background, owner_id, invoice_id)
+    - schedule_payment_sync(background, owner_id, invoice_id)
+"""
+from __future__ import annotations
+
+import os
+import secrets
+from datetime import datetime, timezone, timedelta
+from typing import Any, Dict, List, Optional
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
+
+# ----------------------------- config -------------------------------------
+ZOHO_CLIENT_ID = os.environ.get("ZOHO_CLIENT_ID", "")
+ZOHO_CLIENT_SECRET = os.environ.get("ZOHO_CLIENT_SECRET", "")
+ZOHO_REDIRECT_URI = os.environ.get("ZOHO_REDIRECT_URI", "")
+ZOHO_REGION = (os.environ.get("ZOHO_REGION") or "com").lower().lstrip(".")
+ZOHO_ACCOUNTS_BASE = os.environ.get("ZOHO_ACCOUNTS_BASE", "https://accounts.zoho.com").rstrip("/")
+ZOHO_SCOPES = (
+    "ZohoBooks.contacts.ALL "
+    "ZohoBooks.invoices.ALL "
+    "ZohoBooks.customerpayments.CREATE "
+    "ZohoBooks.settings.READ"
+)
+
+# Ontario HST default
+HST_RATE = 13.0
+STATE_COOKIE = "zoho_oauth_state"
+
+
+def _books_base(region: str) -> str:
+    r = (region or "com").lower().lstrip(".")
+    if r == "au":
+        return "https://www.zohoapis.com.au/books/v3"
+    return f"https://www.zohoapis.{r}/books/v3"
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# ----------------------------- DB helpers ---------------------------------
+async def _log(db, *, owner_id: str, entity_type: str, entity_id: str, operation: str,
+               status: str, error: Optional[str] = None, details: Optional[dict] = None) -> None:
+    await db.zoho_sync_log.insert_one({
+        "id": secrets.token_hex(8),
+        "owner_id": owner_id,
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+        "operation": operation,
+        "status": status,
+        "error": (error or "")[:1000],
+        "details": details or {},
+        "attempted_at": _now().isoformat(),
+    })
+
+
+async def _get_conn(db, owner_id: str) -> Optional[dict]:
+    return await db.zoho_connections.find_one({"owner_id": owner_id})
+
+
+# ----------------------------- OAuth client -------------------------------
+class ZohoClient:
+    """Thin async wrapper over Zoho Books — handles base URL, header injection,
+    automatic refresh-on-401, single retry. Not multi-threaded — instantiate per request."""
+
+    def __init__(self, db, owner_id: str):
+        self.db = db
+        self.owner_id = owner_id
+        self._conn: Optional[dict] = None
+
+    async def _conn_or_die(self) -> dict:
+        if self._conn is None:
+            self._conn = await _get_conn(self.db, self.owner_id)
+        if not self._conn:
+            raise HTTPException(status_code=400, detail="Zoho Books not connected. Connect from Settings → Integrations.")
+        return self._conn
+
+    async def _refresh(self) -> dict:
+        conn = await self._conn_or_die()
+        refresh_token = conn.get("refresh_token")
+        if not refresh_token:
+            raise HTTPException(status_code=400, detail="Zoho refresh token missing — please reconnect.")
+        data = {
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+            "client_id": ZOHO_CLIENT_ID,
+            "client_secret": ZOHO_CLIENT_SECRET,
+        }
+        async with httpx.AsyncClient(timeout=30.0) as c:
+            r = await c.post(f"{ZOHO_ACCOUNTS_BASE}/oauth/v2/token", data=data)
+        if r.status_code != 200:
+            raise HTTPException(status_code=400, detail=f"Zoho token refresh failed: {r.text[:300]}")
+        td = r.json()
+        if "access_token" not in td:
+            raise HTTPException(status_code=400, detail=f"Zoho refresh response missing access_token: {td}")
+        new_access = td["access_token"]
+        expires_at = (_now() + timedelta(seconds=int(td.get("expires_in") or 3600))).isoformat()
+        await self.db.zoho_connections.update_one(
+            {"owner_id": self.owner_id},
+            {"$set": {"access_token": new_access, "expires_at": expires_at, "updated_at": _now().isoformat()}},
+        )
+        self._conn["access_token"] = new_access
+        self._conn["expires_at"] = expires_at
+        return self._conn
+
+    async def request(self, method: str, path: str, *, params: Optional[dict] = None,
+                      json: Optional[dict] = None) -> dict:
+        conn = await self._conn_or_die()
+        url = f"{_books_base(conn.get('region') or ZOHO_REGION)}{path}"
+        params = {**(params or {}), "organization_id": conn["organization_id"]}
+        headers = {"Authorization": f"Zoho-oauthtoken {conn['access_token']}"}
+
+        async with httpx.AsyncClient(timeout=45.0) as c:
+            r = await c.request(method, url, params=params, json=json, headers=headers)
+            if r.status_code == 401:
+                conn = await self._refresh()
+                headers["Authorization"] = f"Zoho-oauthtoken {conn['access_token']}"
+                r = await c.request(method, url, params=params, json=json, headers=headers)
+        if r.status_code >= 400:
+            raise HTTPException(status_code=r.status_code, detail=f"Zoho {method} {path} → {r.status_code}: {r.text[:400]}")
+        try:
+            return r.json()
+        except Exception:
+            return {}
+
+
+# ----------------------------- mapping ------------------------------------
+def _split_name(c: dict) -> tuple[str, str]:
+    f = (c.get("first_name") or "").strip()
+    last = (c.get("last_name") or "").strip()
+    if f or last:
+        return f, last
+    parts = (c.get("name") or "").strip().split(" ", 1)
+    return (parts[0] if parts else ""), (parts[1] if len(parts) > 1 else "")
+
+
+def build_contact_payload(c: dict) -> dict:
+    kind = (c.get("kind") or "residential").lower()
+    is_com = kind in ("commercial", "fleet")
+    biz = (c.get("business_name") or "").strip()
+    display = (c.get("name") or "").strip() or biz or "Customer"
+    first, last = _split_name(c)
+    addr = c.get("billing_address") or {}
+    billing = {
+        "address": (addr.get("street") or addr.get("street_address") or "")[:500],
+        "street2": (addr.get("suite") or "")[:200],
+        "city": addr.get("city") or "",
+        "state": addr.get("province") or addr.get("state") or "ON",
+        "zip": addr.get("postal_code") or addr.get("zip") or "",
+        "country": addr.get("country") or "Canada",
+    }
+    contact_persons: List[dict] = []
+    if first or last or c.get("email") or c.get("phone"):
+        contact_persons.append({
+            "first_name": first or display,
+            "last_name": last or "",
+            "email": c.get("email") or "",
+            "phone": c.get("phone") or "",
+            "is_primary_contact": True,
+        })
+    for ac in (c.get("additional_contacts") or [])[:10]:
+        nm = (ac.get("name") or "").strip()
+        if not (nm or ac.get("email")):
+            continue
+        ps = nm.split(" ", 1)
+        contact_persons.append({
+            "first_name": ps[0] if ps else "",
+            "last_name": ps[1] if len(ps) > 1 else "",
+            "email": ac.get("email") or "",
+            "phone": ac.get("phone") or "",
+            "designation": ac.get("role") or "",
+            "is_primary_contact": False,
+        })
+    payload = {
+        "contact_name": biz if is_com and biz else display,
+        "company_name": biz or (display if is_com else ""),
+        "contact_type": "customer",
+        "customer_sub_type": "business" if is_com else "individual",
+        "billing_address": billing,
+        "shipping_address": billing,
+        "contact_persons": contact_persons,
+    }
+    if c.get("notes"):
+        payload["notes"] = c["notes"][:500]
+    return {k: v for k, v in payload.items() if v not in (None, "", [])}
+
+
+def build_invoice_payload(inv: dict, *, zoho_contact_id: str) -> dict:
+    """Convert our invoice doc → Zoho Books invoice payload. Our invoices are
+    single-amount (no line items in the model), so we represent them as a single
+    line. HST is 13% in Ontario (zoho will split tax + subtotal)."""
+    amount = float(inv.get("amount") or 0)
+    # Our `amount` is the gross. Zoho wants pre-tax `rate` + a tax_percentage.
+    # Subtotal = amount / 1.13, rounded to 2 dp.
+    rate = round(amount / (1 + HST_RATE / 100.0), 2) if amount > 0 else 0.0
+    desc = (
+        inv.get("title")
+        or inv.get("description")
+        or f"{(inv.get('kind') or 'standard').title()} invoice"
+        or "Power washing service"
+    )
+    line_items = [{
+        "name": desc[:100],
+        "description": desc[:500],
+        "quantity": 1,
+        "rate": rate,
+        "tax_percentage": HST_RATE,
+    }]
+    payload: Dict[str, Any] = {
+        "customer_id": zoho_contact_id,
+        "line_items": line_items,
+        "reference_number": inv.get("invoice_no") or "",
+    }
+    if inv.get("due_date"):
+        payload["due_date"] = inv["due_date"]
+    if inv.get("created_at"):
+        payload["date"] = inv["created_at"][:10]
+    if inv.get("notes"):
+        payload["notes"] = inv["notes"][:500]
+    return payload
+
+
+# ----------------------------- sync actions -------------------------------
+async def _ensure_customer_synced(db, owner_id: str, customer: dict) -> str:
+    """Get-or-create Zoho contact for the given customer. Returns Zoho contact_id."""
+    if customer.get("zoho_contact_id"):
+        return customer["zoho_contact_id"]
+    client = ZohoClient(db, owner_id)
+    resp = await client.request("POST", "/contacts", json=build_contact_payload(customer))
+    cid = (resp.get("contact") or {}).get("contact_id", "")
+    if not cid:
+        raise HTTPException(status_code=502, detail=f"Zoho create contact returned no id: {resp}")
+    await db.customers.update_one({"id": customer["id"]}, {"$set": {"zoho_contact_id": cid}})
+    await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer["id"],
+               operation="create", status="success", details={"zoho_contact_id": cid})
+    return cid
+
+
+async def sync_customer(db, owner_id: str, customer_id: str) -> None:
+    if not await _get_conn(db, owner_id):
+        return  # silently skip if not connected
+    c = await db.customers.find_one({"id": customer_id, "owner_id": owner_id})
+    if not c:
+        return
+    client = ZohoClient(db, owner_id)
+    try:
+        if c.get("zoho_contact_id"):
+            await client.request("PUT", f"/contacts/{c['zoho_contact_id']}",
+                                 json=build_contact_payload(c))
+            await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
+                       operation="update", status="success")
+        else:
+            resp = await client.request("POST", "/contacts", json=build_contact_payload(c))
+            cid = (resp.get("contact") or {}).get("contact_id", "")
+            if cid:
+                await db.customers.update_one({"id": customer_id}, {"$set": {"zoho_contact_id": cid}})
+            await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
+                       operation="create", status="success", details={"zoho_contact_id": cid})
+    except HTTPException as e:
+        await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
+                   operation="upsert", status="failed", error=str(e.detail))
+    except Exception as e:  # noqa: BLE001
+        await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
+                   operation="upsert", status="failed", error=f"{type(e).__name__}: {e}")
+
+
+async def sync_invoice(db, owner_id: str, invoice_id: str) -> None:
+    if not await _get_conn(db, owner_id):
+        return
+    inv = await db.invoices.find_one({"id": invoice_id, "owner_id": owner_id})
+    if not inv:
+        return
+    try:
+        # Find or sync the customer first
+        customer = None
+        if inv.get("customer_id"):
+            customer = await db.customers.find_one({"id": inv["customer_id"], "owner_id": owner_id})
+        if not customer:
+            # Create a lightweight customer doc just-in-time so Zoho has a contact
+            customer = {
+                "id": f"adhoc-{invoice_id}",
+                "owner_id": owner_id,
+                "name": inv.get("customer_name") or "Unknown",
+                "email": inv.get("customer_email") or "",
+                "phone": inv.get("customer_phone") or "",
+                "kind": "residential",
+                "billing_address": {},
+            }
+        zoho_contact_id = await _ensure_customer_synced(db, owner_id, customer)
+        client = ZohoClient(db, owner_id)
+        payload = build_invoice_payload(inv, zoho_contact_id=zoho_contact_id)
+        if inv.get("zoho_invoice_id"):
+            await client.request("PUT", f"/invoices/{inv['zoho_invoice_id']}", json=payload)
+            op = "update"
+        else:
+            resp = await client.request("POST", "/invoices", json=payload)
+            zid = (resp.get("invoice") or {}).get("invoice_id", "")
+            if zid:
+                await db.invoices.update_one({"id": invoice_id}, {"$set": {"zoho_invoice_id": zid}})
+            op = "create"
+        await _log(db, owner_id=owner_id, entity_type="invoice", entity_id=invoice_id,
+                   operation=op, status="success")
+    except HTTPException as e:
+        await _log(db, owner_id=owner_id, entity_type="invoice", entity_id=invoice_id,
+                   operation="upsert", status="failed", error=str(e.detail))
+    except Exception as e:  # noqa: BLE001
+        await _log(db, owner_id=owner_id, entity_type="invoice", entity_id=invoice_id,
+                   operation="upsert", status="failed", error=f"{type(e).__name__}: {e}")
+
+
+async def sync_payment(db, owner_id: str, invoice_id: str) -> None:
+    """When an invoice is marked paid here, create a `customerpayments` record in
+    Zoho applied against the corresponding invoice."""
+    if not await _get_conn(db, owner_id):
+        return
+    inv = await db.invoices.find_one({"id": invoice_id, "owner_id": owner_id})
+    if not inv:
+        return
+    if not inv.get("zoho_invoice_id"):
+        # Push the invoice first, then come back for the payment.
+        await sync_invoice(db, owner_id, invoice_id)
+        inv = await db.invoices.find_one({"id": invoice_id, "owner_id": owner_id}) or inv
+    if not inv.get("zoho_invoice_id"):
+        await _log(db, owner_id=owner_id, entity_type="payment", entity_id=invoice_id,
+                   operation="mark_paid", status="skipped",
+                   error="Invoice has no zoho_invoice_id after sync attempt")
+        return
+    customer = None
+    if inv.get("customer_id"):
+        customer = await db.customers.find_one({"id": inv["customer_id"]})
+    contact_id = (customer or {}).get("zoho_contact_id")
+    if not contact_id:
+        await _log(db, owner_id=owner_id, entity_type="payment", entity_id=invoice_id,
+                   operation="mark_paid", status="skipped", error="No Zoho contact id")
+        return
+    amount = float(inv.get("amount") or 0)
+    date = (inv.get("paid_at") or inv.get("created_at") or _now().isoformat())[:10]
+    payload = {
+        "customer_id": contact_id,
+        "payment_mode": "stripe" if inv.get("stripe_session_id") else "cash",
+        "amount": amount,
+        "date": date,
+        "invoices": [{"invoice_id": inv["zoho_invoice_id"], "amount_applied": amount}],
+    }
+    try:
+        client = ZohoClient(db, owner_id)
+        await client.request("POST", "/customerpayments", json=payload)
+        await _log(db, owner_id=owner_id, entity_type="payment", entity_id=invoice_id,
+                   operation="mark_paid", status="success")
+    except HTTPException as e:
+        await _log(db, owner_id=owner_id, entity_type="payment", entity_id=invoice_id,
+                   operation="mark_paid", status="failed", error=str(e.detail))
+    except Exception as e:  # noqa: BLE001
+        await _log(db, owner_id=owner_id, entity_type="payment", entity_id=invoice_id,
+                   operation="mark_paid", status="failed", error=f"{type(e).__name__}: {e}")
+
+
+# Helpers used by server.py to schedule from inside request handlers.
+def schedule_customer_sync(background: BackgroundTasks, db, owner_id: str, customer_id: str) -> None:
+    if not ZOHO_CLIENT_ID:
+        return
+    background.add_task(sync_customer, db, owner_id, customer_id)
+
+
+def schedule_invoice_sync(background: BackgroundTasks, db, owner_id: str, invoice_id: str) -> None:
+    if not ZOHO_CLIENT_ID:
+        return
+    background.add_task(sync_invoice, db, owner_id, invoice_id)
+
+
+def schedule_payment_sync(background: BackgroundTasks, db, owner_id: str, invoice_id: str) -> None:
+    if not ZOHO_CLIENT_ID:
+        return
+    background.add_task(sync_payment, db, owner_id, invoice_id)
+
+
+# ----------------------------- routes -------------------------------------
+def register_routes(api, get_current_user, db):  # noqa: ANN001
+    router = APIRouter(prefix="/zoho", tags=["zoho"])
+
+    @router.get("/status")
+    async def status(user: dict = Depends(get_current_user)):
+        conn = await _get_conn(db, user["id"])
+        if not conn:
+            return {"connected": False, "region": ZOHO_REGION}
+        last = await db.zoho_sync_log.find_one(
+            {"owner_id": user["id"]}, sort=[("attempted_at", -1)], projection={"_id": 0}
+        )
+        # Counts of success/failed in last 24h
+        cutoff = (_now() - timedelta(hours=24)).isoformat()
+        success = await db.zoho_sync_log.count_documents({"owner_id": user["id"], "status": "success", "attempted_at": {"$gte": cutoff}})
+        failed = await db.zoho_sync_log.count_documents({"owner_id": user["id"], "status": "failed", "attempted_at": {"$gte": cutoff}})
+        return {
+            "connected": True,
+            "organization_id": conn.get("organization_id"),
+            "region": conn.get("region") or ZOHO_REGION,
+            "expires_at": conn.get("expires_at"),
+            "connected_at": conn.get("created_at"),
+            "last_sync": last,
+            "last_24h": {"success": success, "failed": failed},
+        }
+
+    @router.get("/logs")
+    async def logs(user: dict = Depends(get_current_user), limit: int = 50):
+        cur = db.zoho_sync_log.find({"owner_id": user["id"]}).sort("attempted_at", -1).limit(min(limit, 200))
+        return [{**d, "_id": None} for d in await cur.to_list(length=200) if (d.pop("_id", None) or True)]
+
+    @router.get("/oauth/start")
+    async def oauth_start(response: Response, user: dict = Depends(get_current_user)):
+        if not ZOHO_CLIENT_ID or not ZOHO_REDIRECT_URI:
+            raise HTTPException(status_code=400, detail="Zoho is not configured on this server (missing ZOHO_CLIENT_ID).")
+        state = secrets.token_urlsafe(24)
+        # Persist state on user (single-owner — store on the user doc)
+        await db.users.update_one({"id": user["id"]}, {"$set": {"zoho_oauth_state": state}})
+        params = {
+            "response_type": "code",
+            "client_id": ZOHO_CLIENT_ID,
+            "scope": ZOHO_SCOPES,
+            "redirect_uri": ZOHO_REDIRECT_URI,
+            "access_type": "offline",
+            "prompt": "consent",
+            "state": state,
+        }
+        return {"auth_url": f"{ZOHO_ACCOUNTS_BASE}/oauth/v2/auth?{urlencode(params)}"}
+
+    @router.get("/oauth/callback")
+    async def oauth_callback(request: Request, code: Optional[str] = None,
+                             state: Optional[str] = None, error: Optional[str] = None):
+        # Zoho hits this URL via browser redirect — we can't auth via session here
+        # (browser cookie auth is gated by /api/auth/me), so we trust the `state`
+        # token we stamped on the user. Look up the user by that state.
+        front = (os.environ.get("FRONTEND_URL") or "/").rstrip("/")
+        if error:
+            return RedirectResponse(f"{front}/dashboard/settings?zoho_error={error}")
+        if not (code and state):
+            return RedirectResponse(f"{front}/dashboard/settings?zoho_error=missing_code_or_state")
+        user = await db.users.find_one({"zoho_oauth_state": state})
+        if not user:
+            return RedirectResponse(f"{front}/dashboard/settings?zoho_error=invalid_state")
+
+        data = {
+            "grant_type": "authorization_code",
+            "client_id": ZOHO_CLIENT_ID,
+            "client_secret": ZOHO_CLIENT_SECRET,
+            "redirect_uri": ZOHO_REDIRECT_URI,
+            "code": code,
+        }
+        async with httpx.AsyncClient(timeout=30.0) as c:
+            r = await c.post(f"{ZOHO_ACCOUNTS_BASE}/oauth/v2/token", data=data)
+        if r.status_code != 200:
+            return RedirectResponse(f"{front}/dashboard/settings?zoho_error=token_exchange_failed")
+        td = r.json()
+        if "access_token" not in td:
+            err = (td.get("error") or "no_token")[:80]
+            return RedirectResponse(f"{front}/dashboard/settings?zoho_error={err}")
+        access_token = td["access_token"]
+        refresh_token = td.get("refresh_token")
+        expires_at = (_now() + timedelta(seconds=int(td.get("expires_in") or 3600))).isoformat()
+
+        # Fetch the user's organizations (need org_id for every subsequent call)
+        async with httpx.AsyncClient(timeout=30.0) as c:
+            org_resp = await c.get(
+                f"{_books_base(ZOHO_REGION)}/organizations",
+                headers={"Authorization": f"Zoho-oauthtoken {access_token}"},
+            )
+        org_id = ""
+        org_name = ""
+        if org_resp.status_code == 200:
+            orgs = (org_resp.json() or {}).get("organizations") or []
+            if orgs:
+                org_id = orgs[0].get("organization_id", "")
+                org_name = orgs[0].get("name", "")
+        if not org_id:
+            return RedirectResponse(f"{front}/dashboard/settings?zoho_error=no_organization")
+
+        await db.zoho_connections.update_one(
+            {"owner_id": user["id"]},
+            {
+                "$set": {
+                    "owner_id": user["id"],
+                    "access_token": access_token,
+                    "refresh_token": refresh_token,
+                    "expires_at": expires_at,
+                    "organization_id": org_id,
+                    "organization_name": org_name,
+                    "region": ZOHO_REGION,
+                    "updated_at": _now().isoformat(),
+                },
+                "$setOnInsert": {"created_at": _now().isoformat()},
+            },
+            upsert=True,
+        )
+        await db.users.update_one({"id": user["id"]}, {"$unset": {"zoho_oauth_state": ""}})
+        return RedirectResponse(f"{front}/dashboard/settings?zoho_connected=1")
+
+    @router.post("/disconnect")
+    async def disconnect(user: dict = Depends(get_current_user)):
+        await db.zoho_connections.delete_one({"owner_id": user["id"]})
+        return {"ok": True}
+
+    @router.post("/test-sync")
+    async def test_sync(user: dict = Depends(get_current_user)):
+        """Push one recent customer to Zoho as a connection smoke-test."""
+        c = await db.customers.find_one({"owner_id": user["id"]})
+        if not c:
+            raise HTTPException(status_code=400, detail="No customers to test with.")
+        await sync_customer(db, user["id"], c["id"])
+        latest = await db.zoho_sync_log.find_one(
+            {"owner_id": user["id"], "entity_id": c["id"]},
+            sort=[("attempted_at", -1)],
+            projection={"_id": 0},
+        )
+        return {"ok": True, "log": latest}
+
+    api.include_router(router)

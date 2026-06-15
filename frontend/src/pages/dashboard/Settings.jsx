@@ -3,6 +3,7 @@ import { useAuth } from "@/context/AuthContext";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { DASH } from "@/constants/testIds";
+import ZohoIntegrationCard from "@/components/dashboard/ZohoIntegrationCard";
 
 export default function Settings() {
   const { user } = useAuth();
@@ -69,6 +70,8 @@ export default function Settings() {
           <div><div className="label-eyebrow text-firefox-deep/55">Plan</div><div className="mt-1 font-medium uppercase">{user?.plan}</div></div>
         </div>
       </section>
+
+      <ZohoIntegrationCard />
 
       <section className="rounded-xl border border-firefox-deep/10 bg-white p-6 mt-6">
         <h3 className="font-display font-bold text-lg text-firefox-deep">Payments</h3>

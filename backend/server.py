@@ -32,6 +32,12 @@ from estimate_pdf import build_estimate_pdf
 from form_pdf import build_form_submission_pdf
 from invoice_pdf import build_invoice_pdf
 from notifications import send_sms_safe, send_email_with_attachment
+from zoho_integration import (
+    register_routes as register_zoho_routes,
+    schedule_customer_sync,
+    schedule_invoice_sync,
+    schedule_payment_sync,
+)
 
 
 SMW_LOGO_URL = "https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/8uvslvfw_SMW%20trunk%20sm-Photoroom.png"
@@ -421,7 +427,7 @@ def _normalize_customer_payload(doc: dict) -> dict:
 
 
 @api.post("/customers")
-async def create_customer(body: CustomerIn, user: dict = Depends(get_current_user)):
+async def create_customer(body: CustomerIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     doc = body.model_dump()
     doc = _normalize_customer_payload(doc)
     doc["id"] = str(uuid.uuid4())
@@ -429,10 +435,11 @@ async def create_customer(body: CustomerIn, user: dict = Depends(get_current_use
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
     await db.customers.insert_one(doc)
     doc.pop("_id", None)
+    schedule_customer_sync(background, db, user["id"], doc["id"])
     return doc
 
 @api.put("/customers/{customer_id}")
-async def update_customer(customer_id: str, body: CustomerIn, user: dict = Depends(get_current_user)):
+async def update_customer(customer_id: str, body: CustomerIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     payload = _normalize_customer_payload(body.model_dump())
     res = await db.customers.update_one(
         {"id": customer_id, "owner_id": user["id"]},
@@ -441,6 +448,7 @@ async def update_customer(customer_id: str, body: CustomerIn, user: dict = Depen
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Not found")
     doc = await db.customers.find_one({"id": customer_id}, {"_id": 0})
+    schedule_customer_sync(background, db, user["id"], customer_id)
     return doc
 
 @api.delete("/customers/{customer_id}")
@@ -1110,7 +1118,7 @@ async def list_invoices(user: dict = Depends(get_current_user)):
 
 
 @api.post("/invoices")
-async def create_invoice(body: InvoiceIn, user: dict = Depends(get_current_user)):
+async def create_invoice(body: InvoiceIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     doc = body.model_dump()
     doc["id"] = str(uuid.uuid4())
     doc["owner_id"] = user["id"]
@@ -1132,10 +1140,11 @@ async def create_invoice(body: InvoiceIn, user: dict = Depends(get_current_user)
             doc["customer_phone"] = doc.get("customer_phone") or lead.get("phone", "")
     await db.invoices.insert_one(doc)
     doc.pop("_id", None)
+    schedule_invoice_sync(background, db, user["id"], doc["id"])
     return doc
 
 @api.put("/invoices/{iid}")
-async def update_invoice(iid: str, body: InvoiceIn, user: dict = Depends(get_current_user)):
+async def update_invoice(iid: str, body: InvoiceIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     existing = await db.invoices.find_one({"id": iid, "owner_id": user["id"]})
     if not existing:
         raise HTTPException(status_code=404, detail="Not found")
@@ -1147,6 +1156,7 @@ async def update_invoice(iid: str, body: InvoiceIn, user: dict = Depends(get_cur
     res = await db.invoices.update_one({"id": iid, "owner_id": user["id"]}, {"$set": data})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Not found")
+    schedule_invoice_sync(background, db, user["id"], iid)
     return await db.invoices.find_one({"id": iid}, {"_id": 0})
 
 @api.delete("/invoices/{iid}")
@@ -1788,6 +1798,10 @@ async def _mark_invoice_paid(invoice: dict, background: Optional[BackgroundTasks
     )
     if background is not None:
         background.add_task(_send_owner_email, f"Payment received — ${amt:.2f} ({invoice.get('customer_name','')})", html)
+    # Mirror to Zoho Books (if connected)
+    owner_id = invoice.get("owner_id")
+    if owner_id and background is not None:
+        schedule_payment_sync(background, db, owner_id, invoice["id"])
     return invoice
 
 
@@ -2735,6 +2749,7 @@ async def delete_lead(lead_id: str, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 # ---------------------------- Include router & CORS ----------------------------
+register_zoho_routes(api, get_current_user, db)
 app.include_router(api)
 
 app.add_middleware(
