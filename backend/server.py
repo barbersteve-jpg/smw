@@ -42,9 +42,17 @@ from zoho_integration import (
 
 SMW_LOGO_URL = "https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/8uvslvfw_SMW%20trunk%20sm-Photoroom.png"
 
+# Cached HST number — refreshed on startup and on every PUT /pricing/config so
+# that the sync `_email_signature()` can include it without a DB round-trip.
+_HST_CACHE: Dict[str, str] = {"value": ""}
+
 
 def _email_signature() -> str:
     """Branded signature block appended to every outbound customer/owner email."""
+    hst_line = (
+        f'<div style="font-size:11px;color:#6B7280;margin-top:3px">GST/HST: {_HST_CACHE["value"]}</div>'
+        if _HST_CACHE.get("value") else ""
+    )
     return f"""
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:28px;border-top:1px solid #E5E7EB;padding-top:18px;width:100%;font-family:-apple-system,Segoe UI,Arial,sans-serif">
       <tr>
@@ -60,6 +68,7 @@ def _email_signature() -> str:
             <a href="mailto:info@simcoemobilewash.com" style="color:#0060DF;text-decoration:none;font-weight:600">info@simcoemobilewash.com</a>
           </div>
           <div style="font-size:11px;color:#9CA3AF;margin-top:6px">Serving Simcoe County, Muskoka &amp; York Region since 2012</div>
+          {hst_line}
         </td>
       </tr>
     </table>
@@ -2190,6 +2199,8 @@ async def update_pricing_config(payload: Dict[str, Any], user: dict = Depends(re
                 raise HTTPException(status_code=400, detail=f"Bundle '{b.get('label', b.get('key'))}' references unknown service keys: {unknown}")
 
     await db.pricing_config.update_one({"id": "default"}, {"$set": allowed}, upsert=True)
+    if "hst_number" in allowed:
+        _HST_CACHE["value"] = (allowed.get("hst_number") or "").strip()
     return await get_pricing_doc()
 
 
@@ -2783,6 +2794,13 @@ async def startup():
     await db.jobs.create_index([("owner_id", 1)])
     await db.quotes.create_index([("owner_id", 1)])
     await db.invoices.create_index([("owner_id", 1)])
+
+    # Hydrate HST cache so email signatures include the right number
+    try:
+        cfg = await db.pricing_config.find_one({"id": "default"}, {"hst_number": 1}) or {}
+        _HST_CACHE["value"] = (cfg.get("hst_number") or "").strip()
+    except Exception as e:
+        logging.warning(f"HST cache hydrate failed: {e}")
 
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@bluecollariq.com")
     admin_password = os.environ.get("ADMIN_PASSWORD", "Admin@12345")
