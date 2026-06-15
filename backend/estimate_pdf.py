@@ -37,7 +37,6 @@ INK = colors.HexColor("#111827")
 
 SMW_BUSINESS = {
     "name": "Simcoe Mobile Wash",
-    "tax_number": "GST/HST: 12345 6789 RT0001",
     "address_l1": "Simcoe County, Muskoka & York Region",
     "address_l2": "Barrie, ON",
     "email": "info@simcoemobilewash.com",
@@ -75,7 +74,7 @@ def _addr_lines(addr: Dict[str, Any] | None) -> List[str]:
     return out
 
 
-def build_estimate_pdf(est: Dict[str, Any]) -> bytes:
+def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "") -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,

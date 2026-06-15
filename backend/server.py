@@ -1230,8 +1230,10 @@ async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{invoice['id']}?token={invoice['public_token']}" if frontend else ""
     subj = f"Simcoe Mobile Wash {('Deposit ' if invoice.get('kind')=='deposit' else 'Prepayment ' if invoice.get('kind')=='prepay' else '')}invoice {invoice.get('invoice_no','')} — ${float(invoice.get('amount') or 0):.2f}"
+    pricing = await get_pricing_doc()
+    hst_no = (pricing.get("hst_number") or "").strip()
     try:
-        pdf_bytes = build_invoice_pdf(invoice, pay_url=pay_url)
+        pdf_bytes = build_invoice_pdf(invoice, pay_url=pay_url, hst_number=hst_no)
     except Exception as e:
         logging.warning(f"Invoice PDF build failed: {e}")
         pdf_bytes = None
@@ -1260,7 +1262,8 @@ async def admin_invoice_pdf(iid: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Invoice not found")
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{iid}?token={inv.get('public_token','')}" if (frontend and inv.get("public_token")) else ""
-    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url)
+    pricing = await get_pricing_doc()
+    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip())
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1275,7 +1278,8 @@ async def public_invoice_pdf(iid: str, token: str):
         raise HTTPException(status_code=404, detail="Invoice not found")
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{iid}?token={token}" if frontend else ""
-    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url)
+    pricing = await get_pricing_doc()
+    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip())
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1521,7 +1525,8 @@ async def send_estimate(eid: str, background: BackgroundTasks, user: dict = Depe
     phone = (est.get("customer_snapshot") or {}).get("phone") or ""
     if email:
         try:
-            pdf_bytes = build_estimate_pdf(est)
+            pricing = await get_pricing_doc()
+            pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip())
         except Exception as e:
             logging.warning(f"Estimate PDF generation failed: {e}")
             pdf_bytes = None
@@ -1545,7 +1550,8 @@ async def admin_estimate_pdf(eid: str, user: dict = Depends(get_current_user)):
     doc = await db.estimates.find_one({"id": eid, "owner_id": user["id"]}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Estimate not found")
-    pdf_bytes = build_estimate_pdf(doc)
+    pricing = await get_pricing_doc()
+    pdf_bytes = build_estimate_pdf(doc, hst_number=(pricing.get("hst_number") or "").strip())
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1602,7 +1608,8 @@ async def get_public_estimate_pdf(eid: str, token: str):
     est = await db.estimates.find_one({"id": eid}, {"_id": 0})
     if not est or est.get("public_token") != token:
         raise HTTPException(status_code=404, detail="Estimate not found")
-    pdf_bytes = build_estimate_pdf(est)
+    pricing = await get_pricing_doc()
+    pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip())
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -2064,6 +2071,7 @@ DEFAULT_PRICING_DOC = {
     "id": "default",
     "currency": "CAD",
     "tax_rate": 0.13,
+    "hst_number": "",
     "min_quote": 240.0,
     "default_deposit_percent": 25.0,
     "services": DEFAULT_SERVICES,
@@ -2167,7 +2175,7 @@ async def get_pricing_config():
 
 @api.put("/pricing/config")
 async def update_pricing_config(payload: Dict[str, Any], user: dict = Depends(require_admin)):
-    allowed = {k: v for k, v in payload.items() if k in {"currency", "tax_rate", "min_quote", "default_deposit_percent", "services", "bundles"}}
+    allowed = {k: v for k, v in payload.items() if k in {"currency", "tax_rate", "hst_number", "min_quote", "default_deposit_percent", "services", "bundles"}}
 
     # Validate bundle service_keys reference real services
     if "bundles" in allowed and allowed["bundles"]:

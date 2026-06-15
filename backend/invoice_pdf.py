@@ -32,7 +32,6 @@ INK = colors.HexColor("#111827")
 
 SMW = {
     "name": "Simcoe Mobile Wash",
-    "tax_number": "GST/HST: 12345 6789 RT0001",
     "address_l1": "Simcoe County, Muskoka & York Region",
     "address_l2": "Barrie, ON",
     "email": "info@simcoemobilewash.com",
@@ -74,7 +73,7 @@ def _addr_lines(addr: Optional[Dict[str, Any]]) -> List[str]:
     return out
 
 
-def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "") -> bytes:
+def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = "") -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,
@@ -134,12 +133,15 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "") -> bytes:
     from_block = [
         Paragraph("FROM", label),
         Paragraph(f"<b>{SMW['name']}</b>", value),
-        Paragraph(SMW["tax_number"], sub),
+    ]
+    if hst_number:
+        from_block.append(Paragraph(f"GST/HST: {hst_number}", sub))
+    from_block.extend([
         Paragraph(SMW["address_l1"], sub),
         Paragraph(SMW["address_l2"], sub),
         Paragraph(SMW["email"], sub),
         Paragraph(SMW["phone"], sub),
-    ]
+    ])
     to_block = [
         Paragraph("BILL TO", label),
         Paragraph(f"<b>{inv.get('customer_name') or '—'}</b>", value),
