@@ -73,7 +73,16 @@ def _addr_lines(addr: Optional[Dict[str, Any]]) -> List[str]:
     return out
 
 
-def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = "") -> bytes:
+def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = "",
+                      branding: Optional[Dict[str, Any]] = None) -> bytes:
+    """Build the invoice PDF. `branding` overrides the SMW defaults so
+    multi-tenant deployments can re-skin the document without code changes."""
+    SMW_LOCAL = {**SMW, **(branding or {})}
+    SMW_LOCAL["name"] = SMW_LOCAL.get("name") or SMW["name"]
+    SMW_LOCAL["address_l1"] = SMW_LOCAL.get("address_l1") or SMW["address_l1"]
+    SMW_LOCAL["address_l2"] = SMW_LOCAL.get("address_l2") or SMW["address_l2"]
+    SMW_LOCAL["email"] = SMW_LOCAL.get("email") or SMW["email"]
+    SMW_LOCAL["phone"] = SMW_LOCAL.get("phone") or SMW["phone"]
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,
@@ -83,7 +92,7 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
         topMargin=0.55 * inch,
         bottomMargin=0.55 * inch,
         title=f"Invoice {inv.get('invoice_no','')}",
-        author=SMW["name"],
+        author=SMW_LOCAL["name"],
     )
     styles = getSampleStyleSheet()
     sub = ParagraphStyle("sub", parent=styles["Normal"], textColor=MUTED, fontSize=9, leading=11)
@@ -99,7 +108,7 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
     kind = (inv.get("kind") or "standard").lower()
     header_title = KIND_LABEL.get(kind, "INVOICE")
     logo = smw_logo(height_inches=0.75)
-    brand_para = Paragraph(f"<b>{SMW['name'].upper()}</b>", ParagraphStyle("hl", parent=styles["Normal"], textColor=ORANGE, fontSize=12, leading=15, fontName="Helvetica-Bold"))
+    brand_para = Paragraph(f"<b>{SMW_LOCAL['name'].upper()}</b>", ParagraphStyle("hl", parent=styles["Normal"], textColor=ORANGE, fontSize=12, leading=15, fontName="Helvetica-Bold"))
     left_cell = Table([[logo, brand_para]], colWidths=[0.75 * inch, 2.85 * inch], style=TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
@@ -132,15 +141,15 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
     # ---- FROM / TO ----
     from_block = [
         Paragraph("FROM", label),
-        Paragraph(f"<b>{SMW['name']}</b>", value),
+        Paragraph(f"<b>{SMW_LOCAL['name']}</b>", value),
     ]
     if hst_number:
         from_block.append(Paragraph(f"GST/HST: {hst_number}", sub))
     from_block.extend([
-        Paragraph(SMW["address_l1"], sub),
-        Paragraph(SMW["address_l2"], sub),
-        Paragraph(SMW["email"], sub),
-        Paragraph(SMW["phone"], sub),
+        Paragraph(SMW_LOCAL["address_l1"], sub),
+        Paragraph(SMW_LOCAL["address_l2"], sub),
+        Paragraph(SMW_LOCAL["email"], sub),
+        Paragraph(SMW_LOCAL["phone"], sub),
     ])
     to_block = [
         Paragraph("BILL TO", label),
@@ -236,7 +245,7 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
     story.append(Paragraph("Credit card · Debit · e-Transfer (info@simcoemobilewash.com) · Cash on completion.", body))
     story.append(Spacer(1, 20))
     story.append(Paragraph(
-        f"<font color='#9CA3AF'>{SMW['name']} · {SMW['phone']} · {SMW['email']}</font>",
+        f"<font color='#9CA3AF'>{SMW_LOCAL['name']} · {SMW_LOCAL['phone']} · {SMW_LOCAL['email']}</font>",
         ParagraphStyle("ft", parent=sub, alignment=1),
     ))
 

@@ -38,6 +38,14 @@ from zoho_integration import (
     schedule_invoice_sync,
     schedule_payment_sync,
 )
+from tenant import (
+    DEFAULT_TENANT_ID,
+    ensure_default_tenant,
+    stamp_existing_records,
+    get_active_tenant,
+    render_branding,
+    register_routes as register_tenant_routes,
+)
 
 
 SMW_LOGO_URL = "https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/8uvslvfw_SMW%20trunk%20sm-Photoroom.png"
@@ -46,28 +54,43 @@ SMW_LOGO_URL = "https://customer-assets.emergentagent.com/job_service-dispatch-5
 # that the sync `_email_signature()` can include it without a DB round-trip.
 _HST_CACHE: Dict[str, str] = {"value": ""}
 
+# Cached branding for the default tenant — populated on startup and on every
+# PUT /tenants/{id}. Lets the sync `_email_signature()` swap branding per
+# tenant without async DB hits. Phase 2 will key this by active_tenant_id.
+_BRANDING_CACHE: Dict[str, Dict[str, str]] = {}
 
-def _email_signature() -> str:
+
+def _email_signature(tenant_id: str = "smw") -> str:
     """Branded signature block appended to every outbound customer/owner email."""
+    b = _BRANDING_CACHE.get(tenant_id) or _BRANDING_CACHE.get("smw") or {}
+    name = b.get("name") or "Simcoe Mobile Wash"
+    tagline = b.get("tagline") or "Hot &amp; Cold Water Power Washing"
+    phone = b.get("phone") or "705-431-6653"
+    phone_e164 = b.get("phone_e164") or "+17054316653"
+    email = b.get("email") or "info@simcoemobilewash.com"
+    logo = b.get("logo_url") or SMW_LOGO_URL
+    serving = b.get("serving_since") or "2012"
+    region_blurb = "Serving Simcoe County, Muskoka &amp; York Region"
+    hst_value = b.get("hst_number") or _HST_CACHE.get("value") or ""
     hst_line = (
-        f'<div style="font-size:11px;color:#6B7280;margin-top:3px">GST/HST: {_HST_CACHE["value"]}</div>'
-        if _HST_CACHE.get("value") else ""
+        f'<div style="font-size:11px;color:#6B7280;margin-top:3px">GST/HST: {hst_value}</div>'
+        if hst_value else ""
     )
     return f"""
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:28px;border-top:1px solid #E5E7EB;padding-top:18px;width:100%;font-family:-apple-system,Segoe UI,Arial,sans-serif">
       <tr>
         <td valign="middle" style="width:72px;padding-right:14px">
-          <img src="{SMW_LOGO_URL}" alt="Simcoe Mobile Wash" width="60" height="60" style="display:block;border-radius:10px">
+          <img src="{logo}" alt="{name}" width="60" height="60" style="display:block;border-radius:10px">
         </td>
         <td valign="middle" style="color:#0A192F">
-          <div style="font-weight:800;font-size:14px;color:#0A192F">Simcoe Mobile Wash</div>
-          <div style="font-size:12px;color:#6B7280;margin-top:2px">Hot &amp; Cold Water Power Washing</div>
+          <div style="font-weight:800;font-size:14px;color:#0A192F">{name}</div>
+          <div style="font-size:12px;color:#6B7280;margin-top:2px">{tagline}</div>
           <div style="font-size:12px;color:#0A192F;margin-top:4px">
-            <a href="tel:+17054316653" style="color:#0A192F;text-decoration:none;font-weight:600">705-431-6653</a>
+            <a href="tel:{phone_e164}" style="color:#0A192F;text-decoration:none;font-weight:600">{phone}</a>
             &nbsp;·&nbsp;
-            <a href="mailto:info@simcoemobilewash.com" style="color:#0060DF;text-decoration:none;font-weight:600">info@simcoemobilewash.com</a>
+            <a href="mailto:{email}" style="color:#0060DF;text-decoration:none;font-weight:600">{email}</a>
           </div>
-          <div style="font-size:11px;color:#9CA3AF;margin-top:6px">Serving Simcoe County, Muskoka &amp; York Region since 2012</div>
+          <div style="font-size:11px;color:#9CA3AF;margin-top:6px">{region_blurb} since {serving}</div>
           {hst_line}
         </td>
       </tr>
@@ -441,6 +464,7 @@ async def create_customer(body: CustomerIn, background: BackgroundTasks, user: d
     doc = _normalize_customer_payload(doc)
     doc["id"] = str(uuid.uuid4())
     doc["owner_id"] = user["id"]
+    doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
     await db.customers.insert_one(doc)
     doc.pop("_id", None)
@@ -663,6 +687,7 @@ async def submit_public_form(customer_id: str, body: FormSubmissionIn, backgroun
         "tech_email": (body.tech_email or "").strip(),
         "data": body.data or {},
         "submitted_at": datetime.now(timezone.utc).isoformat(),
+        "tenant_id": DEFAULT_TENANT_ID,
     }
     await db.form_submissions.insert_one(submission)
     submission.pop("_id", None)
@@ -899,6 +924,7 @@ async def create_job(body: JobIn, user: dict = Depends(get_current_user)):
     doc = _normalize_job_address(doc, customer)
     doc["id"] = str(uuid.uuid4())
     doc["owner_id"] = user["id"]
+    doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
     doc["parent_job_id"] = None
     await db.jobs.insert_one(doc)
@@ -907,6 +933,7 @@ async def create_job(body: JobIn, user: dict = Depends(get_current_user)):
     if children:
         for c in children:
             c["owner_id"] = user["id"]
+            c["tenant_id"] = doc["tenant_id"]
             c["created_at"] = datetime.now(timezone.utc).isoformat()
         await db.jobs.insert_many(children)
     doc.pop("_id", None)
@@ -931,6 +958,7 @@ async def update_job(job_id: str, body: JobIn, user: dict = Depends(get_current_
         if children:
             for c in children:
                 c["owner_id"] = user["id"]
+                c["tenant_id"] = updated.get("tenant_id") or DEFAULT_TENANT_ID
                 c["created_at"] = datetime.now(timezone.utc).isoformat()
             await db.jobs.insert_many(children)
 
@@ -1085,6 +1113,7 @@ async def create_quote(body: QuoteIn, user: dict = Depends(get_current_user)):
     doc = body.model_dump()
     doc["id"] = str(uuid.uuid4())
     doc["owner_id"] = user["id"]
+    doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
     await db.quotes.insert_one(doc)
     doc.pop("_id", None)
@@ -1131,6 +1160,7 @@ async def create_invoice(body: InvoiceIn, background: BackgroundTasks, user: dic
     doc = body.model_dump()
     doc["id"] = str(uuid.uuid4())
     doc["owner_id"] = user["id"]
+    doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
     doc["public_token"] = secrets.token_urlsafe(24)
     doc["invoice_no"] = await _next_invoice_no()
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
@@ -1234,6 +1264,18 @@ def _customer_invoice_html(*, invoice: dict, pay_url: str) -> str:
     """
 
 
+async def _branding_for(doc: Optional[dict] = None) -> dict:
+    """Resolve the tenant branding dict for a given record. Uses the doc's
+    tenant_id if present, otherwise falls back to the default SMW tenant."""
+    tid = (doc or {}).get("tenant_id") or DEFAULT_TENANT_ID
+    cached = _BRANDING_CACHE.get(tid)
+    if cached:
+        return cached
+    fresh = await render_branding(db, tid)
+    _BRANDING_CACHE[tid] = fresh
+    return fresh
+
+
 async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
     """Email + SMS the customer with the public Pay-now link. Best-effort."""
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
@@ -1241,8 +1283,9 @@ async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
     subj = f"Simcoe Mobile Wash {('Deposit ' if invoice.get('kind')=='deposit' else 'Prepayment ' if invoice.get('kind')=='prepay' else '')}invoice {invoice.get('invoice_no','')} — ${float(invoice.get('amount') or 0):.2f}"
     pricing = await get_pricing_doc()
     hst_no = (pricing.get("hst_number") or "").strip()
+    branding = await _branding_for(invoice)
     try:
-        pdf_bytes = build_invoice_pdf(invoice, pay_url=pay_url, hst_number=hst_no)
+        pdf_bytes = build_invoice_pdf(invoice, pay_url=pay_url, hst_number=hst_no, branding=branding)
     except Exception as e:
         logging.warning(f"Invoice PDF build failed: {e}")
         pdf_bytes = None
@@ -1272,7 +1315,8 @@ async def admin_invoice_pdf(iid: str, user: dict = Depends(get_current_user)):
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{iid}?token={inv.get('public_token','')}" if (frontend and inv.get("public_token")) else ""
     pricing = await get_pricing_doc()
-    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip())
+    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
+                                  branding=await _branding_for(inv))
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1288,7 +1332,8 @@ async def public_invoice_pdf(iid: str, token: str):
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{iid}?token={token}" if frontend else ""
     pricing = await get_pricing_doc()
-    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip())
+    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
+                                  branding=await _branding_for(inv))
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1375,6 +1420,7 @@ async def create_item(body: ItemIn, user: dict = Depends(get_current_user)):
     doc = body.model_dump()
     doc["id"] = str(uuid.uuid4())
     doc["owner_id"] = user["id"]
+    doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
     await db.items.insert_one(doc)
     doc.pop("_id", None)
@@ -1497,6 +1543,7 @@ async def get_estimate(eid: str, user: dict = Depends(get_current_user)):
 @api.post("/estimates")
 async def create_estimate(body: EstimateIn, user: dict = Depends(get_current_user)):
     doc = await _build_estimate_doc(body, user["id"])
+    doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
     await db.estimates.insert_one(doc)
     doc.pop("_id", None)
     return doc
@@ -1508,6 +1555,7 @@ async def update_estimate(eid: str, body: EstimateIn, user: dict = Depends(get_c
     if not existing:
         raise HTTPException(status_code=404, detail="Estimate not found")
     doc = await _build_estimate_doc(body, user["id"], existing=existing)
+    doc["tenant_id"] = existing.get("tenant_id") or DEFAULT_TENANT_ID
     await db.estimates.replace_one({"id": eid, "owner_id": user["id"]}, doc)
     return await db.estimates.find_one({"id": eid}, {"_id": 0})
 
@@ -1535,7 +1583,8 @@ async def send_estimate(eid: str, background: BackgroundTasks, user: dict = Depe
     if email:
         try:
             pricing = await get_pricing_doc()
-            pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip())
+            pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip(),
+                                           branding=await _branding_for(est))
         except Exception as e:
             logging.warning(f"Estimate PDF generation failed: {e}")
             pdf_bytes = None
@@ -1560,7 +1609,8 @@ async def admin_estimate_pdf(eid: str, user: dict = Depends(get_current_user)):
     if not doc:
         raise HTTPException(status_code=404, detail="Estimate not found")
     pricing = await get_pricing_doc()
-    pdf_bytes = build_estimate_pdf(doc, hst_number=(pricing.get("hst_number") or "").strip())
+    pdf_bytes = build_estimate_pdf(doc, hst_number=(pricing.get("hst_number") or "").strip(),
+                                   branding=await _branding_for(doc))
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1618,7 +1668,8 @@ async def get_public_estimate_pdf(eid: str, token: str):
     if not est or est.get("public_token") != token:
         raise HTTPException(status_code=404, detail="Estimate not found")
     pricing = await get_pricing_doc()
-    pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip())
+    pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip(),
+                                   branding=await _branding_for(est))
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -2768,7 +2819,13 @@ async def delete_lead(lead_id: str, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 # ---------------------------- Include router & CORS ----------------------------
+async def _refresh_tenant_branding_cache(tenant_id: str) -> None:
+    _BRANDING_CACHE[tenant_id] = await render_branding(db, tenant_id)
+
+
 register_zoho_routes(api, get_current_user, db)
+register_tenant_routes(api, get_current_user, require_admin, db,
+                       on_tenant_changed=_refresh_tenant_branding_cache)
 app.include_router(api)
 
 app.add_middleware(
@@ -2801,6 +2858,21 @@ async def startup():
         _HST_CACHE["value"] = (cfg.get("hst_number") or "").strip()
     except Exception as e:
         logging.warning(f"HST cache hydrate failed: {e}")
+
+    # ---- Multi-tenancy (Phase 1) ----
+    # Seed default SMW tenant + stamp existing records with tenant_id
+    try:
+        await ensure_default_tenant(db)
+        counts = await stamp_existing_records(db)
+        non_zero = {k: v for k, v in counts.items() if v}
+        if non_zero:
+            logging.info("Tenant migration stamped: %s", non_zero)
+        # Hydrate branding cache for every known tenant
+        async for tenant in db.tenants.find({}, {"_id": 0}):
+            _BRANDING_CACHE[tenant["id"]] = await render_branding(db, tenant["id"])
+        logging.info("Branding cache hydrated for %d tenant(s)", len(_BRANDING_CACHE))
+    except Exception as e:
+        logging.warning(f"Tenant migration skipped: {e}")
 
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@bluecollariq.com")
     admin_password = os.environ.get("ADMIN_PASSWORD", "Admin@12345")

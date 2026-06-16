@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import io
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
@@ -74,7 +74,14 @@ def _addr_lines(addr: Dict[str, Any] | None) -> List[str]:
     return out
 
 
-def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "") -> bytes:
+def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "",
+                       branding: Optional[Dict[str, Any]] = None) -> bytes:
+    SMW_BUSINESS_LOCAL = {**SMW_BUSINESS, **(branding or {})}
+    SMW_BUSINESS_LOCAL["name"] = SMW_BUSINESS_LOCAL.get("name") or SMW_BUSINESS["name"]
+    SMW_BUSINESS_LOCAL["address_l1"] = SMW_BUSINESS_LOCAL.get("address_l1") or SMW_BUSINESS["address_l1"]
+    SMW_BUSINESS_LOCAL["address_l2"] = SMW_BUSINESS_LOCAL.get("address_l2") or SMW_BUSINESS["address_l2"]
+    SMW_BUSINESS_LOCAL["email"] = SMW_BUSINESS_LOCAL.get("email") or SMW_BUSINESS["email"]
+    SMW_BUSINESS_LOCAL["phone"] = SMW_BUSINESS_LOCAL.get("phone") or SMW_BUSINESS["phone"]
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,
@@ -84,7 +91,7 @@ def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "") -> bytes:
         topMargin=0.55 * inch,
         bottomMargin=0.55 * inch,
         title=f"Estimate {est.get('estimate_no', '')}",
-        author=SMW_BUSINESS["name"],
+        author=SMW_BUSINESS_LOCAL["name"],
     )
 
     styles = getSampleStyleSheet()
@@ -99,7 +106,7 @@ def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "") -> bytes:
 
     # ---- Header band ----
     logo = smw_logo(height_inches=0.75)
-    brand_para = Paragraph(f"<b>{SMW_BUSINESS['name'].upper()}</b>", ParagraphStyle("hl", parent=styles["Normal"], textColor=ORANGE, fontSize=12, leading=15, fontName="Helvetica-Bold"))
+    brand_para = Paragraph(f"<b>{SMW_BUSINESS_LOCAL['name'].upper()}</b>", ParagraphStyle("hl", parent=styles["Normal"], textColor=ORANGE, fontSize=12, leading=15, fontName="Helvetica-Bold"))
     if logo is not None:
         header_left = Table([[logo, brand_para]], colWidths=[0.75 * inch, 2.85 * inch], style=TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -134,13 +141,16 @@ def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "") -> bytes:
     cust_addr = cust.get("billing_address") or {}
     from_block = [
         Paragraph("FROM", label),
-        Paragraph(f"<b>{SMW_BUSINESS['name']}</b>", value),
-        Paragraph(SMW_BUSINESS["tax_number"], sub),
-        Paragraph(SMW_BUSINESS["address_l1"], sub),
-        Paragraph(SMW_BUSINESS["address_l2"], sub),
-        Paragraph(SMW_BUSINESS["email"], sub),
-        Paragraph(SMW_BUSINESS["phone"], sub),
+        Paragraph(f"<b>{SMW_BUSINESS_LOCAL['name']}</b>", value),
     ]
+    if hst_number:
+        from_block.append(Paragraph(f"GST/HST: {hst_number}", sub))
+    from_block.extend([
+        Paragraph(SMW_BUSINESS_LOCAL["address_l1"], sub),
+        Paragraph(SMW_BUSINESS_LOCAL["address_l2"], sub),
+        Paragraph(SMW_BUSINESS_LOCAL["email"], sub),
+        Paragraph(SMW_BUSINESS_LOCAL["phone"], sub),
+    ])
     to_lines = [
         Paragraph("TO", label),
         Paragraph(f"<b>{cust.get('name') or est.get('customer_name') or '—'}</b>", value),
@@ -283,7 +293,7 @@ def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "") -> bytes:
     story.append(sig_table)
     story.append(Spacer(1, 24))
     story.append(Paragraph(
-        f"<font color='#9CA3AF'>{SMW_BUSINESS['name']} · {SMW_BUSINESS['phone']} · {SMW_BUSINESS['email']}</font>",
+        f"<font color='#9CA3AF'>{SMW_BUSINESS_LOCAL['name']} · {SMW_BUSINESS_LOCAL['phone']} · {SMW_BUSINESS_LOCAL['email']}</font>",
         ParagraphStyle("ft", parent=sub, alignment=1),
     ))
 
