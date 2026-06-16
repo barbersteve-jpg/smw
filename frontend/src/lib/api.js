@@ -12,6 +12,8 @@ export const api = axios.create({
 api.interceptors.request.use((cfg) => {
   const t = localStorage.getItem("access_token");
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
+  const tid = localStorage.getItem("active_tenant_id");
+  if (tid) cfg.headers["X-Tenant-Id"] = tid;
   return cfg;
 });
 

@@ -2,6 +2,7 @@ import "@/App.css";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
 import { AuthProvider } from "@/context/AuthContext";
+import { TenantProvider } from "@/context/TenantContext";
 import { Toaster } from "@/components/ui/sonner";
 
 import Landing from "@/pages/Landing";
@@ -39,6 +40,7 @@ function App() {
       <HelmetProvider>
       <BrowserRouter>
         <AuthProvider>
+          <TenantProvider>
           <Routes>
             <Route path="/" element={<Landing />} />
             <Route path="/quote" element={<Quote />} />
@@ -77,6 +79,7 @@ function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <Toaster richColors position="top-right" />
+          </TenantProvider>
         </AuthProvider>
       </BrowserRouter>
       </HelmetProvider>

@@ -175,16 +175,42 @@ async def get_current_user(request: Request) -> dict:
         user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
+        # Resolve active tenant — prefer X-Tenant-Id header, then user.active_tenant_id,
+        # then DEFAULT_TENANT_ID. Reject if user lacks access.
+        header_tid = request.headers.get("X-Tenant-Id", "").strip()
+        allowed = user.get("tenant_ids") or [DEFAULT_TENANT_ID]
+        if header_tid and header_tid in allowed:
+            user["active_tenant_id"] = header_tid
+        else:
+            user["active_tenant_id"] = user.get("active_tenant_id") or allowed[0] or DEFAULT_TENANT_ID
         return user
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
+
+def _scope(user: dict, extra: Optional[dict] = None) -> dict:
+    """Build a Mongo filter that scopes by both owner_id and active tenant.
+    Use this for tenant-aware LIST queries."""
+    f = {"owner_id": user["id"], "tenant_id": user.get("active_tenant_id") or DEFAULT_TENANT_ID}
+    if extra:
+        f.update(extra)
+    return f
+
 async def require_admin(user: dict = Depends(get_current_user)) -> dict:
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin only")
     return user
+
+async def _set_active_tenant_route(payload: dict, user: dict) -> dict:
+    """Persist the user's active tenant. Called by /api/users/me/active-tenant."""
+    target = (payload or {}).get("tenant_id") or ""
+    allowed = user.get("tenant_ids") or [DEFAULT_TENANT_ID]
+    if target not in allowed:
+        raise HTTPException(status_code=403, detail="No access to that tenant")
+    await db.users.update_one({"id": user["id"]}, {"$set": {"active_tenant_id": target}})
+    return {"ok": True, "active_tenant_id": target}
 
 # ---------------------------- Models ----------------------------
 class RegisterRequest(BaseModel):
@@ -758,7 +784,7 @@ def _form_submission_email_html(submission: dict) -> str:
 # ---------------------------- Admin: form submissions ----------------------------
 @api.get("/form-submissions")
 async def list_form_submissions(user: dict = Depends(get_current_user), customer_id: Optional[str] = None):
-    q: Dict[str, Any] = {"owner_id": user["id"]}
+    q = _scope(user)
     if customer_id:
         q["customer_id"] = customer_id
     docs = await db.form_submissions.find(q, {"_id": 0, "form_snapshot": 0}).sort("submitted_at", -1).to_list(500)
@@ -878,7 +904,7 @@ async def _purge_future_children(parent_id: str, owner_id: str):
 
 @api.get("/jobs")
 async def list_jobs(user: dict = Depends(get_current_user)):
-    docs = await db.jobs.find({"owner_id": user["id"]}, {"_id": 0}).sort("scheduled_at", 1).to_list(2000)
+    docs = await db.jobs.find(_scope(user), {"_id": 0}).sort("scheduled_at", 1).to_list(2000)
     return docs
 
 def _format_job_address(job: dict) -> str:
@@ -1106,7 +1132,7 @@ async def owner_approve_lead(lead_id: str, user: dict = Depends(require_admin)):
 # ---------------------------- Quotes ----------------------------
 @api.get("/quotes")
 async def list_quotes(user: dict = Depends(get_current_user)):
-    return await db.quotes.find({"owner_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    return await db.quotes.find(_scope(user), {"_id": 0}).sort("created_at", -1).to_list(1000)
 
 @api.post("/quotes")
 async def create_quote(body: QuoteIn, user: dict = Depends(get_current_user)):
@@ -1152,7 +1178,7 @@ async def _next_invoice_no() -> str:
 
 @api.get("/invoices")
 async def list_invoices(user: dict = Depends(get_current_user)):
-    return await db.invoices.find({"owner_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    return await db.invoices.find(_scope(user), {"_id": 0}).sort("created_at", -1).to_list(1000)
 
 
 @api.post("/invoices")
@@ -1412,7 +1438,7 @@ async def request_lead_payment(lead_id: str, body: PaymentRequestIn, background:
 # ---------------------------- Items catalog ----------------------------
 @api.get("/items")
 async def list_items(user: dict = Depends(get_current_user)):
-    return await db.items.find({"owner_id": user["id"]}, {"_id": 0}).sort("name", 1).to_list(2000)
+    return await db.items.find(_scope(user), {"_id": 0}).sort("name", 1).to_list(2000)
 
 
 @api.post("/items")
@@ -1529,7 +1555,7 @@ async def _build_estimate_doc(body: EstimateIn, user_id: str, existing: Optional
 
 @api.get("/estimates")
 async def list_estimates(user: dict = Depends(get_current_user)):
-    return await db.estimates.find({"owner_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    return await db.estimates.find(_scope(user), {"_id": 0}).sort("created_at", -1).to_list(1000)
 
 
 @api.get("/estimates/{eid}")
@@ -1898,12 +1924,13 @@ async def public_invoice_payment_status(iid: str, token: str, session_id: str, r
 # ---------------------------- Dashboard ----------------------------
 @api.get("/dashboard/overview")
 async def dashboard_overview(user: dict = Depends(get_current_user)):
-    customers = await db.customers.count_documents({"owner_id": user["id"]})
-    jobs_total = await db.jobs.count_documents({"owner_id": user["id"]})
-    jobs_upcoming = await db.jobs.count_documents({"owner_id": user["id"], "status": "scheduled"})
-    jobs_completed = await db.jobs.count_documents({"owner_id": user["id"], "status": "completed"})
+    base = _scope(user)
+    customers = await db.customers.count_documents(base)
+    jobs_total = await db.jobs.count_documents(_scope(user))
+    jobs_upcoming = await db.jobs.count_documents(_scope(user, {"status": "scheduled"}))
+    jobs_completed = await db.jobs.count_documents(_scope(user, {"status": "completed"}))
 
-    invoices = await db.invoices.find({"owner_id": user["id"]}, {"_id": 0}).to_list(2000)
+    invoices = await db.invoices.find(_scope(user), {"_id": 0}).to_list(2000)
     revenue_paid = sum(float(i.get("amount", 0)) for i in invoices if i.get("status") == "paid")
     revenue_outstanding = sum(float(i.get("amount", 0)) for i in invoices if i.get("status") in ("unpaid", "overdue"))
 
@@ -2800,7 +2827,10 @@ async def demo_request(body: DemoRequestIn):
 # ---------------------------- Admin: Leads ----------------------------
 @api.get("/leads")
 async def list_leads(user: dict = Depends(get_current_user)):
-    docs = await db.demo_requests.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    docs = await db.demo_requests.find(
+        {"tenant_id": user.get("active_tenant_id") or DEFAULT_TENANT_ID},
+        {"_id": 0}
+    ).sort("created_at", -1).to_list(2000)
     return docs
 
 @api.patch("/leads/{lead_id}")
@@ -2826,6 +2856,13 @@ async def _refresh_tenant_branding_cache(tenant_id: str) -> None:
 register_zoho_routes(api, get_current_user, db)
 register_tenant_routes(api, get_current_user, require_admin, db,
                        on_tenant_changed=_refresh_tenant_branding_cache)
+
+
+@api.put("/users/me/active-tenant")
+async def set_active_tenant(payload: dict, user: dict = Depends(get_current_user)):
+    return await _set_active_tenant_route(payload, user)
+
+
 app.include_router(api)
 
 app.add_middleware(
