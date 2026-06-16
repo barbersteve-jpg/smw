@@ -460,7 +460,7 @@ async def refresh_token(request: Request, response: Response):
 # ---------------------------- Customers CRUD ----------------------------
 @api.get("/customers")
 async def list_customers(user: dict = Depends(get_current_user)):
-    docs = await db.customers.find({"owner_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(20000)
+    docs = await db.customers.find(_scope(user), {"_id": 0}).sort("created_at", -1).to_list(20000)
     return docs
 
 def _normalize_customer_payload(doc: dict) -> dict:
@@ -606,7 +606,7 @@ async def import_customers(file: UploadFile = File(...), user: dict = Depends(ge
     if not reader.fieldnames or "Display Name" not in reader.fieldnames:
         raise HTTPException(status_code=400, detail="Unrecognized CSV format — expected a Markate customer export with a 'Display Name' column.")
 
-    existing = await db.customers.find({"owner_id": user["id"]}, {"_id": 0, "email": 1, "name": 1}).to_list(20000)
+    existing = await db.customers.find(_scope(user), {"_id": 0, "email": 1, "name": 1}).to_list(20000)
     seen_emails = {(c.get("email") or "").strip().lower() for c in existing if (c.get("email") or "").strip()}
     seen_names = {(c.get("name") or "").strip().lower() for c in existing if (c.get("name") or "").strip()}
 
@@ -831,7 +831,7 @@ async def download_form_submission_pdf(sid: str, user: dict = Depends(get_curren
 # ---------------------------- Staff (Resources) ----------------------------
 @api.get("/staff")
 async def list_staff(user: dict = Depends(get_current_user)):
-    docs = await db.staff.find({"owner_id": user["id"]}, {"_id": 0}).sort("name", 1).to_list(500)
+    docs = await db.staff.find(_scope(user), {"_id": 0}).sort("name", 1).to_list(500)
     return docs
 
 @api.post("/staff")
@@ -839,6 +839,7 @@ async def create_staff(body: StaffIn, user: dict = Depends(get_current_user)):
     doc = body.model_dump()
     doc["id"] = str(uuid.uuid4())
     doc["owner_id"] = user["id"]
+    doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
     await db.staff.insert_one(doc)
     doc.pop("_id", None)
@@ -1160,12 +1161,13 @@ async def delete_quote(qid: str, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 # ---------------------------- Invoices ----------------------------
-async def _next_invoice_no() -> str:
-    """Generate the next human-friendly invoice number (SMW-YYYY-####)."""
+async def _next_invoice_no(tenant_id: str = DEFAULT_TENANT_ID) -> str:
+    """Generate the next human-friendly invoice number ({TENANT}-YYYY-####).
+    Sequence is per-tenant so each company has its own numbering."""
     year = datetime.now(timezone.utc).year
-    prefix = f"SMW-{year}-"
+    prefix = f"{(tenant_id or DEFAULT_TENANT_ID).upper()}-{year}-"
     last = await db.invoices.find(
-        {"invoice_no": {"$regex": f"^{prefix}"}}
+        {"invoice_no": {"$regex": f"^{prefix}"}, "tenant_id": tenant_id}
     ).sort("invoice_no", -1).limit(1).to_list(1)
     n = 1
     if last:
@@ -1188,7 +1190,7 @@ async def create_invoice(body: InvoiceIn, background: BackgroundTasks, user: dic
     doc["owner_id"] = user["id"]
     doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
     doc["public_token"] = secrets.token_urlsafe(24)
-    doc["invoice_no"] = await _next_invoice_no()
+    doc["invoice_no"] = await _next_invoice_no(doc["tenant_id"])
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
     # Backfill customer fields from related customer/lead if missing
     if doc.get("customer_id") and not doc.get("customer_name"):
@@ -1407,11 +1409,13 @@ async def request_lead_payment(lead_id: str, body: PaymentRequestIn, background:
         pct = float(body.percent if body.percent is not None else (pricing.get("default_deposit_percent") or 25.0))
         pct = max(1.0, min(pct, 100.0))
         amount = round(total * pct / 100.0, 2)
+    tid = lead.get("tenant_id") or user.get("active_tenant_id") or DEFAULT_TENANT_ID
     invoice = {
         "id": str(uuid.uuid4()),
         "owner_id": user["id"],
+        "tenant_id": tid,
         "public_token": secrets.token_urlsafe(24),
-        "invoice_no": await _next_invoice_no(),
+        "invoice_no": await _next_invoice_no(tid),
         "customer_id": "",
         "customer_name": lead.get("name", ""),
         "customer_email": lead.get("email", ""),
@@ -1470,9 +1474,11 @@ async def delete_item(iid: str, user: dict = Depends(get_current_user)):
 
 
 # ---------------------------- Estimates ----------------------------
-async def _next_estimate_no() -> str:
-    """Sequential EST-#### per environment."""
-    last = await db.estimates.find({"estimate_no": {"$regex": r"^EST-\d+$"}}).sort("estimate_no", -1).limit(1).to_list(1)
+async def _next_estimate_no(tenant_id: str = DEFAULT_TENANT_ID) -> str:
+    """Sequential EST-#### per tenant."""
+    last = await db.estimates.find(
+        {"estimate_no": {"$regex": r"^EST-\d+$"}, "tenant_id": tenant_id}
+    ).sort("estimate_no", -1).limit(1).to_list(1)
     n = 2470  # start in the same range as the user's prior tool for continuity
     if last:
         try:
@@ -1507,7 +1513,7 @@ def _compute_estimate_totals(line_items: List[Dict[str, Any]], adjustment: float
     }
 
 
-async def _build_estimate_doc(body: EstimateIn, user_id: str, existing: Optional[dict] = None) -> Dict[str, Any]:
+async def _build_estimate_doc(body: EstimateIn, user_id: str, existing: Optional[dict] = None, tenant_id: str = DEFAULT_TENANT_ID) -> Dict[str, Any]:
     doc = body.model_dump()
     line_items = [{**li} for li in doc.get("line_items") or []]
     totals = _compute_estimate_totals(line_items, doc.get("adjustment") or 0, doc.get("markup_percent") or 0)
@@ -1542,7 +1548,8 @@ async def _build_estimate_doc(body: EstimateIn, user_id: str, existing: Optional
     if not existing:
         doc["id"] = str(uuid.uuid4())
         doc["owner_id"] = user_id
-        doc["estimate_no"] = await _next_estimate_no()
+        doc["tenant_id"] = tenant_id
+        doc["estimate_no"] = await _next_estimate_no(tenant_id)
         doc["public_token"] = secrets.token_urlsafe(24)
         doc["created_at"] = datetime.now(timezone.utc).isoformat()
     else:
@@ -1568,8 +1575,9 @@ async def get_estimate(eid: str, user: dict = Depends(get_current_user)):
 
 @api.post("/estimates")
 async def create_estimate(body: EstimateIn, user: dict = Depends(get_current_user)):
-    doc = await _build_estimate_doc(body, user["id"])
-    doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
+    tid = user.get("active_tenant_id") or DEFAULT_TENANT_ID
+    doc = await _build_estimate_doc(body, user["id"], tenant_id=tid)
+    doc["tenant_id"] = tid
     await db.estimates.insert_one(doc)
     doc.pop("_id", None)
     return doc
@@ -1580,8 +1588,9 @@ async def update_estimate(eid: str, body: EstimateIn, user: dict = Depends(get_c
     existing = await db.estimates.find_one({"id": eid, "owner_id": user["id"]})
     if not existing:
         raise HTTPException(status_code=404, detail="Estimate not found")
-    doc = await _build_estimate_doc(body, user["id"], existing=existing)
-    doc["tenant_id"] = existing.get("tenant_id") or DEFAULT_TENANT_ID
+    tid = existing.get("tenant_id") or DEFAULT_TENANT_ID
+    doc = await _build_estimate_doc(body, user["id"], existing=existing, tenant_id=tid)
+    doc["tenant_id"] = tid
     await db.estimates.replace_one({"id": eid, "owner_id": user["id"]}, doc)
     return await db.estimates.find_one({"id": eid}, {"_id": 0})
 
@@ -1765,11 +1774,13 @@ async def convert_estimate_to_invoice(eid: str, background: BackgroundTasks, use
             "line_total": float(li.get("line_total") or 0),
             "tax_percent": float(li.get("tax_percent") or 0),
         })
+    tid = est.get("tenant_id") or user.get("active_tenant_id") or DEFAULT_TENANT_ID
     invoice = {
         "id": str(uuid.uuid4()),
         "owner_id": user["id"],
+        "tenant_id": tid,
         "public_token": secrets.token_urlsafe(24),
-        "invoice_no": await _next_invoice_no(),
+        "invoice_no": await _next_invoice_no(tid),
         "customer_id": est.get("customer_id") or "",
         "customer_name": snap.get("name") or est.get("customer_name") or "",
         "customer_email": snap.get("email") or "",
@@ -1950,7 +1961,7 @@ async def dashboard_overview(user: dict = Depends(get_current_user)):
         series.append({"month": label, "revenue": round(amt, 2)})
 
     upcoming = await db.jobs.find(
-        {"owner_id": user["id"], "status": "scheduled", "scheduled_at": {"$ne": None, "$gt": ""}}, {"_id": 0}
+        _scope(user, {"status": "scheduled", "scheduled_at": {"$ne": None, "$gt": ""}}), {"_id": 0}
     ).sort("scheduled_at", 1).to_list(5)
 
     return {
@@ -2643,8 +2654,10 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
                 status="draft",
                 notes=f"Auto-imported from public quote {lead_doc['id'][:8].upper()}.",
             )
-            est_doc = await _build_estimate_doc(est_body, admin["id"])
+            tid = lead_doc.get("tenant_id") or DEFAULT_TENANT_ID
+            est_doc = await _build_estimate_doc(est_body, admin["id"], tenant_id=tid)
             est_doc["lead_id"] = lead_doc["id"]
+            est_doc["tenant_id"] = tid
             await db.estimates.insert_one(est_doc)
     except Exception as e:
         logging.warning(f"Auto-draft estimate from lead failed: {e}")

@@ -33,6 +33,7 @@ TENANTED_COLLECTIONS = [
     "quotes",
     "estimates",
     "items",
+    "staff",
     "demo_requests",       # lead pipeline
     "form_templates",
     "form_submissions",
