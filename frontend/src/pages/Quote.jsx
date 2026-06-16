@@ -36,6 +36,7 @@ export default function Quote() {
   const nav = useNavigate();
   const [searchParams] = useSearchParams();
   const presetCity = searchParams.get("city");
+  const referralSlug = (searchParams.get("ref") || "").trim().toLowerCase();
   const initialCity = presetCity && BIZ.cities.includes(presetCity) ? presetCity : BIZ.cities[0];
   const [pricing, setPricing] = useState(null);
   const [kind, setKind] = useState(null); // 'residential' | 'commercial'
@@ -174,7 +175,7 @@ export default function Quote() {
     try {
       if (kind === "residential") {
         const { data } = await api.post("/public/quote/residential", {
-          services, measurements, bundle_key: bundleKey, ...contact,
+          services, measurements, bundle_key: bundleKey, referral_slug: referralSlug, ...contact,
         });
         setResult({ kind, ...data });
       } else {
@@ -187,6 +188,7 @@ export default function Quote() {
           email: contact.email, phone: contact.phone,
           street_address: contact.street_address, city: contact.city, postal_code: contact.postal_code,
           notes: contact.notes,
+          referral_slug: referralSlug,
         };
         const { data } = await api.post("/public/quote/commercial", payload);
         setResult({ kind, ...data });
@@ -254,6 +256,12 @@ export default function Quote() {
       </header>
 
       <main className="max-w-5xl mx-auto px-6 py-10">
+        {referralSlug && (
+          <div className="mb-6 rounded-lg border border-firefox-orange/30 bg-firefox-orange/8 px-4 py-3 text-sm text-firefox-deep flex items-center gap-2" data-testid="quote-referral-banner">
+            <span className="inline-block w-2 h-2 rounded-full bg-firefox-orange" />
+            <span>You&apos;ve been referred by a partner — your details will be tagged so we can prioritize your quote.</span>
+          </div>
+        )}
         {step > 0 && step < 4 && (
           <div className="mb-8 flex items-center gap-4 flex-wrap">
             <Step n={1} label="Services" active={step === 1} done={step > 1} />

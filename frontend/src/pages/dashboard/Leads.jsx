@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent } from "lucide-react";
+import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent, Handshake } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import {
@@ -145,6 +145,12 @@ export default function Leads() {
                 <div className="flex items-center gap-2 text-firefox-deep/75"><Mail size={14} className="text-firefox-blue" /> <a className="hover:text-firefox-orange" href={`mailto:${l.email}`}>{l.email}</a></div>
                 {l.phone && <div className="flex items-center gap-2 text-firefox-deep/75"><Phone size={14} className="text-firefox-orange" /> <a className="hover:text-firefox-orange" href={`tel:${l.phone}`}>{l.phone}</a></div>}
                 {l.business_name && <div className="flex items-center gap-2 text-firefox-deep/75"><Building2 size={14} className="text-firefox-deep/60" /> {l.business_name}</div>}
+                {(l.referral_name || l.referral_slug) && (
+                  <div className="flex items-center gap-2 text-firefox-deep/75" data-testid={`lead-referral-${l.id}`}>
+                    <Handshake size={14} className="text-firefox-orange" />
+                    <span>Referred by <strong className="text-firefox-deep">{l.referral_name || l.referral_slug}</strong></span>
+                  </div>
+                )}
               </div>
 
               {l.message && <p className="mt-3 text-sm text-firefox-deep/75 whitespace-pre-wrap border-t border-firefox-deep/10 pt-3">{l.message}</p>}

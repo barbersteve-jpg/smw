@@ -2132,6 +2132,7 @@ class DemoRequestIn(BaseModel):
     phone: Optional[str] = ""
     business_name: Optional[str] = ""
     message: Optional[str] = ""
+    referral_slug: Optional[str] = ""
 
 # ---------------------------- Quote Pricing Config ----------------------------
 # Each service has a `unit`: "sqft" | "linear_ft" | "none"
@@ -2330,6 +2331,7 @@ class ResidentialQuoteIn(BaseModel):
     postal_code: str
     email_ok: bool = True
     notes: Optional[str] = ""
+    referral_slug: Optional[str] = ""
 
 class CommercialQuoteIn(BaseModel):
     services: List[str]
@@ -2344,6 +2346,7 @@ class CommercialQuoteIn(BaseModel):
     city: str
     postal_code: str
     notes: Optional[str] = ""
+    referral_slug: Optional[str] = ""
 
 def _with_signature(html_body: str) -> str:
     """Append the SMW branded signature to an HTML email body (idempotent)."""
@@ -2530,6 +2533,17 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
     tax = round(subtotal * float(pricing.get("tax_rate") or 0), 2)
     total = round(subtotal + tax, 2)
 
+    # Resolve referral partner (snapshot name in case the partner is later renamed/deleted)
+    referral_slug = (req.referral_slug or "").strip().lower()
+    referral_name = ""
+    if referral_slug:
+        try:
+            p = await db.partners.find_one({"slug": referral_slug, "active": True}, {"_id": 0, "name": 1})
+            if p:
+                referral_name = p.get("name", "")
+        except Exception:
+            pass
+
     lead_doc = {
         "id": str(uuid.uuid4()),
         "type": "residential",
@@ -2555,8 +2569,11 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         "currency": pricing.get("currency", "CAD"),
         "email_ok": req.email_ok,
         "message": req.notes or "",
+        "referral_slug": referral_slug,
+        "referral_name": referral_name,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    lead_doc["tenant_id"] = DEFAULT_TENANT_ID  # public marketing site is SMW-only
     await db.demo_requests.insert_one(lead_doc)
 
     # fire-and-forget owner email
@@ -2682,6 +2699,15 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
     pricing = await get_pricing_doc()
     services_labels = {s["key"]: s["label"] for s in pricing.get("services", [])}
     selected_labels = [services_labels.get(k, k) for k in req.services]
+    referral_slug = (req.referral_slug or "").strip().lower()
+    referral_name = ""
+    if referral_slug:
+        try:
+            p = await db.partners.find_one({"slug": referral_slug, "active": True}, {"_id": 0, "name": 1})
+            if p:
+                referral_name = p.get("name", "")
+        except Exception:
+            pass
     lead_doc = {
         "id": str(uuid.uuid4()),
         "type": "commercial",
@@ -2697,8 +2723,11 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
         "services": req.services,
         "service_labels": selected_labels,
         "message": req.notes or "",
+        "referral_slug": referral_slug,
+        "referral_name": referral_name,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    lead_doc["tenant_id"] = DEFAULT_TENANT_ID  # public marketing site is SMW-only
     await db.demo_requests.insert_one(lead_doc)
 
     fields = [
@@ -2833,6 +2862,18 @@ async def demo_request(body: DemoRequestIn):
     doc["id"] = str(uuid.uuid4())
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
     doc["status"] = "new"
+    doc["tenant_id"] = DEFAULT_TENANT_ID  # public marketing site is SMW-only
+    # Resolve referral partner snapshot
+    rslug = (doc.get("referral_slug") or "").strip().lower()
+    doc["referral_slug"] = rslug
+    doc["referral_name"] = ""
+    if rslug:
+        try:
+            p = await db.partners.find_one({"slug": rslug, "active": True}, {"_id": 0, "name": 1})
+            if p:
+                doc["referral_name"] = p.get("name", "")
+        except Exception:
+            pass
     await db.demo_requests.insert_one(doc)
     doc.pop("_id", None)
     return {"ok": True, "id": doc["id"]}
@@ -2859,6 +2900,85 @@ async def delete_lead(lead_id: str, user: dict = Depends(get_current_user)):
     res = await db.demo_requests.delete_one({"id": lead_id})
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Lead not found")
+    return {"ok": True}
+
+# ---------------------------- Partners (Referrals) ----------------------------
+class PartnerIn(BaseModel):
+    slug: str
+    name: str
+    role: Optional[str] = "Real Estate Agent"
+    active: bool = True
+    notes: Optional[str] = ""
+
+
+def _slugify(s: str) -> str:
+    out = "".join(c if c.isalnum() else "-" for c in (s or "").lower()).strip("-")
+    while "--" in out:
+        out = out.replace("--", "-")
+    return out
+
+
+@api.get("/public/partners/{slug}")
+async def public_get_partner(slug: str):
+    """Public lookup so the /partners/:slug rate card page can resolve a partner without auth."""
+    p = await db.partners.find_one({"slug": slug, "active": True}, {"_id": 0})
+    if not p:
+        raise HTTPException(status_code=404, detail="Partner not found")
+    # Surface only the fields the public page needs
+    return {"slug": p.get("slug"), "name": p.get("name", ""), "role": p.get("role", "Real Estate Agent")}
+
+
+@api.get("/partners")
+async def list_partners(user: dict = Depends(get_current_user)):
+    docs = await db.partners.find(_scope(user), {"_id": 0}).sort("name", 1).to_list(500)
+    # Decorate with lead counts for this tenant
+    tid = user.get("active_tenant_id") or DEFAULT_TENANT_ID
+    out = []
+    for d in docs:
+        lead_count = await db.demo_requests.count_documents({"tenant_id": tid, "referral_slug": d.get("slug")})
+        out.append({**d, "lead_count": lead_count})
+    return out
+
+
+@api.post("/partners")
+async def create_partner(body: PartnerIn, user: dict = Depends(require_admin)):
+    slug = _slugify(body.slug or body.name)
+    if not slug:
+        raise HTTPException(status_code=400, detail="slug is required")
+    tid = user.get("active_tenant_id") or DEFAULT_TENANT_ID
+    if await db.partners.find_one({"slug": slug, "tenant_id": tid}):
+        raise HTTPException(status_code=409, detail=f"Partner '{slug}' already exists")
+    doc = body.model_dump()
+    doc["slug"] = slug
+    doc["id"] = str(uuid.uuid4())
+    doc["owner_id"] = user["id"]
+    doc["tenant_id"] = tid
+    doc["created_at"] = datetime.now(timezone.utc).isoformat()
+    await db.partners.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.put("/partners/{pid}")
+async def update_partner(pid: str, body: PartnerIn, user: dict = Depends(require_admin)):
+    update = body.model_dump()
+    update["slug"] = _slugify(update["slug"] or update["name"])
+    if not update["slug"]:
+        raise HTTPException(status_code=400, detail="slug is required")
+    res = await db.partners.update_one(
+        {"id": pid, "owner_id": user["id"]},
+        {"$set": update},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Partner not found")
+    return await db.partners.find_one({"id": pid}, {"_id": 0})
+
+
+@api.delete("/partners/{pid}")
+async def delete_partner(pid: str, user: dict = Depends(require_admin)):
+    res = await db.partners.delete_one({"id": pid, "owner_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Partner not found")
     return {"ok": True}
 
 # ---------------------------- Include router & CORS ----------------------------

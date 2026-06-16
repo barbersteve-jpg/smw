@@ -1,6 +1,7 @@
-import React from "react";
-import { useParams, Navigate } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { useParams, Navigate, Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
+import { api } from "@/lib/api";
 import { getPartnerBySlug } from "@/constants/partners";
 
 const css = `
@@ -24,10 +25,11 @@ const css = `
   max-width: 100%;
   display: flex;
   justify-content: flex-end;
+  gap: 10px;
   margin-bottom: 12px;
 }
 
-.mrc-print-btn {
+.mrc-print-btn, .mrc-quote-btn {
   background: #212837;
   color: #ffffff;
   border: none;
@@ -44,9 +46,13 @@ const css = `
   gap: 8px;
   transition: background 0.15s ease;
   box-shadow: 0 2px 8px rgba(33,40,55,0.15);
+  text-decoration: none;
 }
 .mrc-print-btn:hover { background: #f57217; }
-.mrc-print-btn svg { width: 14px; height: 14px; }
+.mrc-print-btn svg, .mrc-quote-btn svg { width: 14px; height: 14px; }
+
+.mrc-quote-btn { background: #f57217; }
+.mrc-quote-btn:hover { background: #d85e0a; color: #ffffff; }
 
 .mrc-card {
   background: #ffffff;
@@ -241,15 +247,46 @@ const css = `
 
 export default function PartnerRateCard() {
   const { slug } = useParams();
-  const partner = getPartnerBySlug(slug);
+  const fallback = getPartnerBySlug(slug);
+  const [partner, setPartner] = useState(fallback);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const fetchPartner = async () => {
+      setLoading(true);
+      setNotFound(false);
+      try {
+        const { data } = await api.get(`/public/partners/${slug}`);
+        if (!cancelled) setPartner(data);
+      } catch {
+        if (!cancelled && !fallback) setNotFound(true);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    fetchPartner();
+    return () => { cancelled = true; };
+  }, [slug, fallback]);
+
+  if (!loading && notFound && !partner) {
+    return <Navigate to="/" replace />;
+  }
 
   if (!partner) {
-    return <Navigate to="/" replace />;
+    return (
+      <div className="mrc-page" data-testid="partner-rate-card-loading">
+        <style>{css}</style>
+      </div>
+    );
   }
 
   const handlePrint = () => {
     if (typeof window !== "undefined") window.print();
   };
+
+  const quoteHref = `/quote?ref=${encodeURIComponent(slug)}`;
 
   return (
     <div className="mrc-page" data-testid="partner-rate-card-page">
@@ -261,6 +298,18 @@ export default function PartnerRateCard() {
       <style>{css}</style>
 
       <div className="mrc-toolbar">
+        <Link
+          to={quoteHref}
+          className="mrc-quote-btn"
+          data-testid="partner-rate-card-quote-btn"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="9" y1="15" x2="15" y2="15"></line>
+          </svg>
+          Get a quote
+        </Link>
         <button
           type="button"
           className="mrc-print-btn"
@@ -288,7 +337,7 @@ export default function PartnerRateCard() {
         </div>
 
         <div className="mrc-intro">
-          <p>Help your seller clients make a strong first impression — and earn their trust by connecting them with a service that's backed by a 100% satisfaction guarantee. Refer your clients to Simcoe Mobile Wash before listing and they receive an exclusive discount on professional exterior cleaning.</p>
+          <p>Help your seller clients make a strong first impression — and earn their trust by connecting them with a service that&apos;s backed by a 100% satisfaction guarantee. Refer your clients to Simcoe Mobile Wash before listing and they receive an exclusive discount on professional exterior cleaning.</p>
         </div>
 
         <div className="mrc-body">
@@ -355,7 +404,7 @@ export default function PartnerRateCard() {
               </div>
               <div className="mrc-step">
                 <div className="mrc-step-num">3</div>
-                <div className="mrc-step-text">We schedule quickly — typically within 48 hours — so listing photos aren't delayed.</div>
+                <div className="mrc-step-text">We schedule quickly — typically within 48 hours — so listing photos aren&apos;t delayed.</div>
               </div>
             </div>
           </div>
