@@ -6,6 +6,18 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-16)
+- **Quotes deprecated, removed end-to-end.** Quotes were a vestigial CRUD that overlapped with Estimates (which already has full PDF + public approve + work-order auto-creation + convert-to-invoice). Removed:
+  - Backend `/api/quotes` POST/PUT/DELETE handlers (kept GET as 410 Gone with a clear deprecation message)
+  - Frontend `dashboard/Quotes.jsx` page, App.js route, sidebar nav entry
+  - `QuoteIn` model + unused `FileText` icon import
+  - The public **"Quote Wizard"** at `/quote` (customer intake form) is unrelated and stays — it creates a *lead*, not a "quote".
+- **Estimate approval flow now stamps tenant_id on auto-created work order.** Bug: `_create_work_order_from_estimate` and `_create_work_order_from_lead` were not stamping `tenant_id`, so a Scoop It estimate approval would have created a job that defaulted to no tenant (then later migrated to `smw`). Fixed — verified end-to-end that an SMW estimate creates an SMW job, a Scoop It estimate creates a Scoop It job, with no cross-contamination.
+- **Backend refactor — shared infrastructure + 4 router modules extracted.** server.py: 3,111 → 2,486 lines (-20%, -625 LOC). New layout:
+  - `core/state.py` — Mongo client, JWT settings, branding/HST caches, constants
+  - `core/security.py` — bcrypt, JWT helpers, cookies, `get_current_user`, `require_admin`, `_scope`
+  - `core/email_branding.py` — `_email_signature`, `_branding_for`, `_send_owner_email`, `_send_customer_email`, MS Graph token
+  - `models.py` — all Pydantic input models
+  - `routes/auth.py`, `routes/items.py`, `routes/staff.py`, `routes/partners.py` — extracted handlers, mounted via `api.include_router(...)`. Remaining domains (customers, jobs, invoices, estimates, leads, public-quote, payments, notifications, dashboard, pricing) can follow the same pattern in a future pass — server.py still loads fine and zero behavior changed; this is groundwork.
 - **Multi-tenancy Phase 3 — Shared "All Schedules" overlay (P1 done).** New backend endpoint `GET /api/jobs/all-tenants` returns jobs across every tenant the user has access to, decorated with `tenant_name` + `tenant_brand_color` for color-coding. Schedule page now has an "All companies" toggle (only visible if the user owns 2+ tenants) that swaps the data source. When active: a tenant legend appears below the header, the calendar dot modifier highlights any day that has jobs, and each job card's left bar is painted with the owning tenant's brand color plus a tenant badge underneath the customer line. Default view stays scoped to the active tenant — toggle is opt-in. Two demo jobs (SMW + Scoop It) created in preview for visual verification.
 - **Referral Partners system (P1).** Full end-to-end agent referral pipeline:
   - **Backend** `partners` collection (tenant-scoped via `_scope`, stamped in `TENANTED_COLLECTIONS`). New routes: `GET/POST /api/partners`, `PUT/DELETE /api/partners/{id}` (admin), `GET /api/public/partners/{slug}` (public lookup). Slug auto-generated/normalized. Each partner doc decorated with `lead_count` in the admin list.

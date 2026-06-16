@@ -1,0 +1,275 @@
+"""Centralized Pydantic input models. Routes import from here."""
+from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, Field, EmailStr
+
+
+# ---------------------------- Auth ----------------------------
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=6)
+    name: str
+    business_name: Optional[str] = ""
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+# ---------------------------- Address / Contact ----------------------------
+class Address(BaseModel):
+    label: Optional[str] = ""
+    street: Optional[str] = ""
+    suite: Optional[str] = ""
+    city: Optional[str] = ""
+    postal_code: Optional[str] = ""
+    province: Optional[str] = ""
+    access_code: Optional[str] = ""
+    notes: Optional[str] = ""
+
+
+class ContactPerson(BaseModel):
+    name: Optional[str] = ""
+    role: Optional[str] = ""
+    email: Optional[str] = ""
+    phone: Optional[str] = ""
+
+
+# ---------------------------- Customers ----------------------------
+class CustomerIn(BaseModel):
+    name: str
+    first_name: Optional[str] = ""
+    last_name: Optional[str] = ""
+    business_name: Optional[str] = ""
+    email: Optional[str] = ""
+    phone: Optional[str] = ""
+    phone_alt: Optional[str] = ""
+    address: Optional[str] = ""
+    notes: Optional[str] = ""
+    kind: Optional[str] = "residential"
+    notify_email: bool = True
+    notify_sms: bool = True
+    form_recipient_email: Optional[str] = ""
+    additional_contacts: List[ContactPerson] = []
+    billing_address: Optional[Address] = None
+    service_addresses: List[Address] = []
+
+
+# ---------------------------- Forms ----------------------------
+class FormField(BaseModel):
+    id: str
+    type: str  # "date" | "text" | "textarea" | "checkbox" | "toggle_grid"
+    label: str
+    required: bool = False
+    options: List[str] = []
+    placeholder: Optional[str] = ""
+
+
+class FormSection(BaseModel):
+    id: str
+    title: str = ""
+    fields: List[FormField] = []
+
+
+class FormTemplateIn(BaseModel):
+    title: str = ""
+    description: Optional[str] = ""
+    sections: List[FormSection] = []
+    active: bool = True
+
+
+class FormSubmissionIn(BaseModel):
+    tech_name: str = ""
+    tech_email: Optional[str] = ""
+    data: Dict[str, Any] = {}
+
+
+# ---------------------------- Items ----------------------------
+class ItemIn(BaseModel):
+    name: str
+    description: Optional[str] = ""
+    type: str = "service"
+    price: float = 0.0
+    tax_percent: float = 13.0
+    discount_percent: float = 0.0
+    cost: float = 0.0
+    vendor: Optional[str] = ""
+    customer_group: Optional[str] = ""
+    active: bool = True
+
+
+# ---------------------------- Estimates ----------------------------
+class EstimateLineItem(BaseModel):
+    item_id: Optional[str] = ""
+    name: str = ""
+    description: Optional[str] = ""
+    type: str = "service"
+    qty: float = 1.0
+    price: float = 0.0
+    discount_amount: float = 0.0
+    tax_percent: float = 13.0
+
+
+class EstimateIn(BaseModel):
+    customer_id: Optional[str] = ""
+    customer_name: Optional[str] = ""
+    customer_snapshot: Optional[Dict[str, Any]] = None
+    job_name: Optional[str] = ""
+    service_address: Optional[Address] = None
+    service_address_key: Optional[str] = ""
+    estimate_date: Optional[str] = ""
+    expiry_date: Optional[str] = ""
+    purchase_order: Optional[str] = ""
+    status: str = "draft"
+    line_items: List[EstimateLineItem] = []
+    adjustment: float = 0.0
+    markup_percent: float = 0.0
+    notes: Optional[str] = ""
+
+
+class EstimateApproveIn(BaseModel):
+    token: str
+    signature_name: Optional[str] = ""
+
+
+# ---------------------------- Jobs / Staff ----------------------------
+class JobIn(BaseModel):
+    title: str
+    customer_id: Optional[str] = ""
+    customer_name: Optional[str] = ""
+    description: Optional[str] = ""
+    scheduled_at: Optional[str] = None
+    status: str = "scheduled"
+    price: float = 0.0
+    address: Optional[str] = ""
+    service_address: Optional[Address] = None
+    service_address_key: Optional[str] = ""
+    staff_ids: List[str] = []
+    recurrence: str = "none"
+    recurrence_until: Optional[str] = None
+    lead_id: Optional[str] = ""
+    line_items: List[Dict[str, Any]] = []
+
+
+class StaffIn(BaseModel):
+    name: str
+    role: Optional[str] = "Tech"
+    email: Optional[str] = ""
+    phone: Optional[str] = ""
+    color: Optional[str] = "#FF7139"
+    active: bool = True
+
+
+# ---------------------------- Quotes / Invoices ----------------------------
+class QuoteIn(BaseModel):
+    customer_id: str
+    customer_name: Optional[str] = ""
+    title: str
+    line_items: List[Dict[str, Any]] = []
+    total: float = 0.0
+    status: str = "draft"
+    notes: Optional[str] = ""
+
+
+class InvoiceIn(BaseModel):
+    customer_id: Optional[str] = ""
+    customer_name: Optional[str] = ""
+    customer_email: Optional[str] = ""
+    customer_phone: Optional[str] = ""
+    job_id: Optional[str] = ""
+    lead_id: Optional[str] = ""
+    amount: float
+    currency: Optional[str] = "CAD"
+    status: str = "unpaid"
+    kind: str = "standard"
+    line_items: List[Dict[str, Any]] = []
+    due_date: Optional[str] = None
+    notes: Optional[str] = ""
+
+
+class InvoiceSendOut(BaseModel):
+    pass
+
+
+class InvoicePayIn(BaseModel):
+    token: str
+    origin_url: str
+
+
+class PaymentRequestIn(BaseModel):
+    kind: str = "deposit"
+    percent: Optional[float] = None
+    notes: Optional[str] = ""
+
+
+# ---------------------------- Public quote wizard ----------------------------
+class DemoRequestIn(BaseModel):
+    name: str
+    email: EmailStr
+    phone: Optional[str] = ""
+    business_name: Optional[str] = ""
+    message: Optional[str] = ""
+    referral_slug: Optional[str] = ""
+
+
+class ResidentialQuoteIn(BaseModel):
+    services: List[str]
+    sqft: Optional[int] = Field(default=None, ge=0, le=20000)
+    measurements: Optional[Dict[str, int]] = None
+    bundle_key: Optional[str] = None
+    first_name: str
+    last_name: str
+    email: EmailStr
+    phone: str
+    street_address: str
+    city: str
+    postal_code: str
+    email_ok: bool = True
+    notes: Optional[str] = ""
+    referral_slug: Optional[str] = ""
+
+
+class CommercialQuoteIn(BaseModel):
+    services: List[str]
+    company_name: str
+    building_sqft: Optional[int] = 0
+    frequency: Optional[str] = "one-time"
+    first_name: str
+    last_name: str
+    email: EmailStr
+    phone: str
+    street_address: str
+    city: str
+    postal_code: str
+    notes: Optional[str] = ""
+    referral_slug: Optional[str] = ""
+
+
+class ApproveQuoteIn(BaseModel):
+    token: str
+
+
+# ---------------------------- Stripe / Notifications ----------------------------
+class CheckoutRequest(BaseModel):
+    plan_id: str
+    origin_url: str
+
+
+class SmsRequest(BaseModel):
+    to: str
+    message: str
+
+
+class EmailRequest(BaseModel):
+    to: str
+    subject: str
+    body: str
+
+
+# ---------------------------- Partners ----------------------------
+class PartnerIn(BaseModel):
+    slug: str
+    name: str
+    role: Optional[str] = "Real Estate Agent"
+    active: bool = True
+    notes: Optional[str] = ""

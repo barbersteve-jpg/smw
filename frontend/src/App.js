@@ -22,7 +22,6 @@ import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import Overview from "@/pages/dashboard/Overview";
 import Customers from "@/pages/dashboard/Customers";
 import Jobs from "@/pages/dashboard/Jobs";
-import Quotes from "@/pages/dashboard/Quotes";
 import Invoices from "@/pages/dashboard/Invoices";
 import Schedule from "@/pages/dashboard/Schedule";
 import Billing from "@/pages/dashboard/Billing";
@@ -64,7 +63,6 @@ function App() {
                 <Route path="leads" element={<Leads />} />
                 <Route path="customers" element={<Customers />} />
                 <Route path="jobs" element={<Jobs />} />
-                <Route path="quotes" element={<Quotes />} />
                 <Route path="invoices" element={<Invoices />} />
                 <Route path="items" element={<Items />} />
                 <Route path="estimates" element={<EstimatesList />} />

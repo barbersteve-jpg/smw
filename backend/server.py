@@ -8,8 +8,6 @@ import os
 import uuid
 import logging
 import secrets
-import bcrypt
-import jwt
 import httpx
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional, Dict, Any
@@ -17,7 +15,6 @@ from typing import List, Optional, Dict, Any
 from fastapi import FastAPI, APIRouter, Request, Response, HTTPException, Depends, BackgroundTasks, UploadFile, File
 from fastapi.responses import JSONResponse, Response as FastAPIResponse
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, EmailStr
 
 from emergentintegrations.payments.stripe.checkout import (
@@ -47,161 +44,73 @@ from tenant import (
     register_routes as register_tenant_routes,
 )
 
+# Shared infrastructure (extracted from this file in 2026-06-16 refactor)
+from core.state import (
+    db,
+    client,
+    JWT_ALGORITHM,
+    JWT_SECRET,
+    STRIPE_API_KEY,
+    SMW_LOGO_URL,
+    _HST_CACHE,
+    _BRANDING_CACHE,
+    PRICING_PLANS,
+)
+from core.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    create_refresh_token,
+    set_auth_cookies,
+    clear_auth_cookies,
+    serialize_user,
+    get_current_user,
+    require_admin,
+    _scope,
+)
+from core.email_branding import (
+    _email_signature,
+    _branding_for,
+    _with_signature,
+    _ms_graph_token,
+    _send_owner_email,
+    _send_customer_email,
+)
+from models import (
+    RegisterRequest,
+    LoginRequest,
+    Address,
+    ContactPerson,
+    CustomerIn,
+    FormField,
+    FormSection,
+    FormTemplateIn,
+    FormSubmissionIn,
+    ItemIn,
+    EstimateLineItem,
+    EstimateIn,
+    EstimateApproveIn,
+    JobIn,
+    StaffIn,
+    InvoiceIn,
+    InvoiceSendOut,
+    InvoicePayIn,
+    PaymentRequestIn,
+    DemoRequestIn,
+    ResidentialQuoteIn,
+    CommercialQuoteIn,
+    ApproveQuoteIn,
+    CheckoutRequest,
+    SmsRequest,
+    EmailRequest,
+    PartnerIn,
+)
 
-SMW_LOGO_URL = "https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/8uvslvfw_SMW%20trunk%20sm-Photoroom.png"
-
-# Cached HST number — refreshed on startup and on every PUT /pricing/config so
-# that the sync `_email_signature()` can include it without a DB round-trip.
-_HST_CACHE: Dict[str, str] = {"value": ""}
-
-# Cached branding for the default tenant — populated on startup and on every
-# PUT /tenants/{id}. Lets the sync `_email_signature()` swap branding per
-# tenant without async DB hits. Phase 2 will key this by active_tenant_id.
-_BRANDING_CACHE: Dict[str, Dict[str, str]] = {}
-
-
-def _email_signature(tenant_id: str = "smw") -> str:
-    """Branded signature block appended to every outbound customer/owner email."""
-    b = _BRANDING_CACHE.get(tenant_id) or _BRANDING_CACHE.get("smw") or {}
-    name = b.get("name") or "Simcoe Mobile Wash"
-    tagline = b.get("tagline") or "Hot &amp; Cold Water Power Washing"
-    phone = b.get("phone") or "705-431-6653"
-    phone_e164 = b.get("phone_e164") or "+17054316653"
-    email = b.get("email") or "info@simcoemobilewash.com"
-    logo = b.get("logo_url") or SMW_LOGO_URL
-    serving = b.get("serving_since") or "2012"
-    region_blurb = "Serving Simcoe County, Muskoka &amp; York Region"
-    hst_value = b.get("hst_number") or _HST_CACHE.get("value") or ""
-    hst_line = (
-        f'<div style="font-size:11px;color:#6B7280;margin-top:3px">GST/HST: {hst_value}</div>'
-        if hst_value else ""
-    )
-    return f"""
-    <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:28px;border-top:1px solid #E5E7EB;padding-top:18px;width:100%;font-family:-apple-system,Segoe UI,Arial,sans-serif">
-      <tr>
-        <td valign="middle" style="width:72px;padding-right:14px">
-          <img src="{logo}" alt="{name}" width="60" height="60" style="display:block;border-radius:10px">
-        </td>
-        <td valign="middle" style="color:#0A192F">
-          <div style="font-weight:800;font-size:14px;color:#0A192F">{name}</div>
-          <div style="font-size:12px;color:#6B7280;margin-top:2px">{tagline}</div>
-          <div style="font-size:12px;color:#0A192F;margin-top:4px">
-            <a href="tel:{phone_e164}" style="color:#0A192F;text-decoration:none;font-weight:600">{phone}</a>
-            &nbsp;·&nbsp;
-            <a href="mailto:{email}" style="color:#0060DF;text-decoration:none;font-weight:600">{email}</a>
-          </div>
-          <div style="font-size:11px;color:#9CA3AF;margin-top:6px">{region_blurb} since {serving}</div>
-          {hst_line}
-        </td>
-      </tr>
-    </table>
-    """
-
-# ---------------------------- Mongo ----------------------------
-mongo_url = os.environ["MONGO_URL"]
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ["DB_NAME"]]
 
 # ---------------------------- App ----------------------------
 app = FastAPI(title="Simcoe Mobile Wash API")
 api = APIRouter(prefix="/api")
 
-JWT_ALGORITHM = "HS256"
-JWT_SECRET = os.environ["JWT_SECRET"]
-STRIPE_API_KEY = os.environ.get("STRIPE_API_KEY", "sk_test_emergent")
-
-# ---------------------------- Pricing ----------------------------
-PRICING_PLANS: Dict[str, Dict[str, Any]] = {
-    "core": {"name": "Core", "price": 39.00, "currency": "usd", "label": "Core (Monthly)"},
-    "connect": {"name": "Connect", "price": 119.00, "currency": "usd", "label": "Connect (Monthly)"},
-    "grow": {"name": "Grow", "price": 229.00, "currency": "usd", "label": "Grow (Monthly)"},
-}
-
-# ---------------------------- Helpers ----------------------------
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
-
-def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
-
-def create_access_token(user_id: str, email: str) -> str:
-    payload = {
-        "sub": user_id,
-        "email": email,
-        "exp": datetime.now(timezone.utc) + timedelta(minutes=60 * 12),
-        "type": "access",
-    }
-    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
-
-def create_refresh_token(user_id: str) -> str:
-    payload = {
-        "sub": user_id,
-        "exp": datetime.now(timezone.utc) + timedelta(days=7),
-        "type": "refresh",
-    }
-    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
-
-def set_auth_cookies(response: Response, access: str, refresh: str):
-    response.set_cookie("access_token", access, httponly=True, secure=True, samesite="none", max_age=60 * 60 * 12, path="/")
-    response.set_cookie("refresh_token", refresh, httponly=True, secure=True, samesite="none", max_age=60 * 60 * 24 * 7, path="/")
-
-def clear_auth_cookies(response: Response):
-    response.delete_cookie("access_token", path="/")
-    response.delete_cookie("refresh_token", path="/")
-
-def serialize_user(doc: dict) -> dict:
-    return {
-        "id": doc["id"],
-        "email": doc["email"],
-        "name": doc.get("name", ""),
-        "role": doc.get("role", "user"),
-        "business_name": doc.get("business_name", ""),
-        "plan": doc.get("plan", "core"),
-        "created_at": doc.get("created_at"),
-    }
-
-async def get_current_user(request: Request) -> dict:
-    token = request.cookies.get("access_token")
-    if not token:
-        auth = request.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
-            token = auth[7:]
-    if not token:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        if payload.get("type") != "access":
-            raise HTTPException(status_code=401, detail="Invalid token type")
-        user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0})
-        if not user:
-            raise HTTPException(status_code=401, detail="User not found")
-        # Resolve active tenant — prefer X-Tenant-Id header, then user.active_tenant_id,
-        # then DEFAULT_TENANT_ID. Reject if user lacks access.
-        header_tid = request.headers.get("X-Tenant-Id", "").strip()
-        allowed = user.get("tenant_ids") or [DEFAULT_TENANT_ID]
-        if header_tid and header_tid in allowed:
-            user["active_tenant_id"] = header_tid
-        else:
-            user["active_tenant_id"] = user.get("active_tenant_id") or allowed[0] or DEFAULT_TENANT_ID
-        return user
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Token expired")
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Invalid token")
-
-
-def _scope(user: dict, extra: Optional[dict] = None) -> dict:
-    """Build a Mongo filter that scopes by both owner_id and active tenant.
-    Use this for tenant-aware LIST queries."""
-    f = {"owner_id": user["id"], "tenant_id": user.get("active_tenant_id") or DEFAULT_TENANT_ID}
-    if extra:
-        f.update(extra)
-    return f
-
-async def require_admin(user: dict = Depends(get_current_user)) -> dict:
-    if user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Admin only")
-    return user
 
 async def _set_active_tenant_route(payload: dict, user: dict) -> dict:
     """Persist the user's active tenant. Called by /api/users/me/active-tenant."""
@@ -212,250 +121,10 @@ async def _set_active_tenant_route(payload: dict, user: dict) -> dict:
     await db.users.update_one({"id": user["id"]}, {"$set": {"active_tenant_id": target}})
     return {"ok": True, "active_tenant_id": target}
 
-# ---------------------------- Models ----------------------------
-class RegisterRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=6)
-    name: str
-    business_name: Optional[str] = ""
-
-class LoginRequest(BaseModel):
-    email: EmailStr
-    password: str
-
-class Address(BaseModel):
-    label: Optional[str] = ""           # e.g. "Main yard", "Warehouse B"
-    street: Optional[str] = ""
-    suite: Optional[str] = ""
-    city: Optional[str] = ""
-    postal_code: Optional[str] = ""
-    province: Optional[str] = ""        # ON/QC/BC/... or freeform
-    access_code: Optional[str] = ""
-    notes: Optional[str] = ""
-
-
-class ContactPerson(BaseModel):
-    name: Optional[str] = ""
-    role: Optional[str] = ""
-    email: Optional[str] = ""
-    phone: Optional[str] = ""
-
-
-class CustomerIn(BaseModel):
-    name: str
-    first_name: Optional[str] = ""
-    last_name: Optional[str] = ""
-    business_name: Optional[str] = ""   # company name for commercial/fleet customers
-    email: Optional[str] = ""
-    phone: Optional[str] = ""           # mobile (SMS-able)
-    phone_alt: Optional[str] = ""       # other phone (landline)
-    address: Optional[str] = ""         # legacy flat address
-    notes: Optional[str] = ""
-    kind: Optional[str] = "residential"  # "residential" | "commercial" | "fleet"
-    notify_email: bool = True
-    notify_sms: bool = True
-    form_recipient_email: Optional[str] = ""
-    additional_contacts: List[ContactPerson] = []
-    billing_address: Optional[Address] = None
-    service_addresses: List[Address] = []
-
-
-class FormField(BaseModel):
-    id: str
-    type: str  # "date" | "text" | "textarea" | "checkbox" | "toggle_grid"
-    label: str
-    required: bool = False
-    options: List[str] = []  # for toggle_grid
-    placeholder: Optional[str] = ""
-
-
-class FormSection(BaseModel):
-    id: str
-    title: str = ""
-    fields: List[FormField] = []
-
-
-class FormTemplateIn(BaseModel):
-    title: str = ""
-    description: Optional[str] = ""
-    sections: List[FormSection] = []
-    active: bool = True
-
-
-class FormSubmissionIn(BaseModel):
-    tech_name: str = ""
-    tech_email: Optional[str] = ""
-    data: Dict[str, Any] = {}
-
-
-class ItemIn(BaseModel):
-    name: str
-    description: Optional[str] = ""
-    type: str = "service"          # "service" | "product"
-    price: float = 0.0
-    tax_percent: float = 13.0
-    discount_percent: float = 0.0
-    cost: float = 0.0
-    vendor: Optional[str] = ""
-    customer_group: Optional[str] = ""
-    active: bool = True
-
-
-class EstimateLineItem(BaseModel):
-    item_id: Optional[str] = ""
-    name: str = ""
-    description: Optional[str] = ""
-    type: str = "service"
-    qty: float = 1.0
-    price: float = 0.0
-    discount_amount: float = 0.0
-    tax_percent: float = 13.0
-
-
-class EstimateIn(BaseModel):
-    customer_id: Optional[str] = ""
-    customer_name: Optional[str] = ""
-    customer_snapshot: Optional[Dict[str, Any]] = None
-    job_name: Optional[str] = ""
-    service_address: Optional[Address] = None
-    service_address_key: Optional[str] = ""
-    estimate_date: Optional[str] = ""
-    expiry_date: Optional[str] = ""
-    purchase_order: Optional[str] = ""
-    status: str = "draft"           # draft | sent | approved | declined | converted
-    line_items: List[EstimateLineItem] = []
-    adjustment: float = 0.0
-    markup_percent: float = 0.0
-    notes: Optional[str] = ""
-
-class JobIn(BaseModel):
-    title: str
-    customer_id: Optional[str] = ""
-    customer_name: Optional[str] = ""
-    description: Optional[str] = ""
-    scheduled_at: Optional[str] = None  # ISO date
-    status: str = "scheduled"  # scheduled | in_progress | completed | cancelled
-    price: float = 0.0
-    address: Optional[str] = ""
-    service_address: Optional[Address] = None   # selected service location (snapshotted)
-    service_address_key: Optional[str] = ""     # "billing" | "0" | "1" ... | "" (none)
-    staff_ids: List[str] = []
-    recurrence: str = "none"  # none | weekly | bi-weekly | monthly
-    recurrence_until: Optional[str] = None  # ISO date — last occurrence (inclusive)
-    lead_id: Optional[str] = ""
-    line_items: List[Dict[str, Any]] = []
-
-class StaffIn(BaseModel):
-    name: str
-    role: Optional[str] = "Tech"
-    email: Optional[str] = ""
-    phone: Optional[str] = ""
-    color: Optional[str] = "#FF7139"
-    active: bool = True
-
-class QuoteIn(BaseModel):
-    customer_id: str
-    customer_name: Optional[str] = ""
-    title: str
-    line_items: List[Dict[str, Any]] = []
-    total: float = 0.0
-    status: str = "draft"  # draft | sent | accepted | rejected
-    notes: Optional[str] = ""
-
-class InvoiceIn(BaseModel):
-    customer_id: Optional[str] = ""
-    customer_name: Optional[str] = ""
-    customer_email: Optional[str] = ""
-    customer_phone: Optional[str] = ""
-    job_id: Optional[str] = ""
-    lead_id: Optional[str] = ""
-    amount: float
-    currency: Optional[str] = "CAD"
-    status: str = "unpaid"  # unpaid | paid | overdue
-    kind: str = "standard"  # standard | deposit | prepay
-    line_items: List[Dict[str, Any]] = []
-    due_date: Optional[str] = None
-    notes: Optional[str] = ""
-
-class CheckoutRequest(BaseModel):
-    plan_id: str
-    origin_url: str
-
-class SmsRequest(BaseModel):
-    to: str
-    message: str
-
-class EmailRequest(BaseModel):
-    to: str
-    subject: str
-    body: str
-
 # ---------------------------- Health ----------------------------
 @api.get("/")
 async def root():
     return {"message": "Simcoe Mobile Wash API"}
-
-# ---------------------------- Auth ----------------------------
-@api.post("/auth/register")
-async def register(req: RegisterRequest, response: Response):
-    email = req.email.lower().strip()
-    existing = await db.users.find_one({"email": email})
-    if existing:
-        raise HTTPException(status_code=400, detail="Email already registered")
-    user_id = str(uuid.uuid4())
-    doc = {
-        "id": user_id,
-        "email": email,
-        "name": req.name,
-        "business_name": req.business_name or "",
-        "password_hash": hash_password(req.password),
-        "role": "user",
-        "plan": "core",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    await db.users.insert_one(doc)
-    access = create_access_token(user_id, email)
-    refresh = create_refresh_token(user_id)
-    set_auth_cookies(response, access, refresh)
-    return {"user": serialize_user(doc), "access_token": access}
-
-@api.post("/auth/login")
-async def login(req: LoginRequest, response: Response):
-    email = req.email.lower().strip()
-    user = await db.users.find_one({"email": email})
-    if not user or not verify_password(req.password, user["password_hash"]):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    access = create_access_token(user["id"], email)
-    refresh = create_refresh_token(user["id"])
-    set_auth_cookies(response, access, refresh)
-    return {"user": serialize_user(user), "access_token": access}
-
-@api.post("/auth/logout")
-async def logout(response: Response, _user: dict = Depends(get_current_user)):
-    clear_auth_cookies(response)
-    return {"ok": True}
-
-@api.get("/auth/me")
-async def me(user: dict = Depends(get_current_user)):
-    return {"user": serialize_user(user)}
-
-@api.post("/auth/refresh")
-async def refresh_token(request: Request, response: Response):
-    rt = request.cookies.get("refresh_token")
-    if not rt:
-        raise HTTPException(status_code=401, detail="No refresh token")
-    try:
-        payload = jwt.decode(rt, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        if payload.get("type") != "refresh":
-            raise HTTPException(status_code=401, detail="Invalid token")
-        user = await db.users.find_one({"id": payload["sub"]})
-        if not user:
-            raise HTTPException(status_code=401, detail="User not found")
-        access = create_access_token(user["id"], user["email"])
-        response.set_cookie("access_token", access, httponly=True, secure=True, samesite="none", max_age=60 * 60 * 12, path="/")
-        return {"ok": True}
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Invalid refresh token")
 
 # ---------------------------- Customers CRUD ----------------------------
 @api.get("/customers")
@@ -537,7 +206,8 @@ def _parse_additional_contacts(raw: str) -> List[dict]:
 
 
 def _row_to_customer(row: Dict[str, str], owner_id: str) -> dict:
-    g = lambda k: (row.get(k) or "").strip()
+    def g(k):
+        return (row.get(k) or "").strip()
     company = g("Company")
     group = g("Group")
     first, last = g("First Name"), g("Last Name")
@@ -829,36 +499,6 @@ async def download_form_submission_pdf(sid: str, user: dict = Depends(get_curren
     )
 
 # ---------------------------- Staff (Resources) ----------------------------
-@api.get("/staff")
-async def list_staff(user: dict = Depends(get_current_user)):
-    docs = await db.staff.find(_scope(user), {"_id": 0}).sort("name", 1).to_list(500)
-    return docs
-
-@api.post("/staff")
-async def create_staff(body: StaffIn, user: dict = Depends(get_current_user)):
-    doc = body.model_dump()
-    doc["id"] = str(uuid.uuid4())
-    doc["owner_id"] = user["id"]
-    doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
-    doc["created_at"] = datetime.now(timezone.utc).isoformat()
-    await db.staff.insert_one(doc)
-    doc.pop("_id", None)
-    return doc
-
-@api.put("/staff/{sid}")
-async def update_staff(sid: str, body: StaffIn, user: dict = Depends(get_current_user)):
-    res = await db.staff.update_one({"id": sid, "owner_id": user["id"]}, {"$set": body.model_dump()})
-    if res.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Not found")
-    return await db.staff.find_one({"id": sid}, {"_id": 0})
-
-@api.delete("/staff/{sid}")
-async def delete_staff(sid: str, user: dict = Depends(get_current_user)):
-    res = await db.staff.delete_one({"id": sid, "owner_id": user["id"]})
-    if res.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Not found")
-    return {"ok": True}
-
 # ---------------------------- Jobs (Work Orders) CRUD ----------------------------
 RECURRENCE_DAYS = {"weekly": 7, "bi-weekly": 14, "monthly": 30}
 
@@ -1082,6 +722,7 @@ async def _create_work_order_from_lead(lead: dict, owner_id: str) -> Optional[di
     job = {
         "id": str(uuid.uuid4()),
         "owner_id": owner_id,
+        "tenant_id": lead.get("tenant_id") or DEFAULT_TENANT_ID,
         "lead_id": lead["id"],
         "customer_id": "",
         "customer_name": lead.get("name") or "",
@@ -1116,6 +757,7 @@ async def _create_work_order_from_estimate(est: dict) -> Optional[dict]:
     job = {
         "id": str(uuid.uuid4()),
         "owner_id": est.get("owner_id"),
+        "tenant_id": est.get("tenant_id") or DEFAULT_TENANT_ID,
         "lead_id": est.get("lead_id") or "",
         "estimate_id": est["id"],
         "customer_id": est.get("customer_id") or "",
@@ -1156,33 +798,11 @@ async def owner_approve_lead(lead_id: str, user: dict = Depends(require_admin)):
 
 # ---------------------------- Quotes ----------------------------
 @api.get("/quotes")
-async def list_quotes(user: dict = Depends(get_current_user)):
-    return await db.quotes.find(_scope(user), {"_id": 0}).sort("created_at", -1).to_list(1000)
+async def list_quotes_deprecated(user: dict = Depends(get_current_user)):
+    """DEPRECATED — Quotes were replaced by Estimates (which have full PDF, approve,
+    work-order auto-creation flow). Returns 410 Gone. Use /api/estimates instead."""
+    raise HTTPException(status_code=410, detail="Quotes have been replaced by Estimates. Use /api/estimates.")
 
-@api.post("/quotes")
-async def create_quote(body: QuoteIn, user: dict = Depends(get_current_user)):
-    doc = body.model_dump()
-    doc["id"] = str(uuid.uuid4())
-    doc["owner_id"] = user["id"]
-    doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
-    doc["created_at"] = datetime.now(timezone.utc).isoformat()
-    await db.quotes.insert_one(doc)
-    doc.pop("_id", None)
-    return doc
-
-@api.put("/quotes/{qid}")
-async def update_quote(qid: str, body: QuoteIn, user: dict = Depends(get_current_user)):
-    res = await db.quotes.update_one({"id": qid, "owner_id": user["id"]}, {"$set": body.model_dump()})
-    if res.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Not found")
-    return await db.quotes.find_one({"id": qid}, {"_id": 0})
-
-@api.delete("/quotes/{qid}")
-async def delete_quote(qid: str, user: dict = Depends(get_current_user)):
-    res = await db.quotes.delete_one({"id": qid, "owner_id": user["id"]})
-    if res.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Not found")
-    return {"ok": True}
 
 # ---------------------------- Invoices ----------------------------
 async def _next_invoice_no(tenant_id: str = DEFAULT_TENANT_ID) -> str:
@@ -1316,18 +936,6 @@ def _customer_invoice_html(*, invoice: dict, pay_url: str) -> str:
     """
 
 
-async def _branding_for(doc: Optional[dict] = None) -> dict:
-    """Resolve the tenant branding dict for a given record. Uses the doc's
-    tenant_id if present, otherwise falls back to the default SMW tenant."""
-    tid = (doc or {}).get("tenant_id") or DEFAULT_TENANT_ID
-    cached = _BRANDING_CACHE.get(tid)
-    if cached:
-        return cached
-    fresh = await render_branding(db, tid)
-    _BRANDING_CACHE[tid] = fresh
-    return fresh
-
-
 async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
     """Email + SMS the customer with the public Pay-now link. Best-effort."""
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
@@ -1393,10 +1001,6 @@ async def public_invoice_pdf(iid: str, token: str):
     )
 
 
-class InvoiceSendOut(BaseModel):
-    pass
-
-
 @api.post("/invoices/{iid}/send")
 async def send_invoice(iid: str, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     inv = await db.invoices.find_one({"id": iid, "owner_id": user["id"]}, {"_id": 0})
@@ -1408,12 +1012,6 @@ async def send_invoice(iid: str, background: BackgroundTasks, user: dict = Depen
         await db.invoices.update_one({"id": iid}, {"$set": {"public_token": inv["public_token"]}})
     out = await _dispatch_invoice(inv, background)
     return {"ok": True, **out}
-
-
-class PaymentRequestIn(BaseModel):
-    kind: str = "deposit"           # 'deposit' | 'prepay'
-    percent: Optional[float] = None  # only for deposit; defaults to settings.default_deposit_percent
-    notes: Optional[str] = ""
 
 
 @api.post("/leads/{lead_id}/payment-request")
@@ -1464,39 +1062,6 @@ async def request_lead_payment(lead_id: str, body: PaymentRequestIn, background:
 
 
 # ---------------------------- Items catalog ----------------------------
-@api.get("/items")
-async def list_items(user: dict = Depends(get_current_user)):
-    return await db.items.find(_scope(user), {"_id": 0}).sort("name", 1).to_list(2000)
-
-
-@api.post("/items")
-async def create_item(body: ItemIn, user: dict = Depends(get_current_user)):
-    doc = body.model_dump()
-    doc["id"] = str(uuid.uuid4())
-    doc["owner_id"] = user["id"]
-    doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
-    doc["created_at"] = datetime.now(timezone.utc).isoformat()
-    await db.items.insert_one(doc)
-    doc.pop("_id", None)
-    return doc
-
-
-@api.put("/items/{iid}")
-async def update_item(iid: str, body: ItemIn, user: dict = Depends(get_current_user)):
-    res = await db.items.update_one({"id": iid, "owner_id": user["id"]}, {"$set": body.model_dump()})
-    if res.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Not found")
-    return await db.items.find_one({"id": iid}, {"_id": 0})
-
-
-@api.delete("/items/{iid}")
-async def delete_item(iid: str, user: dict = Depends(get_current_user)):
-    res = await db.items.delete_one({"id": iid, "owner_id": user["id"]})
-    if res.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Not found")
-    return {"ok": True}
-
-
 # ---------------------------- Estimates ----------------------------
 async def _next_estimate_no(tenant_id: str = DEFAULT_TENANT_ID) -> str:
     """Sequential EST-#### per tenant."""
@@ -1736,11 +1301,6 @@ async def get_public_estimate_pdf(eid: str, token: str):
     )
 
 
-class EstimateApproveIn(BaseModel):
-    token: str
-    signature_name: Optional[str] = ""
-
-
 @api.post("/public/estimate/{eid}/approve")
 async def approve_public_estimate(eid: str, body: EstimateApproveIn, background: BackgroundTasks):
     est = await db.estimates.find_one({"id": eid})
@@ -1852,11 +1412,6 @@ async def get_public_invoice(iid: str, token: str):
         "created_at": inv.get("created_at"),
         "paid_at": inv.get("paid_at"),
     }
-
-
-class InvoicePayIn(BaseModel):
-    token: str
-    origin_url: str
 
 
 @api.post("/public/invoice/{iid}/pay")
@@ -2105,24 +1660,6 @@ async def send_sms(req: SmsRequest, _user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail=f"SMS failed: {e}")
 
 # ---------------------------- Office 365 Email ----------------------------
-async def _ms_graph_token() -> Optional[str]:
-    tenant = os.environ.get("MS_TENANT_ID", "")
-    cid = os.environ.get("MS_CLIENT_ID", "")
-    secret = os.environ.get("MS_CLIENT_SECRET", "")
-    if not (tenant and cid and secret):
-        return None
-    url = f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
-    data = {
-        "client_id": cid,
-        "client_secret": secret,
-        "scope": "https://graph.microsoft.com/.default",
-        "grant_type": "client_credentials",
-    }
-    async with httpx.AsyncClient(timeout=15) as cx:
-        r = await cx.post(url, data=data)
-        r.raise_for_status()
-        return r.json().get("access_token")
-
 @api.post("/notifications/email")
 async def send_email(req: EmailRequest, _user: dict = Depends(get_current_user)):
     from_addr = os.environ.get("MS_FROM_ADDRESS", "")
@@ -2150,14 +1687,6 @@ async def send_email(req: EmailRequest, _user: dict = Depends(get_current_user))
         raise HTTPException(status_code=500, detail=f"Email failed: {e}")
 
 # ---------------------------- Public: Demo request ----------------------------
-class DemoRequestIn(BaseModel):
-    name: str
-    email: EmailStr
-    phone: Optional[str] = ""
-    business_name: Optional[str] = ""
-    message: Optional[str] = ""
-    referral_slug: Optional[str] = ""
-
 # ---------------------------- Quote Pricing Config ----------------------------
 # Each service has a `unit`: "sqft" | "linear_ft" | "none"
 # Tiers use field `max_sqft` (legacy name) but semantically = "max value of unit".
@@ -2341,87 +1870,6 @@ def find_bundle(pricing: Dict[str, Any], key: Optional[str]) -> Optional[Dict[st
     return None
 
 # ---------------------------- Public Quote Submission ----------------------------
-class ResidentialQuoteIn(BaseModel):
-    services: List[str]
-    sqft: Optional[int] = Field(default=None, ge=0, le=20000)  # legacy global field
-    measurements: Optional[Dict[str, int]] = None  # per-service qty (sqft or linear ft)
-    bundle_key: Optional[str] = None
-    first_name: str
-    last_name: str
-    email: EmailStr
-    phone: str
-    street_address: str
-    city: str
-    postal_code: str
-    email_ok: bool = True
-    notes: Optional[str] = ""
-    referral_slug: Optional[str] = ""
-
-class CommercialQuoteIn(BaseModel):
-    services: List[str]
-    company_name: str
-    building_sqft: Optional[int] = 0
-    frequency: Optional[str] = "one-time"  # one-time | weekly | bi-weekly | monthly
-    first_name: str
-    last_name: str
-    email: EmailStr
-    phone: str
-    street_address: str
-    city: str
-    postal_code: str
-    notes: Optional[str] = ""
-    referral_slug: Optional[str] = ""
-
-def _with_signature(html_body: str) -> str:
-    """Append the SMW branded signature to an HTML email body (idempotent)."""
-    if not html_body:
-        return _email_signature()
-    if "data-smw-signature" in html_body:
-        return html_body
-    sig = _email_signature().replace("<table ", "<table data-smw-signature=\"1\" ", 1)
-    # Try to insert just before </body> if present, otherwise append.
-    if "</body>" in html_body:
-        return html_body.replace("</body>", sig + "</body>", 1)
-    return html_body + sig
-
-
-async def _send_owner_email(subject: str, html_body: str) -> Dict[str, Any]:
-    """Best-effort owner notification. Returns status; never raises."""
-    owner = os.environ.get("MS_FROM_ADDRESS") or os.environ.get("ADMIN_EMAIL", "")
-    token = await _ms_graph_token()
-    if not (owner and token and os.environ.get("MS_FROM_ADDRESS")):
-        return {"ok": False, "queued": True, "reason": "MS Graph not configured"}
-    try:
-        async with httpx.AsyncClient(timeout=15) as cx:
-            r = await cx.post(
-                f"https://graph.microsoft.com/v1.0/users/{os.environ['MS_FROM_ADDRESS']}/sendMail",
-                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                json={
-                    "message": {
-                        "subject": subject,
-                        "body": {"contentType": "HTML", "content": _with_signature(html_body)},
-                        "toRecipients": [{"emailAddress": {"address": owner}}],
-                    },
-                    "saveToSentItems": True,
-                },
-            )
-            r.raise_for_status()
-        return {"ok": True}
-    except Exception as e:
-        logging.warning(f"Owner notify email failed: {e}")
-        return {"ok": False, "queued": True, "reason": str(e)}
-
-async def _send_customer_email(to_address: str, subject: str, html_body: str, attachment_bytes: Optional[bytes] = None, attachment_name: str = "quote.pdf") -> Dict[str, Any]:
-    """Best-effort customer email (CC of quote), optionally with a PDF attachment."""
-    return await send_email_with_attachment(
-        to=to_address,
-        subject=subject,
-        html_body=_with_signature(html_body),
-        attachment_bytes=attachment_bytes,
-        attachment_name=attachment_name,
-    )
-
-
 def _build_lead_pdf_bytes(lead: dict) -> bytes:
     """Render a branded one-page quote PDF for a stored lead."""
     return build_quote_pdf(
@@ -2797,9 +2245,6 @@ async def get_public_quote(lead_id: str, token: str):
         "created_at": lead.get("created_at"),
     }
 
-class ApproveQuoteIn(BaseModel):
-    token: str
-
 @api.post("/public/quote/{lead_id}/approve")
 async def approve_public_quote(lead_id: str, payload: ApproveQuoteIn, background: BackgroundTasks):
     lead = await db.demo_requests.find_one({"id": lead_id})
@@ -2926,85 +2371,6 @@ async def delete_lead(lead_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Lead not found")
     return {"ok": True}
 
-# ---------------------------- Partners (Referrals) ----------------------------
-class PartnerIn(BaseModel):
-    slug: str
-    name: str
-    role: Optional[str] = "Real Estate Agent"
-    active: bool = True
-    notes: Optional[str] = ""
-
-
-def _slugify(s: str) -> str:
-    out = "".join(c if c.isalnum() else "-" for c in (s or "").lower()).strip("-")
-    while "--" in out:
-        out = out.replace("--", "-")
-    return out
-
-
-@api.get("/public/partners/{slug}")
-async def public_get_partner(slug: str):
-    """Public lookup so the /partners/:slug rate card page can resolve a partner without auth."""
-    p = await db.partners.find_one({"slug": slug, "active": True}, {"_id": 0})
-    if not p:
-        raise HTTPException(status_code=404, detail="Partner not found")
-    # Surface only the fields the public page needs
-    return {"slug": p.get("slug"), "name": p.get("name", ""), "role": p.get("role", "Real Estate Agent")}
-
-
-@api.get("/partners")
-async def list_partners(user: dict = Depends(get_current_user)):
-    docs = await db.partners.find(_scope(user), {"_id": 0}).sort("name", 1).to_list(500)
-    # Decorate with lead counts for this tenant
-    tid = user.get("active_tenant_id") or DEFAULT_TENANT_ID
-    out = []
-    for d in docs:
-        lead_count = await db.demo_requests.count_documents({"tenant_id": tid, "referral_slug": d.get("slug")})
-        out.append({**d, "lead_count": lead_count})
-    return out
-
-
-@api.post("/partners")
-async def create_partner(body: PartnerIn, user: dict = Depends(require_admin)):
-    slug = _slugify(body.slug or body.name)
-    if not slug:
-        raise HTTPException(status_code=400, detail="slug is required")
-    tid = user.get("active_tenant_id") or DEFAULT_TENANT_ID
-    if await db.partners.find_one({"slug": slug, "tenant_id": tid}):
-        raise HTTPException(status_code=409, detail=f"Partner '{slug}' already exists")
-    doc = body.model_dump()
-    doc["slug"] = slug
-    doc["id"] = str(uuid.uuid4())
-    doc["owner_id"] = user["id"]
-    doc["tenant_id"] = tid
-    doc["created_at"] = datetime.now(timezone.utc).isoformat()
-    await db.partners.insert_one(doc)
-    doc.pop("_id", None)
-    return doc
-
-
-@api.put("/partners/{pid}")
-async def update_partner(pid: str, body: PartnerIn, user: dict = Depends(require_admin)):
-    update = body.model_dump()
-    update["slug"] = _slugify(update["slug"] or update["name"])
-    if not update["slug"]:
-        raise HTTPException(status_code=400, detail="slug is required")
-    res = await db.partners.update_one(
-        {"id": pid, "owner_id": user["id"]},
-        {"$set": update},
-    )
-    if res.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Partner not found")
-    return await db.partners.find_one({"id": pid}, {"_id": 0})
-
-
-@api.delete("/partners/{pid}")
-async def delete_partner(pid: str, user: dict = Depends(require_admin)):
-    res = await db.partners.delete_one({"id": pid, "owner_id": user["id"]})
-    if res.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Partner not found")
-    return {"ok": True}
-
 # ---------------------------- Include router & CORS ----------------------------
 async def _refresh_tenant_branding_cache(tenant_id: str) -> None:
     _BRANDING_CACHE[tenant_id] = await render_branding(db, tenant_id)
@@ -3013,6 +2379,16 @@ async def _refresh_tenant_branding_cache(tenant_id: str) -> None:
 register_zoho_routes(api, get_current_user, db)
 register_tenant_routes(api, get_current_user, require_admin, db,
                        on_tenant_changed=_refresh_tenant_branding_cache)
+
+# Mount extracted route modules (refactor 2026-06-16)
+from routes.auth import router as auth_router
+from routes.items import router as items_router
+from routes.staff import router as staff_router
+from routes.partners import router as partners_router
+api.include_router(auth_router)
+api.include_router(items_router)
+api.include_router(staff_router)
+api.include_router(partners_router)
 
 
 @api.put("/users/me/active-tenant")
