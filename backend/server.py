@@ -908,6 +908,30 @@ async def list_jobs(user: dict = Depends(get_current_user)):
     docs = await db.jobs.find(_scope(user), {"_id": 0}).sort("scheduled_at", 1).to_list(2000)
     return docs
 
+
+@api.get("/jobs/all-tenants")
+async def list_jobs_all_tenants(user: dict = Depends(get_current_user)):
+    """Return jobs across every tenant this user has access to, each decorated with
+    tenant name + brand color so the Schedule overlay can color-code by company.
+    Used by the shared 'All Schedules' view."""
+    allowed = user.get("tenant_ids") or [DEFAULT_TENANT_ID]
+    # Pull jobs scoped by owner_id across all allowed tenants
+    cur = db.jobs.find(
+        {"owner_id": user["id"], "tenant_id": {"$in": allowed}},
+        {"_id": 0},
+    ).sort("scheduled_at", 1)
+    jobs = await cur.to_list(5000)
+    # Tenant lookup (one query)
+    tenants = await db.tenants.find({"id": {"$in": allowed}}, {"_id": 0}).to_list(20)
+    tmap = {t["id"]: t for t in tenants}
+    default_color = "#FF6611"
+    for j in jobs:
+        tid = j.get("tenant_id") or DEFAULT_TENANT_ID
+        t = tmap.get(tid) or {}
+        j["tenant_name"] = t.get("name") or t.get("business_name") or tid
+        j["tenant_brand_color"] = t.get("brand_color") or default_color
+    return jobs
+
 def _format_job_address(job: dict) -> str:
     """One-line address string for SMS / display. Prefers the snapshotted service_address."""
     sa = job.get("service_address") or {}
