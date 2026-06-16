@@ -33,7 +33,7 @@ import Settings from "@/pages/dashboard/Settings";
 import Forms from "@/pages/dashboard/Forms";
 import Items from "@/pages/dashboard/Items";
 import { EstimatesList, EstimateEditor } from "@/pages/dashboard/Estimates";
-import MaxRateCard from "@/pages/MaxRateCard";
+import PartnerRateCard from "@/pages/PartnerRateCard";
 
 function App() {
   return (
@@ -50,7 +50,7 @@ function App() {
             <Route path="/invoice/:id/success" element={<InvoiceSuccess />} />
             <Route path="/forms" element={<FormFiller />} />
             <Route path="/estimate/:id" element={<PublicEstimate />} />
-            <Route path="/partners/max-viskovich" element={<MaxRateCard />} />
+            <Route path="/partners/:slug" element={<PartnerRateCard />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             {getAllCityPages().map((c) => (

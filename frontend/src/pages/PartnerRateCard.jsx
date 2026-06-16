@@ -1,5 +1,7 @@
 import React from "react";
+import { useParams, Navigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
+import { getPartnerBySlug } from "@/constants/partners";
 
 const css = `
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
@@ -11,10 +13,40 @@ const css = `
   background: #f0f2f5;
   min-height: 100vh;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 32px 16px;
 }
+
+.mrc-toolbar {
+  width: 760px;
+  max-width: 100%;
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.mrc-print-btn {
+  background: #212837;
+  color: #ffffff;
+  border: none;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 10px 18px;
+  border-radius: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: background 0.15s ease;
+  box-shadow: 0 2px 8px rgba(33,40,55,0.15);
+}
+.mrc-print-btn:hover { background: #f57217; }
+.mrc-print-btn svg { width: 14px; height: 14px; }
 
 .mrc-card {
   background: #ffffff;
@@ -35,9 +67,7 @@ const css = `
 }
 
 .mrc-header-left img { height: 80px; display: block; }
-
 .mrc-header-right { text-align: right; }
-
 .mrc-header-right .mrc-label {
   font-size: 10px;
   font-weight: 600;
@@ -46,7 +76,6 @@ const css = `
   color: #f57217;
   margin-bottom: 4px;
 }
-
 .mrc-header-right h1 {
   font-size: 22px;
   font-weight: 700;
@@ -68,13 +97,7 @@ const css = `
   margin-bottom: 18px;
 }
 
-.mrc-packages {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  margin-bottom: 36px;
-}
-
+.mrc-packages { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 36px; }
 .mrc-package { border: 2px solid #e8eaed; border-radius: 4px; position: relative; }
 .mrc-package.mrc-featured { border-color: #f57217; }
 
@@ -108,7 +131,6 @@ const css = `
   padding-bottom: 16px;
   border-bottom: 1px solid #e8eaed;
 }
-
 .mrc-discount-num { font-size: 42px; font-weight: 800; color: #f57217; line-height: 1; }
 .mrc-discount-label { font-size: 13px; font-weight: 600; color: #212837; line-height: 1.3; }
 
@@ -120,7 +142,6 @@ const css = `
   color: #8c99a4;
   margin-bottom: 10px;
 }
-
 .mrc-includes-list { list-style: none; }
 .mrc-includes-list li {
   font-size: 13px;
@@ -153,7 +174,6 @@ const css = `
 .mrc-typical-price span { color: #212837; font-weight: 600; }
 
 .mrc-refer-section { margin-bottom: 32px; }
-
 .mrc-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .mrc-step { background: #f8f7f7; border-radius: 4px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; }
 .mrc-step-num {
@@ -188,7 +208,6 @@ const css = `
   justify-content: space-between;
   gap: 24px;
 }
-
 .mrc-footer-contact { display: flex; flex-direction: column; gap: 4px; }
 .mrc-footer-contact .mrc-contact-item { font-size: 12px; color: #8c99a4; font-weight: 400; }
 .mrc-footer-contact .mrc-contact-item strong { color: #f8f7f7; font-weight: 600; }
@@ -216,26 +235,55 @@ const css = `
 @media print {
   .mrc-page { background: white; padding: 0; }
   .mrc-card { box-shadow: none; width: 100%; }
+  .mrc-toolbar { display: none !important; }
 }
 `;
 
-export default function MaxRateCard() {
+export default function PartnerRateCard() {
+  const { slug } = useParams();
+  const partner = getPartnerBySlug(slug);
+
+  if (!partner) {
+    return <Navigate to="/" replace />;
+  }
+
+  const handlePrint = () => {
+    if (typeof window !== "undefined") window.print();
+  };
+
   return (
-    <div className="mrc-page" data-testid="max-rate-card-page">
+    <div className="mrc-page" data-testid="partner-rate-card-page">
       <Helmet>
-        <title>Real Estate Partner Rate Card — Max Viskovich · Simcoe Mobile Wash</title>
-        <meta name="description" content="Exclusive Simcoe Mobile Wash referral pricing for Max Viskovich's seller clients — pre-listing exterior cleaning with 100% satisfaction guarantee." />
+        <title>{`Real Estate Partner Rate Card — ${partner.name} · Simcoe Mobile Wash`}</title>
+        <meta name="description" content={`Exclusive Simcoe Mobile Wash referral pricing for ${partner.name}'s seller clients — pre-listing exterior cleaning with 100% satisfaction guarantee.`} />
         <meta name="robots" content="noindex,nofollow" />
       </Helmet>
       <style>{css}</style>
+
+      <div className="mrc-toolbar">
+        <button
+          type="button"
+          className="mrc-print-btn"
+          onClick={handlePrint}
+          data-testid="partner-rate-card-print-btn"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="6 9 6 2 18 2 18 9"></polyline>
+            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+            <rect x="6" y="14" width="12" height="8"></rect>
+          </svg>
+          Save as PDF
+        </button>
+      </div>
+
       <div className="mrc-card">
         <div className="mrc-header">
           <div className="mrc-header-left">
             <img src="https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/f29y6cbs_ChatGPT%20Image%20Jun%209%2C%202026%2C%2008_26_21%20PM.png" alt="Simcoe Mobile Wash" />
           </div>
           <div className="mrc-header-right">
-            <div className="mrc-label">Partner Program · Max Viskovich</div>
-            <h1>Real Estate Agent<br />Rate Card</h1>
+            <div className="mrc-label">Partner Program · {partner.name}</div>
+            <h1>{partner.role || "Real Estate Agent"}<br />Rate Card</h1>
           </div>
         </div>
 
