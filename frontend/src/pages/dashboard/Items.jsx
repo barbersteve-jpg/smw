@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
-import { Plus, Trash2, Pencil, Search, Package, Wrench } from "lucide-react";
+import { Plus, Trash2, Pencil, Search, Package, Wrench, RefreshCw } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
@@ -9,8 +9,7 @@ import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 const EMPTY = { name: "", description: "", type: "service", price: 0, tax_percent: 13, discount_percent: 0, cost: 0, vendor: "", customer_group: "", active: true };
 
 export default function Items() {
-  const [items, setItems] = useState([]);
-  const [q, setQ] = useState("");
+  const [items, setItems] = useState([]);  const [q, setQ] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -57,6 +56,21 @@ export default function Items() {
   };
   const sel = useBulkSelection(filtered);
 
+  const [syncing, setSyncing] = useState(false);
+  const syncFromPricing = async () => {
+    if (!window.confirm("Sync items from your Pricing config?\n\nThis adds (or updates) one item per online-quote service. Items you've created manually are not touched.")) return;
+    setSyncing(true);
+    try {
+      const { data } = await api.post("/items/sync-from-pricing");
+      toast.success(`Synced ${data.total_services} service(s) — ${data.added} added, ${data.updated} updated`);
+      load();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Sync failed");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -65,9 +79,21 @@ export default function Items() {
           <h1 className="font-display font-extrabold text-3xl text-firefox-deep mt-1">Items</h1>
           <p className="text-firefox-deep/65 mt-1 text-sm">Listing all items. Used to build estimates and invoices.</p>
         </div>
-        <button data-testid="new-item-btn" onClick={startCreate} className="btn-primary px-4 py-2.5 rounded-md text-sm font-bold inline-flex items-center gap-2">
-          <Plus size={16} /> New Item
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            data-testid="sync-from-pricing-btn"
+            onClick={syncFromPricing}
+            disabled={syncing}
+            title="Pull the services used on your online quote wizard into your Items catalog so you can pick them in Estimates."
+            className="px-3.5 py-2.5 rounded-md text-sm font-bold inline-flex items-center gap-2 border border-firefox-deep/15 bg-white text-firefox-deep hover:bg-firefox-deep/5 disabled:opacity-60"
+          >
+            <RefreshCw size={15} className={syncing ? "animate-spin" : ""} />
+            {syncing ? "Syncing…" : "Sync from pricing"}
+          </button>
+          <button data-testid="new-item-btn" onClick={startCreate} className="btn-primary px-4 py-2.5 rounded-md text-sm font-bold inline-flex items-center gap-2">
+            <Plus size={16} /> New Item
+          </button>
+        </div>
       </div>
 
       <div className="flex gap-3 flex-wrap">
@@ -134,7 +160,18 @@ export default function Items() {
                   />
                 </td>
                 <td className="p-4">
-                  <div className="font-semibold text-firefox-deep">{i.name}</div>
+                  <div className="font-semibold text-firefox-deep flex items-center gap-2">
+                    {i.name}
+                    {i.source_service_key && (
+                      <span
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-firefox-blue/10 text-firefox-blue border border-firefox-blue/20"
+                        title={`Synced from online-quote service: ${i.source_service_key}`}
+                        data-testid={`item-source-${i.id}`}
+                      >
+                        <RefreshCw size={9} /> From Quote
+                      </span>
+                    )}
+                  </div>
                   {i.description && <div className="text-xs text-firefox-deep/55 mt-0.5 max-w-md">{i.description}</div>}
                 </td>
                 <td className="p-4">

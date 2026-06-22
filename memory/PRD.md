@@ -6,6 +6,10 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-16)
+- **Items ↔ Pricing services sync.** The 8 services exposed on the public Quote Wizard (House Washing, Gutter Cleaning, Window Cleaning, Roof Cleaning, Concrete/Driveway, Dryer Vent, Deck Cleaning, Fence Cleaning) are now available in the Items catalog so they can be picked when building Estimates.
+  - New backend endpoint `POST /api/items/sync-from-pricing` (admin) — idempotent, mirrors each pricing service into the items catalog with `source_service_key` set. Re-running only updates synced items, never touches manual ones.
+  - Frontend: "Sync from pricing" button in Items page header; synced items show a small blue "From Quote" badge in the table so they're distinguishable from manual entries.
+  - Ran sync for both tenants — SMW: 8 added on top of 3 manual = 11 items. Scoop It: 8 added.
 - **Quotes deprecated, removed end-to-end.** Quotes were a vestigial CRUD that overlapped with Estimates (which already has full PDF + public approve + work-order auto-creation + convert-to-invoice). Removed:
   - Backend `/api/quotes` POST/PUT/DELETE handlers (kept GET as 410 Gone with a clear deprecation message)
   - Frontend `dashboard/Quotes.jsx` page, App.js route, sidebar nav entry
