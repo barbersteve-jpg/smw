@@ -1168,6 +1168,67 @@ async def list_estimates(user: dict = Depends(get_current_user)):
     return await db.estimates.find(_scope(user), {"_id": 0}).sort("created_at", -1).to_list(1000)
 
 
+async def _auto_create_estimate_from_quote_lead(
+    lead_doc: dict,
+    line_items: List[Dict[str, Any]],
+    tax_rate: float = 0.13,
+    job_name: str = "Quote",
+) -> Optional[dict]:
+    """Auto-create a draft Estimate (with EST-NNNN number) from a quote lead so it
+    surfaces under /dashboard/estimates regardless of channel (web or phone). Used
+    by the public residential quote endpoint AND the admin Phone Quote endpoints,
+    so both paths produce the same artifact."""
+    try:
+        admin = await db.users.find_one({"role": "admin"})
+        if not admin:
+            return None
+        est_line_items = []
+        for li in line_items or []:
+            est_line_items.append({
+                "item_id": li.get("service_id") or "",
+                "name": li.get("label") or li.get("name") or "Service",
+                "description": "",
+                "type": "service",
+                "qty": float(li.get("qty") or 1.0) if li.get("unit") == "none" else 1.0,
+                "price": float(li.get("price") or 0),
+                "discount_amount": 0.0,
+                "tax_percent": float(tax_rate or 0.13) * 100.0,
+            })
+        addr = lead_doc.get("address") or ""
+        # Try to split a flat "street, city, postal" address back into parts
+        addr_parts = [p.strip() for p in addr.split(",")] if addr else []
+        street = addr_parts[0] if addr_parts else ""
+        city = addr_parts[1] if len(addr_parts) > 1 else (lead_doc.get("city") or "")
+        postal = addr_parts[2] if len(addr_parts) > 2 else ""
+        snapshot = {
+            "name": lead_doc.get("name") or "",
+            "email": lead_doc.get("email") or "",
+            "phone": lead_doc.get("phone") or "",
+            "billing_address": {"street": street, "city": city, "province": "ON", "postal_code": postal},
+        }
+        notes_prefix = "Auto-imported from phone quote" if lead_doc.get("source") == "phone_call" else "Auto-imported from public quote"
+        est_body = EstimateIn(
+            customer_name=lead_doc.get("name") or "",
+            job_name=job_name,
+            service_address={"street": street, "city": city, "province": "ON", "postal_code": postal},
+            customer_snapshot=snapshot,
+            line_items=est_line_items,
+            status="draft",
+            notes=f"{notes_prefix} {lead_doc['id'][:8].upper()}.",
+        )
+        tid = lead_doc.get("tenant_id") or DEFAULT_TENANT_ID
+        est_doc = await _build_estimate_doc(est_body, admin["id"], tenant_id=tid)
+        est_doc["lead_id"] = lead_doc["id"]
+        est_doc["tenant_id"] = tid
+        if lead_doc.get("source"):
+            est_doc["source"] = lead_doc["source"]  # propagate "phone_call" / "web"
+        await db.estimates.insert_one(est_doc)
+        return est_doc
+    except Exception as e:
+        logging.warning(f"Auto-draft estimate from lead failed: {e}")
+        return None
+
+
 @api.get("/estimates/{eid}")
 async def get_estimate(eid: str, user: dict = Depends(get_current_user)):
     doc = await db.estimates.find_one({"id": eid, "owner_id": user["id"]}, {"_id": 0})
@@ -2127,52 +2188,9 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
     background.add_task(_sms_safe_for_lead, lead_doc, sms_body)
 
     # Auto-create a Draft Estimate so the office can polish & re-issue from the new flow
-    try:
-        admin = await db.users.find_one({"role": "admin"})
-        if admin:
-            est_line_items = []
-            for li in line_items:
-                est_line_items.append({
-                    "item_id": li.get("service_id") or "",
-                    "name": li.get("label", ""),
-                    "description": "",
-                    "type": "service",
-                    "qty": 1.0,
-                    "price": float(li.get("price") or 0),
-                    "discount_amount": 0.0,
-                    "tax_percent": float(pricing.get("tax_rate") or 0.13) * 100.0,
-                })
-            est_body = EstimateIn(
-                customer_name=f"{req.first_name} {req.last_name}".strip(),
-                job_name="Residential wash quote",
-                service_address={
-                    "street": req.street_address or "",
-                    "city": req.city or "",
-                    "province": "ON",
-                    "postal_code": req.postal_code or "",
-                },
-                customer_snapshot={
-                    "name": f"{req.first_name} {req.last_name}".strip(),
-                    "email": req.email,
-                    "phone": req.phone,
-                    "billing_address": {
-                        "street": req.street_address or "",
-                        "city": req.city or "",
-                        "province": "ON",
-                        "postal_code": req.postal_code or "",
-                    },
-                },
-                line_items=est_line_items,
-                status="draft",
-                notes=f"Auto-imported from public quote {lead_doc['id'][:8].upper()}.",
-            )
-            tid = lead_doc.get("tenant_id") or DEFAULT_TENANT_ID
-            est_doc = await _build_estimate_doc(est_body, admin["id"], tenant_id=tid)
-            est_doc["lead_id"] = lead_doc["id"]
-            est_doc["tenant_id"] = tid
-            await db.estimates.insert_one(est_doc)
-    except Exception as e:
-        logging.warning(f"Auto-draft estimate from lead failed: {e}")
+    await _auto_create_estimate_from_quote_lead(
+        lead_doc, line_items, tax_rate=float(pricing.get("tax_rate") or 0.13), job_name="Residential wash quote"
+    )
 
     return {
         "ok": True,

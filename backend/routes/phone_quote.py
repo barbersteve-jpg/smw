@@ -315,6 +315,12 @@ async def admin_phone_quote_smw(req: PhoneQuoteSMWIn, background: BackgroundTask
     )
     background.add_task(_sms_safe_for_lead, lead_doc, sms_body)
 
+    # Auto-create draft estimate (EST-NNNN) so the phone quote shows up in /dashboard/estimates
+    from server import _auto_create_estimate_from_quote_lead
+    estimate = await _auto_create_estimate_from_quote_lead(
+        lead_doc, line_items, tax_rate=float(pricing.get("tax_rate") or 0.13), job_name="Phone quote — residential wash"
+    )
+
     return {
         "ok": True,
         "id": lead_doc["id"],
@@ -327,6 +333,8 @@ async def admin_phone_quote_smw(req: PhoneQuoteSMWIn, background: BackgroundTask
         "currency": pricing.get("currency", "CAD"),
         "email_sent": bool(lead_doc["email"]),
         "sms_sent": True,
+        "estimate_no": (estimate or {}).get("estimate_no"),
+        "estimate_id": (estimate or {}).get("id"),
     }
 
 
@@ -495,6 +503,25 @@ async def admin_phone_quote_scoopit(req: PhoneQuoteScoopitIn, background: Backgr
     body_html += "</table></div>"
     background.add_task(_send_owner_email, f"Phone quote (Scoop It) — {headline}", body_html)
 
+    # Auto-create draft estimate so this Scoop It quote also shows up under /dashboard/estimates.
+    from server import _auto_create_estimate_from_quote_lead
+    extras = []
+    if req.deodorize:
+        extras.append("deodorizer")
+    if req.take_away:
+        extras.append("we take the bags")
+    extras_str = (" + " + ", ".join(extras)) if extras else ""
+    if billing_pref == "monthly" and req.frequency != "onetime":
+        line_label = f"Pet waste removal — {dogs} dog{'s' if dogs != 1 else ''} · {req.frequency.replace('biweekly', 'bi-weekly')}{extras_str} (monthly, {q['visits_per_month']} visits)"
+        line_price = monthly_total
+    else:
+        line_label = f"Pet waste removal — {dogs} dog{'s' if dogs != 1 else ''} · {req.frequency.replace('biweekly', 'bi-weekly')}{extras_str} (per visit)"
+        line_price = per_visit
+    est_line_items = [{"label": line_label, "price": line_price, "unit": "none", "qty": 1}]
+    estimate = await _auto_create_estimate_from_quote_lead(
+        lead_doc, est_line_items, tax_rate=0.13, job_name=f"Phone quote — Scoop It {headline}"
+    )
+
     return {
         "ok": True,
         "id": lead_doc["id"],
@@ -504,4 +531,6 @@ async def admin_phone_quote_scoopit(req: PhoneQuoteScoopitIn, background: Backgr
         "headline": headline,
         "email_sent": bool(lead_doc["email"]),
         "sms_sent": True,
+        "estimate_no": (estimate or {}).get("estimate_no"),
+        "estimate_id": (estimate or {}).get("id"),
     }

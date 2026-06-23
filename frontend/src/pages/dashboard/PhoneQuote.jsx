@@ -265,7 +265,7 @@ function SMWPhoneQuote() {
     return <SuccessCard
       title="Quote sent!"
       lines={[
-        `Lead #${result.id.slice(0, 8).toUpperCase()}`,
+        result.estimate_no ? `Estimate ${result.estimate_no} (draft) — visible under /dashboard/estimates` : `Lead #${result.id.slice(0, 8).toUpperCase()}`,
         `Total: $${result.total.toFixed(2)} ${result.currency}`,
         result.email_sent ? "✉ Email sent with branded PDF + approve link" : "✉ Email skipped (no address provided)",
         "📱 SMS sent with approve link",
@@ -460,7 +460,7 @@ function ScoopitPhoneQuote() {
     return <SuccessCard
       title="Scoop It quote sent!"
       lines={[
-        `Lead #${result.id.slice(0, 8).toUpperCase()}`,
+        result.estimate_no ? `Estimate ${result.estimate_no} (draft) — visible under /dashboard/estimates` : `Lead #${result.id.slice(0, 8).toUpperCase()}`,
         `${result.headline}`,
         result.email_sent ? "✉ Email sent" : "✉ Email skipped (no address provided)",
         "📱 SMS sent",
