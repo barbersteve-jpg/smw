@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Phone, User, MapPin, Search, X, Send, ArrowRight, ArrowLeft, PawPrint, Droplets } from "lucide-react";
+import { Phone, User, MapPin, Search, X, Send, ArrowRight, ArrowLeft, PawPrint, Droplets, Mail } from "lucide-react";
 
 /* -----------------------------------------------------------
  * Phone Quote — admin "call screen"
@@ -215,27 +215,43 @@ function SMWPhoneQuote() {
 
   const tax = pricing ? Math.round(subtotal * Number(pricing.tax_rate || 0) * 100) / 100 : 0;
   const total = Math.round((subtotal + tax) * 100) / 100;
+  const [preview, setPreview] = useState(null); // {email_html, sms_body, ...}
 
-  const send = async () => {
+  const buildBody = () => ({
+    customer_id: contact.customer_id || "",
+    first_name: contact.first_name,
+    last_name: contact.last_name,
+    email: contact.email,
+    phone: contact.phone,
+    street_address: contact.street_address,
+    city: contact.city,
+    postal_code: contact.postal_code,
+    services,
+    measurements,
+    sqft: Object.values(measurements).find(Boolean) || 0,
+    bundle_key: bundleKey,
+    notes,
+  });
+
+  const openPreview = async () => {
     if (!contact.phone.trim()) { toast.error("Phone number is required"); return; }
     if (services.length === 0) { toast.error("Select at least one service"); return; }
     setSending(true);
     try {
-      const { data } = await api.post("/admin/phone-quote/smw", {
-        customer_id: contact.customer_id || "",
-        first_name: contact.first_name,
-        last_name: contact.last_name,
-        email: contact.email,
-        phone: contact.phone,
-        street_address: contact.street_address,
-        city: contact.city,
-        postal_code: contact.postal_code,
-        services,
-        measurements,
-        sqft: Object.values(measurements).find(Boolean) || 0,
-        bundle_key: bundleKey,
-        notes,
-      });
+      const { data } = await api.post("/admin/phone-quote/smw/preview", buildBody());
+      setPreview(data);
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Could not generate preview");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const confirmSend = async () => {
+    setSending(true);
+    try {
+      const { data } = await api.post("/admin/phone-quote/smw", buildBody());
+      setPreview(null);
       setResult(data);
       toast.success(`Quote sent — ${data.email_sent ? "email + SMS" : "SMS only"}`);
     } catch (e) {
@@ -338,12 +354,22 @@ function SMWPhoneQuote() {
             <div className="font-black text-3xl text-firefox-deep">${total.toFixed(2)}</div>
             <div className="text-xs text-firefox-deep/60">${subtotal.toFixed(2)} subtotal · ${tax.toFixed(2)} tax</div>
           </div>
-          <button onClick={send} disabled={sending} data-testid="phone-quote-send"
+          <button onClick={openPreview} disabled={sending} data-testid="phone-quote-send"
             className="px-6 py-3 rounded-lg bg-firefox-orange hover:bg-firefox-orange/90 disabled:opacity-60 text-white font-bold flex items-center gap-2">
-            <Send size={16} /> {sending ? "Sending…" : contact.email ? "Send Email + SMS" : "Send SMS"}
+            <Send size={16} /> {sending ? "Loading…" : contact.email ? "Preview Email + SMS" : "Preview SMS"}
           </button>
         </div>
       </div>
+
+      {preview && (
+        <PreviewModal
+          preview={preview}
+          contact={contact}
+          onClose={() => setPreview(null)}
+          onConfirm={confirmSend}
+          sending={sending}
+        />
+      )}
     </div>
   );
 }
@@ -375,6 +401,7 @@ function ScoopitPhoneQuote() {
   const [notes, setNotes] = useState("");
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState(null);
+  const [preview, setPreview] = useState(null);
 
   // Live calc — mirrors the public Scoop It wizard so admin sees the same number.
   const perVisit = useMemo(() => {
@@ -387,24 +414,39 @@ function ScoopitPhoneQuote() {
   const monthly = Math.round(perVisit * visitsPerMonth * 100) / 100;
   const headline = (frequency !== "onetime" && billing === "monthly") ? `$${monthly.toFixed(0)}/month` : `$${perVisit.toFixed(0)}/visit`;
 
-  const send = async () => {
+  const buildBody = () => ({
+    customer_id: contact.customer_id || "",
+    first_name: contact.first_name,
+    last_name: contact.last_name,
+    email: contact.email,
+    phone: contact.phone,
+    address: [contact.street_address, contact.city, contact.postal_code].filter(Boolean).join(", "),
+    dogs: Number(dogs) || 1,
+    frequency,
+    deodorize,
+    take_away: takeAway,
+    billing_preference: billing,
+    notes,
+  });
+
+  const openPreview = async () => {
     if (!contact.phone.trim()) { toast.error("Phone number is required"); return; }
     setSending(true);
     try {
-      const { data } = await api.post("/admin/phone-quote/scoopit", {
-        customer_id: contact.customer_id || "",
-        first_name: contact.first_name,
-        last_name: contact.last_name,
-        email: contact.email,
-        phone: contact.phone,
-        address: [contact.street_address, contact.city, contact.postal_code].filter(Boolean).join(", "),
-        dogs: Number(dogs) || 1,
-        frequency,
-        deodorize,
-        take_away: takeAway,
-        billing_preference: billing,
-        notes,
-      });
+      const { data } = await api.post("/admin/phone-quote/scoopit/preview", buildBody());
+      setPreview(data);
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Could not generate preview");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const confirmSend = async () => {
+    setSending(true);
+    try {
+      const { data } = await api.post("/admin/phone-quote/scoopit", buildBody());
+      setPreview(null);
       setResult(data);
       toast.success(`Quote sent — ${data.email_sent ? "email + SMS" : "SMS only"}`);
     } catch (e) {
@@ -475,12 +517,22 @@ function ScoopitPhoneQuote() {
             <div className="font-black text-3xl text-firefox-deep">{headline}</div>
             <div className="text-xs text-firefox-deep/60">{dogs} dog{Number(dogs) !== 1 ? "s" : ""} · {frequency.replace("biweekly", "bi-weekly")} · ${perVisit.toFixed(0)}/visit</div>
           </div>
-          <button onClick={send} disabled={sending} data-testid="phone-quote-send-scoopit"
+          <button onClick={openPreview} disabled={sending} data-testid="phone-quote-send-scoopit"
             className="px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold flex items-center gap-2">
-            <Send size={16} /> {sending ? "Sending…" : contact.email ? "Send Email + SMS" : "Send SMS"}
+            <Send size={16} /> {sending ? "Loading…" : contact.email ? "Preview Email + SMS" : "Preview SMS"}
           </button>
         </div>
       </div>
+
+      {preview && (
+        <PreviewModal
+          preview={preview}
+          contact={contact}
+          onClose={() => setPreview(null)}
+          onConfirm={confirmSend}
+          sending={sending}
+        />
+      )}
     </div>
   );
 }
@@ -518,6 +570,86 @@ function SuccessCard({ title, lines, onDone }) {
         className="mt-6 px-6 py-2.5 rounded-lg bg-firefox-deep hover:bg-firefox-deep/90 text-white font-bold inline-flex items-center gap-2">
         <ArrowLeft size={16} /> Build another
       </button>
+    </div>
+  );
+}
+
+
+/* -----------------------------------------------------------
+ * PreviewModal — shows the exact email HTML + SMS body the customer would
+ * receive, and lets the admin confirm or cancel before anything actually
+ * sends. Email renders inside a sandboxed iframe so the iframe styles can't
+ * leak into our dashboard CSS.
+ * ----------------------------------------------------------- */
+function PreviewModal({ preview, contact, onClose, onConfirm, sending }) {
+  const showEmail = !!preview.would_send_email && !!preview.email_html;
+  const recipient = `${(contact.first_name || "").trim()} ${(contact.last_name || "").trim()}`.trim() || "—";
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose} data-testid="phone-quote-preview-modal">
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-5 border-b border-slate-200">
+          <div>
+            <div className="text-xs font-bold uppercase tracking-widest text-firefox-orange">Preview before sending</div>
+            <h2 className="font-display font-black text-xl text-firefox-deep mt-1">
+              To {recipient} · {contact.phone}
+              {contact.email && <span className="text-firefox-deep/55 font-normal"> · {contact.email}</span>}
+            </h2>
+            <div className="text-xs text-firefox-deep/55 mt-0.5">
+              {showEmail ? "Email + SMS will be sent" : "SMS only — no email address provided"}
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 rounded hover:bg-slate-100" data-testid="phone-quote-preview-close">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-auto p-5 space-y-5 bg-slate-50">
+          <div>
+            <div className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 flex items-center gap-2">
+              <Phone size={12} /> SMS body ({preview.sms_body.length} chars)
+            </div>
+            <div className="max-w-md">
+              <div className="bg-emerald-500 text-white rounded-2xl rounded-bl-sm px-4 py-3 text-sm leading-relaxed shadow-sm" data-testid="phone-quote-preview-sms">
+                {preview.sms_body}
+              </div>
+              <div className="text-[10px] text-slate-400 mt-1 ml-2">From: Twilio · {contact.phone}</div>
+            </div>
+          </div>
+
+          {showEmail ? (
+            <div>
+              <div className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 flex items-center gap-2">
+                <Mail size={12} /> Email — {preview.email_subject}
+              </div>
+              <div className="rounded-lg overflow-hidden border border-slate-200 bg-white">
+                <iframe
+                  srcDoc={preview.email_html}
+                  title="Email preview"
+                  sandbox=""
+                  className="w-full"
+                  style={{ minHeight: "520px", border: "0", display: "block" }}
+                  data-testid="phone-quote-preview-email"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-dashed border-slate-300 p-4 bg-white text-center text-sm text-slate-500" data-testid="phone-quote-preview-no-email">
+              No email address provided — only the SMS above will be sent.
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2 p-5 border-t border-slate-200 bg-white">
+          <button onClick={onClose} className="px-4 py-2 rounded-md text-sm font-semibold text-firefox-deep/70 hover:bg-slate-100" data-testid="phone-quote-preview-cancel">
+            ← Edit quote
+          </button>
+          <button onClick={onConfirm} disabled={sending} data-testid="phone-quote-preview-confirm"
+            className="px-5 py-2 rounded-md text-sm font-bold bg-firefox-orange hover:bg-firefox-orange/90 disabled:opacity-60 text-white inline-flex items-center gap-2">
+            <Send size={14} /> {sending ? "Sending…" : showEmail ? "Confirm — send email + SMS" : "Confirm — send SMS"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

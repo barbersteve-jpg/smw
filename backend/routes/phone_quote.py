@@ -64,6 +64,103 @@ def _full_name(first: str, last: str) -> str:
 
 
 # ---------------- SMW Phone Quote (instant pricing) ----------------
+def _smw_compute_quote(req: "PhoneQuoteSMWIn", pricing: dict):
+    """Shared math used by both /preview and /smw — returns the line items,
+    totals, bundle discount, and a normalized measurements map."""
+    from server import compute_service_price, find_bundle, apply_bundle_discount
+    services_by_key = {s["key"]: s for s in pricing.get("services", [])}
+    measurements = dict(req.measurements or {})
+    legacy_sqft = int(req.sqft or 0)
+    line_items = []
+    measurements_out: Dict[str, int] = {}
+    for k in req.services:
+        s = services_by_key.get(k)
+        if not s:
+            continue
+        unit = s.get("unit", "sqft")
+        qty = 0 if unit == "none" else int(measurements.get(k) or 0)
+        if qty == 0 and unit == "sqft" and legacy_sqft:
+            qty = legacy_sqft
+        price = compute_service_price(s, qty)
+        line_items.append({"key": k, "label": s["label"], "unit": unit, "qty": qty, "price": round(price, 2)})
+        measurements_out[k] = qty
+
+    subtotal = sum(li["price"] for li in line_items)
+    if line_items:
+        subtotal = max(subtotal, float(pricing.get("min_quote") or 0))
+
+    bundle = find_bundle(pricing, req.bundle_key) if req.bundle_key else None
+    bundle_valid = False
+    discount = 0.0
+    if bundle:
+        needed = set(bundle.get("service_keys") or [])
+        chosen = set(req.services)
+        if needed.issubset(chosen) and needed:
+            bundle_valid = True
+            discount, subtotal = apply_bundle_discount(subtotal, bundle)
+
+    tax = round(subtotal * float(pricing.get("tax_rate") or 0), 2)
+    total = round(subtotal + tax, 2)
+    return {
+        "line_items": line_items,
+        "measurements": measurements_out,
+        "subtotal": round(subtotal, 2),
+        "tax": tax,
+        "total": total,
+        "discount": round(discount, 2),
+        "bundle": bundle if bundle_valid else None,
+        "currency": pricing.get("currency", "CAD"),
+    }
+
+
+@router.post("/admin/phone-quote/smw/preview")
+async def admin_phone_quote_smw_preview(req: PhoneQuoteSMWIn, user: dict = Depends(get_current_user)):
+    """Render the exact email HTML + SMS body the customer would receive,
+    without persisting the lead or firing any notifications. Used by the
+    Phone Quote screen so the admin can review before sending."""
+    if not (req.phone or "").strip():
+        raise HTTPException(status_code=400, detail="Phone number is required")
+    from server import get_pricing_doc, _customer_quote_html
+    pricing = await get_pricing_doc()
+    quote = _smw_compute_quote(req, pricing)
+    # Generate a placeholder approve URL (the lead doesn't exist yet) so the
+    # button in the previewed email still looks real.
+    frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
+    placeholder_id = "PREVIEW"
+    placeholder_token = "preview"
+    email_html = _customer_quote_html(
+        first_name=req.first_name or "there",
+        lead_id=placeholder_id,
+        approve_token=placeholder_token,
+        line_items=quote["line_items"],
+        subtotal=quote["subtotal"],
+        tax=quote["tax"],
+        total=quote["total"],
+        bundle_label=(quote["bundle"] or {}).get("label"),
+        discount=quote["discount"],
+        currency=quote["currency"],
+    )
+    sms_body = (
+        f"Simcoe Mobile Wash: Hi {req.first_name or 'there'}, your quote is "
+        f"${quote['total']:.2f} {quote['currency']}. "
+        + (f"Approve: {frontend}/quote/approve/PREVIEW?token=preview" if frontend else "We'll follow up shortly.")
+    )
+    return {
+        "ok": True,
+        "email_html": email_html,
+        "email_subject": f"Your Simcoe Mobile Wash quote — ${quote['total']:.2f}",
+        "sms_body": sms_body,
+        "line_items": quote["line_items"],
+        "subtotal": quote["subtotal"],
+        "tax": quote["tax"],
+        "total": quote["total"],
+        "currency": quote["currency"],
+        "would_send_email": bool((req.email or "").strip()),
+        "would_send_sms": True,
+    }
+
+
+# ---------------- SMW Phone Quote (instant pricing) ----------------
 @router.post("/admin/phone-quote/smw")
 async def admin_phone_quote_smw(req: PhoneQuoteSMWIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     """Build a residential SMW quote on behalf of a calling customer.
@@ -234,17 +331,9 @@ async def admin_phone_quote_smw(req: PhoneQuoteSMWIn, background: BackgroundTask
 
 
 # ---------------- Scoop It Phone Quote ----------------
-@router.post("/admin/phone-quote/scoopit")
-async def admin_phone_quote_scoopit(req: PhoneQuoteScoopitIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
-    """Capture a Scoop It pet-waste quote built on a phone call.
-
-    Scoop It pricing is simpler than SMW (flat $25/visit + $5/extra dog + add-ons),
-    so we compute it inline here rather than going through the SMW pricing engine.
-    """
-    if not (req.phone or "").strip():
-        raise HTTPException(status_code=400, detail="Phone number is required to send the quote")
-
-    # ---- Compute Scoop It price (mirrors ScoopitQuote.jsx calculator) ----
+def _scoopit_compute_quote(req: "PhoneQuoteScoopitIn"):
+    """Compute pricing for a Scoop It phone quote — mirrors the public
+    ScoopitQuote.jsx calculator exactly. Used by both /preview and /scoopit."""
     base_per_visit = 25.0
     extra_dog_fee = 5.0
     deodorize_fee = 5.0
@@ -258,9 +347,88 @@ async def admin_phone_quote_scoopit(req: PhoneQuoteScoopitIn, background: Backgr
     visits_per_month = {"weekly": 4, "biweekly": 2, "onetime": 1}.get(req.frequency, 4)
     monthly_total = round(per_visit * visits_per_month, 2)
     per_visit = round(per_visit, 2)
-
-    # One-time service can't be billed monthly
     billing_pref = req.billing_preference if req.frequency != "onetime" else "per_visit"
+    headline = (
+        f"${monthly_total:.0f}/month ({visits_per_month} visits)" if billing_pref == "monthly"
+        else f"${per_visit:.0f}/visit"
+    )
+    return {
+        "dogs": dogs,
+        "visits_per_month": visits_per_month,
+        "per_visit": per_visit,
+        "monthly_total": monthly_total,
+        "billing_preference": billing_pref,
+        "headline": headline,
+    }
+
+
+def _scoopit_email_html(req: "PhoneQuoteScoopitIn", q: dict) -> str:
+    """The exact email body the customer would get — kept here so /preview
+    and /scoopit render the identical HTML."""
+    return f"""
+    <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
+      <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb">
+        <div style="background:#16a34a;padding:20px 28px;color:#fff">
+          <div style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;opacity:.85">Scoop It</div>
+          <h1 style="margin:6px 0 0;font-size:22px">Your yard cleaning quote</h1>
+        </div>
+        <div style="padding:24px 28px">
+          <p style="margin:0 0 14px">Hi {req.first_name or 'there'}, thanks for the call! Here's the quote we just discussed:</p>
+          <p style="margin:0 0 4px;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Service</p>
+          <p style="margin:0 0 14px;font-size:16px">
+            {q['dogs']} dog{'s' if q['dogs'] != 1 else ''} · {req.frequency.replace('biweekly','bi-weekly')} pickups
+            {' · deodorizer' if req.deodorize else ''}
+            {' · we take the bags' if req.take_away else ''}
+          </p>
+          <p style="margin:0 0 4px;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Price</p>
+          <p style="margin:0 0 14px;font-size:24px;font-weight:800;color:#16a34a">{q['headline']}</p>
+          <p style="margin:18px 0 0;color:#4B5563;font-size:13px">Reply to this email or call 705-408-2208 to lock in your start date.</p>
+        </div>
+      </div>
+    </div>
+    """
+
+
+@router.post("/admin/phone-quote/scoopit/preview")
+async def admin_phone_quote_scoopit_preview(req: PhoneQuoteScoopitIn, user: dict = Depends(get_current_user)):
+    if not (req.phone or "").strip():
+        raise HTTPException(status_code=400, detail="Phone number is required")
+    q = _scoopit_compute_quote(req)
+    sms_body = (
+        f"Scoop It: Hi {req.first_name or 'there'}, your yard-cleaning quote is {q['headline']}. "
+        f"We'll follow up to schedule. — 705-408-2208"
+    )
+    return {
+        "ok": True,
+        "email_html": _scoopit_email_html(req, q),
+        "email_subject": "Your Scoop It quote",
+        "sms_body": sms_body,
+        "per_visit": q["per_visit"],
+        "monthly_total": q["monthly_total"],
+        "billing_preference": q["billing_preference"],
+        "headline": q["headline"],
+        "would_send_email": bool((req.email or "").strip()),
+        "would_send_sms": True,
+    }
+
+
+# ---------------- Scoop It Phone Quote ----------------
+@router.post("/admin/phone-quote/scoopit")
+async def admin_phone_quote_scoopit(req: PhoneQuoteScoopitIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+    """Capture a Scoop It pet-waste quote built on a phone call.
+
+    Scoop It pricing is simpler than SMW (flat $25/visit + $5/extra dog + add-ons),
+    so we compute it inline here rather than going through the SMW pricing engine.
+    """
+    if not (req.phone or "").strip():
+        raise HTTPException(status_code=400, detail="Phone number is required to send the quote")
+
+    q = _scoopit_compute_quote(req)
+    dogs = q["dogs"]
+    per_visit = q["per_visit"]
+    monthly_total = q["monthly_total"]
+    billing_pref = q["billing_preference"]
+    headline = q["headline"]
 
     # Resolve tenant: phone-quote for Scoop It uses the scoopit tenant regardless
     # of the admin's currently-active one (so leads don't end up in the SMW pool).
@@ -294,10 +462,6 @@ async def admin_phone_quote_scoopit(req: PhoneQuoteScoopitIn, background: Backgr
     }
     await db.demo_requests.insert_one(lead_doc)
 
-    headline = (
-        f"${monthly_total:.0f}/month ({visits_per_month} visits)" if billing_pref == "monthly"
-        else f"${per_visit:.0f}/visit"
-    )
     sms_body = (
         f"Scoop It: Hi {req.first_name or 'there'}, your yard-cleaning quote is {headline}. "
         f"We'll follow up to schedule. — 705-408-2208"
@@ -305,31 +469,7 @@ async def admin_phone_quote_scoopit(req: PhoneQuoteScoopitIn, background: Backgr
     background.add_task(send_sms_safe, lead_doc["phone"], sms_body)
 
     if lead_doc["email"]:
-        # A simple confirmation email — the public Scoop It funnel doesn't currently
-        # send a PDF, so we mirror that and just send a plain HTML summary.
-        html = f"""
-        <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
-          <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb">
-            <div style="background:#16a34a;padding:20px 28px;color:#fff">
-              <div style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;opacity:.85">Scoop It</div>
-              <h1 style="margin:6px 0 0;font-size:22px">Your yard cleaning quote</h1>
-            </div>
-            <div style="padding:24px 28px">
-              <p style="margin:0 0 14px">Hi {req.first_name or 'there'}, thanks for the call! Here's the quote we just discussed:</p>
-              <p style="margin:0 0 4px;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Service</p>
-              <p style="margin:0 0 14px;font-size:16px">
-                {dogs} dog{'s' if dogs != 1 else ''} · {req.frequency.replace('biweekly','bi-weekly')} pickups
-                {' · deodorizer' if req.deodorize else ''}
-                {' · we take the bags' if req.take_away else ''}
-              </p>
-              <p style="margin:0 0 4px;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Price</p>
-              <p style="margin:0 0 14px;font-size:24px;font-weight:800;color:#16a34a">{headline}</p>
-              <p style="margin:18px 0 0;color:#4B5563;font-size:13px">Reply to this email or call 705-408-2208 to lock in your start date.</p>
-            </div>
-          </div>
-        </div>
-        """
-        background.add_task(_send_customer_email, lead_doc["email"], "Your Scoop It quote", html, None, "")
+        background.add_task(_send_customer_email, lead_doc["email"], "Your Scoop It quote", _scoopit_email_html(req, q), None, "")
 
     # Owner email
     fields = [
