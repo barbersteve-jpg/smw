@@ -1844,6 +1844,15 @@ async def update_pricing_config(payload: Dict[str, Any], user: dict = Depends(re
     await db.pricing_config.update_one({"id": "default"}, {"$set": allowed}, upsert=True)
     if "hst_number" in allowed:
         _HST_CACHE["value"] = (allowed.get("hst_number") or "").strip()
+
+    # Auto-sync the items catalog so Estimates stay in step with the pricing wizard
+    # across every tenant the saving user has access to.
+    try:
+        from routes.items import sync_items_for_all_user_tenants
+        await sync_items_for_all_user_tenants(user)
+    except Exception as e:
+        logging.warning(f"Auto-sync items from pricing failed: {e}")
+
     return await get_pricing_doc()
 
 
@@ -2331,7 +2340,20 @@ async def demo_request(body: DemoRequestIn):
     doc["id"] = str(uuid.uuid4())
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
     doc["status"] = "new"
-    doc["tenant_id"] = DEFAULT_TENANT_ID  # public marketing site is SMW-only
+    # Tenant resolution: trust client-provided tenant_slug only if it maps to a real tenant.
+    requested_tid = (doc.pop("tenant_slug", "") or "").strip().lower()
+    tid = DEFAULT_TENANT_ID
+    if requested_tid:
+        t = await db.tenants.find_one({"id": requested_tid}, {"_id": 0, "id": 1})
+        if t:
+            tid = t["id"]
+    doc["tenant_id"] = tid
+    # Auto-derive a type from quote shape so the Leads dashboard groups Scoop It properly.
+    if not doc.get("type"):
+        if doc.get("dogs") or doc.get("frequency"):
+            doc["type"] = "pet_waste"
+        else:
+            doc["type"] = "general"
     # Resolve referral partner snapshot
     rslug = (doc.get("referral_slug") or "").strip().lower()
     doc["referral_slug"] = rslug

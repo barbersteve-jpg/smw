@@ -5,7 +5,18 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-06-22)
+- **scoopit.dog frontend (full marketing site, same codebase).** New hostname-based router serves two brands from one React app:
+  - `src/lib/site.js` — `getActiveSite()` reads `window.location.hostname` (or `?site=` query for preview testing) and returns SMW or Scoop It branding.
+  - `src/pages/scoopit/ScoopitLanding.jsx` — full 11-section landing page mirroring the original scoopit.dog: hero with $25/scoop callout, trust badges, How It Works, 3 service cards, Why Scoop It, Service Areas (19 cities), Pricing tiers, Who We Serve, FAQ (accordion), Testimonials, footer with Owner Login link.
+  - `src/pages/scoopit/ScoopitQuote.jsx` — 2-step quote wizard with an instant pricing calculator (dogs × frequency × deodorize/take-away add-ons). Submits to `/api/public/demo-request` with `tenant_slug: "scoopit"`.
+  - `App.js` routes `/` and `/quote` conditionally based on `getActiveSite()`.
+  - **Backend:** `/api/public/demo-request` now accepts `tenant_slug` and validates it against the tenants collection; leads are stamped with the correct tenant_id so Scoop It leads stay in the Scoop It dashboard view. Also captures `dogs`, `frequency`, `deodorize`, `address` fields and tags lead `type: pet_waste`.
+  - **Verified end-to-end via curl:** Scoop It quote → lead stamped `tenant_id: scoopit, type: pet_waste, dogs: 2, frequency: weekly`, correctly visible in Scoop It dashboard, not visible in SMW.
+  - **To go live:** point `scoopit.dog` DNS at this Emergent deployment + add it as a custom domain. Hostname resolver kicks in automatically.
+
 ## Latest changes (2026-06-16)
+- **Auto-sync items on Pricing save.** Saving Pricing config now propagates to the Items catalog automatically (via `sync_items_for_all_user_tenants`) — no need to remember to click the manual button. Sync runs for every tenant the saving user has access to.
 - **Items ↔ Pricing services sync.** The 8 services exposed on the public Quote Wizard (House Washing, Gutter Cleaning, Window Cleaning, Roof Cleaning, Concrete/Driveway, Dryer Vent, Deck Cleaning, Fence Cleaning) are now available in the Items catalog so they can be picked when building Estimates.
   - New backend endpoint `POST /api/items/sync-from-pricing` (admin) — idempotent, mirrors each pricing service into the items catalog with `source_service_key` set. Re-running only updates synced items, never touches manual ones.
   - Frontend: "Sync from pricing" button in Items page header; synced items show a small blue "From Quote" badge in the table so they're distinguishable from manual entries.

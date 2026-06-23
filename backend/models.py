@@ -210,6 +210,12 @@ class DemoRequestIn(BaseModel):
     business_name: Optional[str] = ""
     message: Optional[str] = ""
     referral_slug: Optional[str] = ""
+    tenant_slug: Optional[str] = ""
+    # Scoop It quote fields (optional; only used by /scoopit-style submissions)
+    dogs: Optional[int] = None
+    frequency: Optional[str] = ""
+    deodorize: Optional[bool] = False
+    address: Optional[str] = ""
 
 
 class ResidentialQuoteIn(BaseModel):

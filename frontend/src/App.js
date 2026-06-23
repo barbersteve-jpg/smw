@@ -7,6 +7,9 @@ import { Toaster } from "@/components/ui/sonner";
 
 import Landing from "@/pages/Landing";
 import Quote from "@/pages/Quote";
+import ScoopitLanding from "@/pages/scoopit/ScoopitLanding";
+import ScoopitQuote from "@/pages/scoopit/ScoopitQuote";
+import { getActiveSite } from "@/lib/site";
 import QuoteApprove from "@/pages/QuoteApprove";
 import Invoice from "@/pages/Invoice";
 import InvoiceSuccess from "@/pages/InvoiceSuccess";
@@ -43,8 +46,8 @@ function App() {
         <AuthProvider>
           <TenantProvider>
           <Routes>
-            <Route path="/" element={<Landing />} />
-            <Route path="/quote" element={<Quote />} />
+            <Route path="/" element={getActiveSite().slug === "scoopit" ? <ScoopitLanding /> : <Landing />} />
+            <Route path="/quote" element={getActiveSite().slug === "scoopit" ? <ScoopitQuote /> : <Quote />} />
             <Route path="/quote/approve/:id" element={<QuoteApprove />} />
             <Route path="/invoice/:id" element={<Invoice />} />
             <Route path="/invoice/:id/success" element={<InvoiceSuccess />} />
