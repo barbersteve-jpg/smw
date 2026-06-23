@@ -10,6 +10,16 @@ const ICONS = { home: Home, droplets: Droplets, sparkles: Sparkles, square: Squa
 
 const FREQUENCIES = ["one-time", "weekly", "bi-weekly", "monthly"];
 
+// Commercial estimate service categories — building, windows, walkways, fleet, other.
+// `unit` drives whether we show a measurement input and its label; `null` = no measurement.
+const COMMERCIAL_SERVICES = [
+  { key: "building", label: "Building", emoji: "🏢", unit: "sqft", placeholder: "e.g. 5000" },
+  { key: "windows", label: "Windows", emoji: "🪟", unit: "# of panes", placeholder: "e.g. 40" },
+  { key: "walkway", label: "Walkway/Sidewalk", emoji: "🚶", unit: "sqft", placeholder: "e.g. 1200" },
+  { key: "fleet", label: "Fleet", emoji: "🚚", unit: "vehicles", placeholder: "e.g. 8" },
+  { key: "other", label: "Other", emoji: "✨", unit: null },
+];
+
 // Services that need their OWN measurement from the customer (not derived from the house sqft)
 const SEPARATE_MEASURE = {
   deck_cleaning: { label: "Deck area", unit_word: "sq ft", placeholder: "e.g. 300" },
@@ -49,7 +59,13 @@ export default function Quote() {
     first_name: "", last_name: "", email: "", phone: "",
     street_address: "", city: initialCity, postal_code: "", email_ok: true, notes: "",
   });
-  const [commercial, setCommercial] = useState({ company_name: "", building_sqft: "", frequency: "one-time" });
+  const [commercial, setCommercial] = useState({
+    company_name: "",
+    frequency: "one-time",
+    services: [],           // ["building","windows","walkway","fleet","other"]
+    measurements: { building: "", windows: "", walkway: "", fleet: "" },
+    other_notes: "",
+  });
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
 
@@ -168,7 +184,7 @@ export default function Quote() {
   const canProceed2 = kind === "residential"
     ? (!anyMeasuredService || Number(propertySqft || 0) > 0) && separateNeeded.every((k) => Number(extraMeasurements[k] || 0) > 0)
     : true;
-  const canProceed3 = contact.first_name && contact.last_name && contact.email && contact.phone && contact.street_address && contact.postal_code && (kind !== "commercial" || commercial.company_name);
+  const canProceed3 = contact.first_name && contact.last_name && contact.email && contact.phone && contact.street_address && contact.postal_code && (kind !== "commercial" || (commercial.company_name && commercial.services.length > 0));
 
   const submit = async () => {
     setSubmitting(true);
@@ -179,15 +195,26 @@ export default function Quote() {
         });
         setResult({ kind, ...data });
       } else {
+        // Map commercial measurements to numeric ints; concat "Other" notes into the notes field
+        const meas = {};
+        for (const k of ["building", "windows", "walkway", "fleet"]) {
+          const v = Number(commercial.measurements[k]);
+          if (v > 0 && commercial.services.includes(k)) meas[k] = Math.round(v);
+        }
+        const combinedNotes = [
+          contact.notes,
+          commercial.services.includes("other") && commercial.other_notes ? `Other services requested: ${commercial.other_notes}` : "",
+        ].filter(Boolean).join("\n\n");
         const payload = {
-          services,
+          services: commercial.services,
+          measurements: meas,
           company_name: commercial.company_name,
-          building_sqft: Number(commercial.building_sqft) || 0,
+          building_sqft: Number(meas.building || 0),  // legacy field for backward compat
           frequency: commercial.frequency,
           first_name: contact.first_name, last_name: contact.last_name,
           email: contact.email, phone: contact.phone,
           street_address: contact.street_address, city: contact.city, postal_code: contact.postal_code,
-          notes: contact.notes,
+          notes: combinedNotes,
           referral_slug: referralSlug,
         };
         const { data } = await api.post("/public/quote/commercial", payload);
@@ -264,11 +291,11 @@ export default function Quote() {
         )}
         {step > 0 && step < 4 && (
           <div className="mb-8 flex items-center gap-4 flex-wrap">
-            <Step n={1} label="Services" active={step === 1} done={step > 1} />
-            <div className="h-px w-8 bg-firefox-deep/15" />
-            <Step n={2} label={kind === "residential" ? "Property" : "Business"} active={step === 2} done={step > 2} />
             {kind === "residential" && (
               <>
+                <Step n={1} label="Services" active={step === 1} done={step > 1} />
+                <div className="h-px w-8 bg-firefox-deep/15" />
+                <Step n={2} label="Property" active={step === 2} done={step > 2} />
                 <div className="h-px w-8 bg-firefox-deep/15" />
                 <Step n={3} label="Bundle" active={step === 25} done={step > 25 && step !== 2} />
                 <div className="h-px w-8 bg-firefox-deep/15" />
@@ -277,8 +304,9 @@ export default function Quote() {
             )}
             {kind === "commercial" && (
               <>
+                <Step n={1} label="Business" active={step === 2} done={step > 2} />
                 <div className="h-px w-8 bg-firefox-deep/15" />
-                <Step n={3} label="Contact" active={step === 3} done={step > 3} />
+                <Step n={2} label="Contact" active={step === 3} done={step > 3} />
               </>
             )}
           </div>
@@ -300,7 +328,7 @@ export default function Quote() {
                 <div className="mt-6 inline-flex items-center gap-2 font-bold text-firefox-orange">Get instant price <ArrowRight size={16} /></div>
               </button>
 
-              <button data-testid="quote-commercial-btn" onClick={() => { setKind("commercial"); setStep(1); }}
+              <button data-testid="quote-commercial-btn" onClick={() => { setKind("commercial"); setStep(2); }}
                 className="text-left rounded-2xl border-2 border-firefox-deep/10 bg-white p-8 card-lift hover:border-firefox-blue transition">
                 <div className="w-14 h-14 rounded-md bg-firefox-blue/15 text-firefox-blue flex items-center justify-center"><Building2 size={26} /></div>
                 <h3 className="font-display font-black text-2xl text-firefox-deep mt-5">Commercial Quote</h3>
@@ -529,23 +557,69 @@ export default function Quote() {
         {step === 2 && kind === "commercial" && (
           <section className="rounded-2xl border border-firefox-deep/10 bg-white p-7">
             <div className="flex items-center justify-between mb-5">
-              <button onClick={() => setStep(1)} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
+              <button onClick={() => { setStep(0); setKind(null); }} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
               <span className="label-eyebrow text-firefox-blue">Business information</span>
             </div>
             <h2 className="font-display font-black text-3xl text-firefox-deep">Tell us about your business</h2>
-            <p className="text-firefox-deep/65 mt-1 text-sm">We&apos;ll prepare a custom quote and send it within 48 hours.</p>
+            <p className="text-firefox-deep/65 mt-1 text-sm">Pick what you&apos;d like cleaned and roughly how much — we&apos;ll prep a custom quote within 48 hours.</p>
 
             <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
+              <div className="md:col-span-2">
                 <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Company name *</label>
                 <input required data-testid="commercial-company" value={commercial.company_name} onChange={(e) => setCommercial({ ...commercial, company_name: e.target.value })}
                   className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
               </div>
-              <div>
-                <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Building sqft (approx.)</label>
-                <input type="number" data-testid="commercial-sqft" value={commercial.building_sqft} onChange={(e) => setCommercial({ ...commercial, building_sqft: e.target.value })}
-                  className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+
+              <div className="md:col-span-2">
+                <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">What do you need cleaned? *</label>
+                <div className="mt-2 grid grid-cols-2 md:grid-cols-5 gap-2">
+                  {COMMERCIAL_SERVICES.map((s) => {
+                    const on = commercial.services.includes(s.key);
+                    return (
+                      <button key={s.key} type="button" data-testid={`commercial-service-${s.key}`}
+                        onClick={() => {
+                          setCommercial((c) => ({
+                            ...c,
+                            services: on ? c.services.filter((x) => x !== s.key) : [...c.services, s.key],
+                          }));
+                        }}
+                        className={`px-3 py-3 rounded-lg border-2 transition text-center ${on ? "border-firefox-orange bg-firefox-orange/5" : "border-firefox-deep/10 hover:border-firefox-deep/30"}`}>
+                        <div className="text-2xl">{s.emoji}</div>
+                        <div className="font-bold text-sm text-firefox-deep mt-1">{s.label}</div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+
+              {/* Per-service measurement inputs (only show for selected) */}
+              {commercial.services.filter((k) => k !== "other").map((k) => {
+                const s = COMMERCIAL_SERVICES.find((x) => x.key === k);
+                if (!s || !s.unit) return null;
+                return (
+                  <div key={k}>
+                    <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">{s.label} — {s.unit} (approx.)</label>
+                    <input type="number" min="0" data-testid={`commercial-measure-${k}`}
+                      value={commercial.measurements[k] || ""}
+                      onChange={(e) => setCommercial({ ...commercial, measurements: { ...commercial.measurements, [k]: e.target.value } })}
+                      placeholder={s.placeholder || ""}
+                      className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                  </div>
+                );
+              })}
+
+              {/* "Other" notes input */}
+              {commercial.services.includes("other") && (
+                <div className="md:col-span-2">
+                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Tell us what else you&apos;d like cleaned</label>
+                  <textarea rows="3" data-testid="commercial-other-notes"
+                    value={commercial.other_notes}
+                    onChange={(e) => setCommercial({ ...commercial, other_notes: e.target.value })}
+                    placeholder="e.g. dumpster pad, awnings, parking garage…"
+                    className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                </div>
+              )}
+
               <div className="md:col-span-2">
                 <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">How often?</label>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -560,7 +634,9 @@ export default function Quote() {
             </div>
 
             <div className="mt-7 flex justify-end">
-              <button data-testid="quote-step2-next-comm" disabled={!commercial.company_name} onClick={() => setStep(3)}
+              <button data-testid="quote-step2-next-comm"
+                disabled={!commercial.company_name || commercial.services.length === 0}
+                onClick={() => setStep(3)}
                 className="btn-primary disabled:opacity-40 px-6 py-3 rounded-md font-bold inline-flex items-center gap-2">
                 Continue <ArrowRight size={16} />
               </button>

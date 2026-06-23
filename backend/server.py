@@ -2340,6 +2340,7 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
         "address": f"{req.street_address}, {req.city}, {req.postal_code}",
         "city": req.city,
         "building_sqft": req.building_sqft or 0,
+        "measurements": req.measurements or {},
         "frequency": req.frequency,
         "services": req.services,
         "service_labels": selected_labels,
@@ -2351,15 +2352,29 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
     lead_doc["tenant_id"] = DEFAULT_TENANT_ID  # public marketing site is SMW-only
     await db.demo_requests.insert_one(lead_doc)
 
+    # Pretty-print measurements for the owner email
+    measurements_lines = []
+    units = {
+        "building": ("Building", "sqft"),
+        "windows": ("Windows", "panes"),
+        "walkway": ("Walkway/Sidewalk", "sqft"),
+        "fleet": ("Fleet", "vehicles"),
+    }
+    for k, (label, unit) in units.items():
+        v = (req.measurements or {}).get(k)
+        if v:
+            measurements_lines.append(f"{label}: {v} {unit}")
+    measurements_str = " · ".join(measurements_lines) or "—"
+
     fields = [
         ("Company", req.company_name),
         ("Contact", lead_doc["name"]),
         ("Email", req.email),
         ("Phone", req.phone),
         ("Address", lead_doc["address"]),
-        ("Building sqft", str(req.building_sqft or "—")),
-        ("Frequency", req.frequency or "—"),
         ("Services", ", ".join(selected_labels) or "—"),
+        ("Measurements", measurements_str),
+        ("Frequency", req.frequency or "—"),
         ("Notes", req.notes or "—"),
     ]
     background.add_task(
