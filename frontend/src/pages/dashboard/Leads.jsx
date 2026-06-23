@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent, Handshake, PhoneCall } from "lucide-react";
+import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent, Handshake, PhoneCall, CalendarPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import {
@@ -25,10 +25,15 @@ const STATUS_TONE = {
 export default function Leads() {
   const [items, setItems] = useState([]);
   const [filter, setFilter] = useState("all");
+  const [staffList, setStaffList] = useState([]);
+  const [bookingLead, setBookingLead] = useState(null);
   const nav = useNavigate();
 
   const load = () => api.get("/leads").then((r) => setItems(r.data));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    api.get("/staff").then((r) => setStaffList(r.data || [])).catch(() => setStaffList([]));
+  }, []);
 
   const setStatus = async (id, status) => {
     try {
@@ -196,10 +201,16 @@ export default function Leads() {
                       <FileDown size={14} /> PDF
                     </a>
                   )}
+                  {l.status !== "booked" && (
+                    <button onClick={() => setBookingLead(l)} data-testid={`lead-book-now-${l.id}`}
+                      className="px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white">
+                      <CalendarPlus size={14} /> Book now
+                    </button>
+                  )}
                   {l.status !== "booked" && l.type === "residential" && (l.total || 0) > 0 && (
                     <button onClick={() => approveAndConvert(l)} data-testid={`lead-approve-${l.id}`}
-                      className="btn-primary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1">
-                      <CheckCircle2 size={14} /> Approve &amp; create work order
+                      className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1">
+                      <CheckCircle2 size={14} /> Approve only
                     </button>
                   )}
                   {l.status === "booked" && (
@@ -240,6 +251,116 @@ export default function Leads() {
         </div>
         </>
       )}
+      {bookingLead && (
+        <BookNowModal
+          lead={bookingLead}
+          staffList={staffList}
+          onClose={() => setBookingLead(null)}
+          onBooked={(jobId) => {
+            setBookingLead(null);
+            toast.success("Booked — work order created");
+            load();
+            if (jobId) nav(`/dashboard/schedule?job=${jobId}`);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/* -----------------------------------------------------------
+ * Book Now modal — schedules + staffs the auto-created work order
+ * inline so the admin doesn't need to bounce through /jobs.
+ * ----------------------------------------------------------- */
+function BookNowModal({ lead, staffList, onClose, onBooked }) {
+  const today = new Date();
+  const defaultDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).toISOString().slice(0, 10);
+  const [date, setDate] = useState(defaultDate);
+  const [time, setTime] = useState("09:00");
+  const [pickedStaff, setPickedStaff] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+
+  const toggleStaff = (id) => {
+    setPickedStaff((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  };
+
+  const submit = async () => {
+    if (!date || !time) { toast.error("Pick a date and time"); return; }
+    setSubmitting(true);
+    try {
+      // Build local-tz ISO so the schedule lands on the day the admin picked
+      const scheduled = new Date(`${date}T${time}:00`).toISOString();
+      const { data } = await api.post(`/leads/${lead.id}/approve`, {
+        scheduled_at: scheduled,
+        staff_ids: pickedStaff,
+      });
+      onBooked(data.work_order_id);
+    } catch (e) {
+      toast.error(e.response?.data?.detail || "Could not book");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose} data-testid="book-now-modal">
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-5 border-b border-slate-200">
+          <div>
+            <div className="text-xs font-bold uppercase tracking-widest text-emerald-700">Book this lead</div>
+            <h2 className="font-display font-black text-xl text-firefox-deep mt-1">{lead.name}</h2>
+            <div className="text-xs text-firefox-deep/55 mt-0.5">
+              {lead.total ? `$${Number(lead.total).toFixed(2)}` : ""}
+              {(lead.line_items || []).length ? ` · ${(lead.line_items || []).map((li) => li.label).join(", ")}` : ""}
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 rounded hover:bg-slate-100" data-testid="book-now-close">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <div className="text-xs font-semibold text-slate-600 mb-1">Date</div>
+              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="book-now-date"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none text-base" />
+            </label>
+            <label className="block">
+              <div className="text-xs font-semibold text-slate-600 mb-1">Time</div>
+              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} data-testid="book-now-time"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none text-base" />
+            </label>
+          </div>
+
+          <div>
+            <div className="text-xs font-semibold text-slate-600 mb-2">Assign tech (optional)</div>
+            {staffList.length === 0 ? (
+              <div className="text-xs text-firefox-deep/50">No staff added yet — assign later from /dashboard/schedule.</div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {staffList.filter((s) => s.active !== false).map((s) => {
+                  const on = pickedStaff.includes(s.id);
+                  return (
+                    <button key={s.id} type="button" onClick={() => toggleStaff(s.id)} data-testid={`book-now-staff-${s.id}`}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${on ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`}>
+                      {s.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 p-5 border-t border-slate-200 bg-slate-50 rounded-b-xl">
+          <button onClick={onClose} className="px-4 py-2 rounded-md text-sm font-semibold text-firefox-deep/70 hover:bg-slate-200">Cancel</button>
+          <button onClick={submit} disabled={submitting} data-testid="book-now-submit"
+            className="px-5 py-2 rounded-md text-sm font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white inline-flex items-center gap-2">
+            <CalendarPlus size={14} /> {submitting ? "Booking…" : "Book & schedule"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

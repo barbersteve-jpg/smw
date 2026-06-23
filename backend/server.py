@@ -710,8 +710,13 @@ async def delete_job(job_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
 
-async def _create_work_order_from_lead(lead: dict, owner_id: str) -> Optional[dict]:
-    """Idempotently create a scheduled work order from an approved lead."""
+async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: Optional[str] = None, staff_ids: Optional[List[str]] = None) -> Optional[dict]:
+    """Idempotently create a scheduled work order from an approved lead.
+
+    When `scheduled_at` / `staff_ids` are provided (e.g. the admin booked the job
+    directly from the lead card mid-call), they're stamped on the new job and
+    triggers the same notify-tech SMS path as the regular job-create flow.
+    """
     if not lead:
         return None
     existing = await db.jobs.find_one({"lead_id": lead["id"], "owner_id": owner_id, "parent_job_id": None})
@@ -724,15 +729,15 @@ async def _create_work_order_from_lead(lead: dict, owner_id: str) -> Optional[di
         "owner_id": owner_id,
         "tenant_id": lead.get("tenant_id") or DEFAULT_TENANT_ID,
         "lead_id": lead["id"],
-        "customer_id": "",
+        "customer_id": lead.get("customer_id") or "",
         "customer_name": lead.get("name") or "",
         "title": services_summary or "Power washing service",
-        "description": lead.get("message") or "",
+        "description": lead.get("message") or lead.get("notes") or "",
         "address": lead.get("address") or "",
-        "price": float(lead.get("total") or 0),
+        "price": float(lead.get("total") or lead.get("monthly_total") or lead.get("per_visit_price") or 0),
         "line_items": lead.get("line_items") or [],
-        "staff_ids": [],
-        "scheduled_at": None,
+        "staff_ids": staff_ids or [],
+        "scheduled_at": scheduled_at,
         "status": "scheduled",
         "recurrence": "none",
         "recurrence_until": None,
@@ -784,7 +789,11 @@ async def _create_work_order_from_estimate(est: dict) -> Optional[dict]:
 
 # Owner-side: approve a lead → flips status + auto-creates work order
 @api.post("/leads/{lead_id}/approve")
-async def owner_approve_lead(lead_id: str, user: dict = Depends(require_admin)):
+async def owner_approve_lead(lead_id: str, payload: Optional[dict] = None, user: dict = Depends(require_admin)):
+    """Approve a lead. If the body includes `scheduled_at` / `staff_ids`, the
+    auto-created work order is stamped with them — this is the "Book now" path
+    the admin uses mid-call after a Phone Quote, so the job is fully scheduled
+    in two taps without needing to bounce through the customer Approve email."""
     lead = await db.demo_requests.find_one({"id": lead_id})
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
@@ -793,7 +802,12 @@ async def owner_approve_lead(lead_id: str, user: dict = Depends(require_admin)):
         await db.demo_requests.update_one({"id": lead_id}, {"$set": {"status": "booked", "approved_at": now_iso}})
         lead["status"] = "booked"
         lead["approved_at"] = now_iso
-    job = await _create_work_order_from_lead(lead, user["id"])
+    body = payload or {}
+    job = await _create_work_order_from_lead(
+        lead, user["id"],
+        scheduled_at=(body.get("scheduled_at") or None),
+        staff_ids=(body.get("staff_ids") or []),
+    )
     return {"ok": True, "lead_id": lead_id, "work_order_id": job["id"] if job else None}
 
 # ---------------------------- Quotes ----------------------------
