@@ -241,6 +241,7 @@ class CommercialQuoteIn(BaseModel):
     company_name: str
     building_sqft: Optional[int] = 0
     measurements: Optional[Dict[str, int]] = {}
+    fleet_types: Optional[List[str]] = []
     frequency: Optional[str] = "one-time"
     first_name: str
     last_name: str

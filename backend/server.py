@@ -813,7 +813,7 @@ async def delete_job(job_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
 
-async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: Optional[str] = None, staff_ids: Optional[List[str]] = None, notify: bool = True, background: Optional[BackgroundTasks] = None) -> Optional[dict]:
+async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: Optional[str] = None, staff_ids: Optional[List[str]] = None, notify: bool = True, background: Optional[BackgroundTasks] = None, recurrence: Optional[str] = None, recurrence_until: Optional[str] = None) -> Optional[dict]:
     """Idempotently create a scheduled work order from an approved lead.
 
     When `scheduled_at` / `staff_ids` are provided (e.g. the admin booked the job
@@ -842,13 +842,25 @@ async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: 
         "staff_ids": staff_ids or [],
         "scheduled_at": scheduled_at,
         "status": "scheduled",
-        "recurrence": "none",
-        "recurrence_until": None,
+        "recurrence": recurrence or "none",
+        "recurrence_until": recurrence_until,
         "parent_job_id": None,
         "created_at": now.isoformat(),
     }
     await db.jobs.insert_one(job)
     job.pop("_id", None)
+    # Expand recurrence (e.g. "weekly for 6 months" → up to 26 child occurrences)
+    children = _expand_recurrence(job)
+    if children:
+        for c in children:
+            c["owner_id"] = owner_id
+            c["tenant_id"] = job.get("tenant_id") or DEFAULT_TENANT_ID
+            c["created_at"] = datetime.now(timezone.utc).isoformat()
+        await db.jobs.insert_many(children)
+        job["children_created"] = len(children)
+    # Notify the customer if the lead came in with contact details and a date.
+    if notify and background is not None and scheduled_at:
+        await _notify_customer_job_scheduled(job, background, None)
     return job
 
 async def _create_work_order_from_estimate(est: dict) -> Optional[dict]:
@@ -887,9 +899,6 @@ async def _create_work_order_from_estimate(est: dict) -> Optional[dict]:
     }
     await db.jobs.insert_one(job)
     job.pop("_id", None)
-    # Notify the customer if the lead came in with contact details and a date.
-    if notify and background is not None and scheduled_at:
-        await _notify_customer_job_scheduled(job, background, None)
     return job
 
 
@@ -915,8 +924,10 @@ async def owner_approve_lead(lead_id: str, payload: Optional[dict] = None, user:
         staff_ids=(body.get("staff_ids") or []),
         notify=bool(body.get("notify", True)),
         background=background,
+        recurrence=(body.get("recurrence") or None),
+        recurrence_until=(body.get("recurrence_until") or None),
     )
-    return {"ok": True, "lead_id": lead_id, "work_order_id": job["id"] if job else None}
+    return {"ok": True, "lead_id": lead_id, "work_order_id": job["id"] if job else None, "children_created": (job or {}).get("children_created", 0)}
 
 # ---------------------------- Quotes ----------------------------
 @api.get("/quotes")
@@ -2341,6 +2352,7 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
         "city": req.city,
         "building_sqft": req.building_sqft or 0,
         "measurements": req.measurements or {},
+        "fleet_types": req.fleet_types or [],
         "frequency": req.frequency,
         "services": req.services,
         "service_labels": selected_labels,
@@ -2365,6 +2377,7 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
         if v:
             measurements_lines.append(f"{label}: {v} {unit}")
     measurements_str = " · ".join(measurements_lines) or "—"
+    fleet_types_str = ", ".join(req.fleet_types or []) or "—"
 
     fields = [
         ("Company", req.company_name),
@@ -2374,6 +2387,7 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
         ("Address", lead_doc["address"]),
         ("Services", ", ".join(selected_labels) or "—"),
         ("Measurements", measurements_str),
+        ("Fleet types", fleet_types_str if "fleet" in (req.services or []) else "—"),
         ("Frequency", req.frequency or "—"),
         ("Notes", req.notes or "—"),
     ]

@@ -20,6 +20,19 @@ const COMMERCIAL_SERVICES = [
   { key: "other", label: "Other", emoji: "✨", unit: null },
 ];
 
+// Fleet vehicle types — shown only when Fleet is selected. Used to brief the
+// estimator about equipment + chemicals needed before the on-site walkthrough.
+const FLEET_TYPES = [
+  "Pickup truck",
+  "Cargo van",
+  "Box / straight truck",
+  "Tractor-trailer",
+  "Dump truck",
+  "Bus / coach",
+  "Heavy equipment",
+  "Other",
+];
+
 // Services that need their OWN measurement from the customer (not derived from the house sqft)
 const SEPARATE_MEASURE = {
   deck_cleaning: { label: "Deck area", unit_word: "sq ft", placeholder: "e.g. 300" },
@@ -64,6 +77,7 @@ export default function Quote() {
     frequency: "one-time",
     services: [],           // ["building","windows","walkway","fleet","other"]
     measurements: { building: "", windows: "", walkway: "", fleet: "" },
+    fleet_types: [],         // Pickup, Cargo van, etc — only used when "fleet" is in services
     other_notes: "",
   });
   const [submitting, setSubmitting] = useState(false);
@@ -208,6 +222,7 @@ export default function Quote() {
         const payload = {
           services: commercial.services,
           measurements: meas,
+          fleet_types: commercial.services.includes("fleet") ? commercial.fleet_types : [],
           company_name: commercial.company_name,
           building_sqft: Number(meas.building || 0),  // legacy field for backward compat
           frequency: commercial.frequency,
@@ -617,6 +632,28 @@ export default function Quote() {
                     onChange={(e) => setCommercial({ ...commercial, other_notes: e.target.value })}
                     placeholder="e.g. dumpster pad, awnings, parking garage…"
                     className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+                </div>
+              )}
+
+              {/* Fleet vehicle types (only when Fleet is selected) */}
+              {commercial.services.includes("fleet") && (
+                <div className="md:col-span-2">
+                  <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Vehicle types (select all that apply)</label>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {FLEET_TYPES.map((t) => {
+                      const on = commercial.fleet_types.includes(t);
+                      return (
+                        <button key={t} type="button" data-testid={`commercial-fleet-type-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/, "")}`}
+                          onClick={() => setCommercial((c) => ({
+                            ...c,
+                            fleet_types: on ? c.fleet_types.filter((x) => x !== t) : [...c.fleet_types, t],
+                          }))}
+                          className={`px-3 py-1.5 rounded-full text-sm font-semibold border-2 transition ${on ? "border-firefox-orange bg-firefox-orange/10 text-firefox-orange" : "border-firefox-deep/10 text-firefox-deep/70 hover:border-firefox-deep/30"}`}>
+                          {t}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

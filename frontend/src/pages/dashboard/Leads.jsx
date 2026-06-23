@@ -256,9 +256,10 @@ export default function Leads() {
           lead={bookingLead}
           staffList={staffList}
           onClose={() => setBookingLead(null)}
-          onBooked={(jobId) => {
+          onBooked={(jobId, childrenCreated) => {
             setBookingLead(null);
-            toast.success("Booked — work order created");
+            const extra = childrenCreated ? ` (+${childrenCreated} repeat${childrenCreated === 1 ? "" : "s"})` : "";
+            toast.success(`Booked — work order created${extra}`);
             load();
             if (jobId) nav(`/dashboard/schedule?job=${jobId}`);
           }}
@@ -279,6 +280,9 @@ function BookNowModal({ lead, staffList, onClose, onBooked }) {
   const [time, setTime] = useState("09:00");
   const [pickedStaff, setPickedStaff] = useState([]);
   const [notify, setNotify] = useState(true);
+  // Recurrence: "" = one-time, "weekly" | "bi-weekly" | "monthly". `months` = duration.
+  const [recurrence, setRecurrence] = useState("");
+  const [months, setMonths] = useState(6);
   const [submitting, setSubmitting] = useState(false);
 
   const toggleStaff = (id) => {
@@ -291,12 +295,21 @@ function BookNowModal({ lead, staffList, onClose, onBooked }) {
     try {
       // Build local-tz ISO so the schedule lands on the day the admin picked
       const scheduled = new Date(`${date}T${time}:00`).toISOString();
+      // If recurring, compute the end date (start + months) so backend stops generating children
+      let recurrence_until = null;
+      if (recurrence) {
+        const end = new Date(`${date}T${time}:00`);
+        end.setMonth(end.getMonth() + Number(months || 6));
+        recurrence_until = end.toISOString();
+      }
       const { data } = await api.post(`/leads/${lead.id}/approve`, {
         scheduled_at: scheduled,
         staff_ids: pickedStaff,
         notify,
+        recurrence: recurrence || null,
+        recurrence_until,
       });
-      onBooked(data.work_order_id);
+      onBooked(data.work_order_id, data.children_created);
     } catch (e) {
       toast.error(e.response?.data?.detail || "Could not book");
     } finally {
@@ -353,6 +366,37 @@ function BookNowModal({ lead, staffList, onClose, onBooked }) {
               </div>
             )}
           </div>
+          <div>
+            <div className="text-xs font-semibold text-slate-600 mb-2">Repeat?</div>
+            <div className="flex flex-wrap gap-2">
+              {[
+                { key: "", label: "One-time" },
+                { key: "weekly", label: "Weekly" },
+                { key: "bi-weekly", label: "Bi-weekly" },
+                { key: "monthly", label: "Monthly" },
+              ].map((opt) => {
+                const on = recurrence === opt.key;
+                return (
+                  <button key={opt.key || "one"} type="button" onClick={() => setRecurrence(opt.key)} data-testid={`book-now-recur-${opt.key || "one"}`}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${on ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`}>
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            {recurrence && (
+              <div className="mt-3 flex items-center gap-2 text-sm" data-testid="book-now-recur-months-row">
+                <span className="text-firefox-deep/70">for</span>
+                <input type="number" min={1} max={24} value={months} onChange={(e) => setMonths(e.target.value)} data-testid="book-now-recur-months"
+                  className="w-20 px-3 py-1.5 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none text-base" />
+                <span className="text-firefox-deep/70">months{months > 1 ? "" : ""}</span>
+                <span className="text-xs text-firefox-deep/55 ml-2">
+                  ≈ {Math.min(52, Math.round(({"weekly":4.34,"bi-weekly":2.17,"monthly":1}[recurrence] || 0) * Number(months || 0)))} job{Number(months) === 1 ? "" : "s"}
+                </span>
+              </div>
+            )}
+          </div>
+
           <label className="flex items-center gap-2 cursor-pointer text-sm select-none" data-testid="book-now-notify-label">
             <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} data-testid="book-now-notify"
               className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
