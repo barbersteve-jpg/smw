@@ -1,0 +1,343 @@
+"""Field tech mobile API.
+
+All routes here are scoped to the calling user (a staff member with role='tech').
+Techs only see jobs assigned to them via `staff_ids` and can clock in/out + upload photos.
+"""
+import uuid
+import base64
+import os
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+
+from core.state import db
+from core.security import get_current_user
+from tenant import DEFAULT_TENANT_ID
+
+
+router = APIRouter()
+
+
+def _today_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+async def _resolve_staff_id(user: dict) -> str:
+    """A tech logs in as a regular User. We link them to a staff record via email."""
+    staff = await db.staff.find_one(
+        {"email": user.get("email", "").lower(), "active": True}, {"_id": 0}
+    )
+    if not staff:
+        raise HTTPException(status_code=403, detail="No staff profile found for this user")
+    return staff["id"]
+
+
+@router.get("/tech/me")
+async def tech_me(user: dict = Depends(get_current_user)):
+    """Lightweight identity check for the mobile shell — returns linked staff profile."""
+    staff_id = await _resolve_staff_id(user)
+    staff = await db.staff.find_one({"id": staff_id}, {"_id": 0})
+    return {
+        "user_id": user["id"],
+        "email": user.get("email"),
+        "name": staff.get("name") or user.get("name"),
+        "staff_id": staff_id,
+        "tenant_ids": user.get("tenant_ids") or [DEFAULT_TENANT_ID],
+        "active_tenant_id": user.get("active_tenant_id") or DEFAULT_TENANT_ID,
+        "color": staff.get("color"),
+    }
+
+
+@router.get("/tech/my-schedule")
+async def tech_my_schedule(user: dict = Depends(get_current_user)):
+    """Today + upcoming 7 days of jobs assigned to this tech, across all tenants they have access to.
+
+    Each job is decorated with tenant_name + brand_color for color-coding on the mobile UI."""
+    staff_id = await _resolve_staff_id(user)
+    allowed = user.get("tenant_ids") or [DEFAULT_TENANT_ID]
+    today = _today_iso()
+
+    cursor = db.jobs.find(
+        {"staff_ids": staff_id, "tenant_id": {"$in": allowed}, "scheduled_at": {"$gte": today}},
+        {"_id": 0},
+    ).sort("scheduled_at", 1)
+    jobs = await cursor.to_list(200)
+
+    # Decorate with tenant branding
+    tenants = await db.tenants.find({"id": {"$in": allowed}}, {"_id": 0}).to_list(20)
+    tmap = {t["id"]: t for t in tenants}
+    for j in jobs:
+        t = tmap.get(j.get("tenant_id") or DEFAULT_TENANT_ID) or {}
+        j["tenant_name"] = t.get("name") or t.get("business_name") or j.get("tenant_id")
+        j["tenant_brand_color"] = t.get("brand_color") or "#FF6611"
+
+    return jobs
+
+
+@router.get("/tech/jobs/{jid}")
+async def tech_get_job(jid: str, user: dict = Depends(get_current_user)):
+    """Get one job's full detail — only if the tech is assigned to it."""
+    staff_id = await _resolve_staff_id(user)
+    job = await db.jobs.find_one({"id": jid, "staff_ids": staff_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found or not assigned")
+    # Hydrate tenant branding + time entries + photo URLs
+    t = await db.tenants.find_one({"id": job.get("tenant_id") or DEFAULT_TENANT_ID}, {"_id": 0}) or {}
+    job["tenant_name"] = t.get("name") or t.get("business_name")
+    job["tenant_brand_color"] = t.get("brand_color") or "#FF6611"
+    time_entries = await db.tech_time_entries.find(
+        {"job_id": jid, "staff_id": staff_id}, {"_id": 0}
+    ).sort("started_at", -1).to_list(50)
+    job["time_entries"] = time_entries
+    photos = await db.tech_photos.find(
+        {"job_id": jid}, {"_id": 0, "data_b64": 0}
+    ).sort("uploaded_at", -1).to_list(100)
+    job["photos"] = photos
+    return job
+
+
+@router.post("/tech/jobs/{jid}/clock-in")
+async def tech_clock_in(jid: str, user: dict = Depends(get_current_user)):
+    """Start a time entry. Auto-closes any open entry for the same tech to prevent double-clocking."""
+    staff_id = await _resolve_staff_id(user)
+    job = await db.jobs.find_one({"id": jid, "staff_ids": staff_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found or not assigned")
+    now = datetime.now(timezone.utc).isoformat()
+    # Auto-close any prior open entry for this tech
+    await db.tech_time_entries.update_many(
+        {"staff_id": staff_id, "ended_at": None},
+        {"$set": {"ended_at": now, "auto_closed": True}},
+    )
+    entry = {
+        "id": str(uuid.uuid4()),
+        "job_id": jid,
+        "tenant_id": job.get("tenant_id") or DEFAULT_TENANT_ID,
+        "staff_id": staff_id,
+        "started_at": now,
+        "ended_at": None,
+        "duration_minutes": 0,
+        "kind": "job",  # 'job' (per-job) — a separate day-timer endpoint handles 'day'
+    }
+    await db.tech_time_entries.insert_one(entry)
+    entry.pop("_id", None)
+    return entry
+
+
+@router.post("/tech/jobs/{jid}/clock-out")
+async def tech_clock_out(jid: str, user: dict = Depends(get_current_user)):
+    staff_id = await _resolve_staff_id(user)
+    open_entry = await db.tech_time_entries.find_one(
+        {"job_id": jid, "staff_id": staff_id, "ended_at": None}, {"_id": 0}
+    )
+    if not open_entry:
+        raise HTTPException(status_code=400, detail="No open clock-in for this job")
+    now = datetime.now(timezone.utc)
+    started = datetime.fromisoformat(open_entry["started_at"].replace("Z", "+00:00"))
+    duration_min = int((now - started).total_seconds() / 60)
+    await db.tech_time_entries.update_one(
+        {"id": open_entry["id"]},
+        {"$set": {"ended_at": now.isoformat(), "duration_minutes": duration_min}},
+    )
+    return {"ok": True, "duration_minutes": duration_min}
+
+
+@router.post("/tech/day-timer/start")
+async def tech_day_timer_start(user: dict = Depends(get_current_user)):
+    """Start the whole-day timer (independent of per-job timers)."""
+    staff_id = await _resolve_staff_id(user)
+    today = _today_iso()
+    existing = await db.tech_time_entries.find_one(
+        {"staff_id": staff_id, "kind": "day", "started_at": {"$gte": today}}, {"_id": 0}
+    )
+    if existing:
+        return existing
+    now = datetime.now(timezone.utc).isoformat()
+    entry = {
+        "id": str(uuid.uuid4()),
+        "job_id": None,
+        "tenant_id": (user.get("active_tenant_id") or DEFAULT_TENANT_ID),
+        "staff_id": staff_id,
+        "started_at": now,
+        "ended_at": None,
+        "duration_minutes": 0,
+        "kind": "day",
+    }
+    await db.tech_time_entries.insert_one(entry)
+    entry.pop("_id", None)
+    return entry
+
+
+@router.post("/tech/day-timer/stop")
+async def tech_day_timer_stop(user: dict = Depends(get_current_user)):
+    staff_id = await _resolve_staff_id(user)
+    open_entry = await db.tech_time_entries.find_one(
+        {"staff_id": staff_id, "kind": "day", "ended_at": None}, {"_id": 0}
+    )
+    if not open_entry:
+        raise HTTPException(status_code=400, detail="No day timer running")
+    now = datetime.now(timezone.utc)
+    started = datetime.fromisoformat(open_entry["started_at"].replace("Z", "+00:00"))
+    duration_min = int((now - started).total_seconds() / 60)
+    await db.tech_time_entries.update_one(
+        {"id": open_entry["id"]},
+        {"$set": {"ended_at": now.isoformat(), "duration_minutes": duration_min}},
+    )
+    return {"ok": True, "duration_minutes": duration_min}
+
+
+@router.get("/tech/day-timer/status")
+async def tech_day_timer_status(user: dict = Depends(get_current_user)):
+    staff_id = await _resolve_staff_id(user)
+    today = _today_iso()
+    entry = await db.tech_time_entries.find_one(
+        {"staff_id": staff_id, "kind": "day", "started_at": {"$gte": today}}, {"_id": 0}
+    )
+    return entry or {"running": False}
+
+
+@router.post("/tech/jobs/{jid}/photos")
+async def tech_upload_photo(
+    jid: str,
+    file: UploadFile = File(...),
+    kind: str = Form("during"),  # 'before' | 'during' | 'after'
+    caption: str = Form(""),
+    user: dict = Depends(get_current_user),
+):
+    """Upload a photo for a job. Stored as base64 in MongoDB (simplest, no S3 dependency).
+    Size limit enforced at ~5MB raw to keep documents reasonable."""
+    staff_id = await _resolve_staff_id(user)
+    job = await db.jobs.find_one({"id": jid, "staff_ids": staff_id}, {"_id": 0, "tenant_id": 1})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found or not assigned")
+
+    raw = await file.read()
+    if len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Photo too large (max 5 MB)")
+
+    photo_id = str(uuid.uuid4())
+    doc = {
+        "id": photo_id,
+        "job_id": jid,
+        "tenant_id": job.get("tenant_id") or DEFAULT_TENANT_ID,
+        "staff_id": staff_id,
+        "kind": kind if kind in ("before", "during", "after") else "during",
+        "caption": (caption or "")[:280],
+        "filename": file.filename or f"{photo_id}.jpg",
+        "content_type": file.content_type or "image/jpeg",
+        "size_bytes": len(raw),
+        "data_b64": base64.b64encode(raw).decode("ascii"),
+        "uploaded_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.tech_photos.insert_one(doc)
+    doc.pop("_id", None)
+    doc.pop("data_b64", None)  # don't echo back the bytes
+    return doc
+
+
+@router.get("/tech/photos/{pid}")
+async def tech_get_photo(pid: str, user: dict = Depends(get_current_user)):
+    """Stream a single photo back. Tech can only fetch photos for jobs they're assigned to."""
+    staff_id = await _resolve_staff_id(user)
+    p = await db.tech_photos.find_one({"id": pid}, {"_id": 0})
+    if not p:
+        raise HTTPException(status_code=404, detail="Not found")
+    # authorize via job assignment
+    job = await db.jobs.find_one({"id": p["job_id"], "staff_ids": staff_id}, {"_id": 0, "id": 1})
+    if not job:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    from fastapi.responses import Response
+    return Response(
+        content=base64.b64decode(p["data_b64"]),
+        media_type=p.get("content_type", "image/jpeg"),
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@router.get("/tech/jobs/{jid}/checklist")
+async def tech_get_checklist(jid: str, user: dict = Depends(get_current_user)):
+    """Return the form template attached to this job's customer (if any),
+    plus any existing form submission this tech has already saved for THIS job.
+
+    Reuses the same form schema as the customer-attached form builder so admins
+    don't have to learn two systems."""
+    staff_id = await _resolve_staff_id(user)
+    job = await db.jobs.find_one({"id": jid, "staff_ids": staff_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found or not assigned")
+    customer_id = job.get("customer_id")
+    if not customer_id:
+        return {"form": None, "submission": None, "customer_id": None}
+    customer = await db.customers.find_one({"id": customer_id}, {"_id": 0, "form": 1, "name": 1})
+    form = (customer or {}).get("form")
+    if not form or not form.get("sections") or form.get("active") is False:
+        return {"form": None, "submission": None, "customer_id": customer_id}
+    # Existing draft/submission for this exact job (latest one wins)
+    sub = await db.form_submissions.find_one(
+        {"job_id": jid, "staff_id": staff_id}, {"_id": 0, "form_snapshot": 0}, sort=[("submitted_at", -1)]
+    )
+    return {
+        "form": form,
+        "customer_id": customer_id,
+        "customer_name": (customer or {}).get("name", ""),
+        "submission": sub,
+    }
+
+
+@router.post("/tech/jobs/{jid}/checklist/submit")
+async def tech_submit_checklist(jid: str, body: dict, user: dict = Depends(get_current_user)):
+    """Persist a form submission for this job. Body shape: {"data": {...}}.
+
+    The submission is stored in the same `form_submissions` collection that the
+    public form filler uses — so admins see tech-submitted checklists alongside
+    other submissions, and the existing PDF route works unchanged."""
+    staff_id = await _resolve_staff_id(user)
+    job = await db.jobs.find_one({"id": jid, "staff_ids": staff_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found or not assigned")
+    customer_id = job.get("customer_id")
+    if not customer_id:
+        raise HTTPException(status_code=400, detail="Job has no linked customer")
+    customer = await db.customers.find_one({"id": customer_id}, {"_id": 0})
+    if not customer or not customer.get("form") or not customer["form"].get("sections"):
+        raise HTTPException(status_code=404, detail="No checklist on this customer")
+    template = customer["form"]
+    staff = await db.staff.find_one({"id": staff_id}, {"_id": 0})
+
+    submission = {
+        "id": str(uuid.uuid4()),
+        "customer_id": customer_id,
+        "customer_name": customer.get("name", ""),
+        "owner_id": customer.get("owner_id"),
+        "tenant_id": job.get("tenant_id") or DEFAULT_TENANT_ID,
+        "job_id": jid,
+        "staff_id": staff_id,
+        "form_snapshot": template,
+        "form_title": template.get("title") or "Job Checklist",
+        "tech_name": (staff or {}).get("name", "") or user.get("name", ""),
+        "tech_email": user.get("email", ""),
+        "data": (body or {}).get("data") or {},
+        "submitted_at": datetime.now(timezone.utc).isoformat(),
+        "source": "tech_app",
+    }
+    await db.form_submissions.insert_one(submission)
+    submission.pop("_id", None)
+    submission.pop("form_snapshot", None)
+    return submission
+
+
+@router.post("/tech/jobs/{jid}/complete")
+async def tech_complete_job(jid: str, user: dict = Depends(get_current_user)):
+    """Mark the job done. Auto-closes any open clock-in for this tech."""
+    staff_id = await _resolve_staff_id(user)
+    job = await db.jobs.find_one({"id": jid, "staff_ids": staff_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found or not assigned")
+    now = datetime.now(timezone.utc).isoformat()
+    # Close any open clock-in
+    await db.tech_time_entries.update_many(
+        {"job_id": jid, "staff_id": staff_id, "ended_at": None},
+        {"$set": {"ended_at": now, "auto_closed": True}},
+    )
+    await db.jobs.update_one({"id": jid}, {"$set": {"status": "completed", "completed_at": now}})
+    return {"ok": True}

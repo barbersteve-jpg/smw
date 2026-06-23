@@ -1,0 +1,58 @@
+{
+  "summary": "End-to-end backend + frontend testing of Phase-2 Field-Tech PWA, Scoop It marketing/quote/city pages, partner referral, and owner dashboard sanity. Backend: 18/18 pytest cases pass (auth, schedule, clock-in/out, day-timer, photo upload+fetch, checklist GET+submit persistence, complete job, public partner lookup, public quote, owner /auth/me, leads, form-submissions). Tech PWA UI: login → /tech/today → job detail flow works; clock in/out toggles correctly; checklist saves with timestamped badge; photo upload via setInputFiles produces a thumbnail; Mark Job Completed transitions the job. PWA manifest + service worker register cleanly with no console errors. Scoop It landing (`/?site=scoopit`) and quote wizard (`/quote?site=scoopit`) render correctly with green branding, $25, Monthly vs Per-visit toggle, dog count, frequency, live estimate. CRITICAL BUG FOUND: every `/dog-waste-removal-{slug}` URL redirects to `/` (SMW landing) — ScoopitCityPage component reads `useParams().slug` but App.js registers static paths (`/dog-waste-removal-barrie`, etc.) with no `:slug` route param, so `slug` is undefined → `getScoopitCityBySlug(undefined)` returns null → `<Navigate to=\"/\" replace />` fires.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/tech/day-timer/start", "issue": "Idempotent same-day return ignores ended_at — once a tech stops the day timer, a subsequent /start returns the already-stopped entry instead of creating a new one. Effect: tech cannot restart a day timer after lunch. Acceptable for MVP but worth flagging."},
+      {"endpoint": "GET /api/public/partners", "issue": "No list endpoint exists — only `/api/public/partners/{slug}`. Test request referenced 'GET /api/public/partners' which would 404."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "ScoopitCityPage / App.js routes",
+        "issue": "All `/dog-waste-removal-{slug}` URLs redirect to `/` (SMW landing). Routes are registered as static paths (`/dog-waste-removal-barrie`, `/dog-waste-removal-orillia`, …) with element={<ScoopitCityPage />} (no :slug param), but ScoopitCityPage.jsx line 11 does `const { slug } = useParams()` and line 15 does `if (!city) return <Navigate to=\"/\" replace />`. Since the static path has no `:slug` placeholder, useParams() returns no slug → getScoopitCityBySlug(undefined) returns null → Navigate fires. Compare CityPage which works because App.js:67 passes `staticSlug={c.slug}` as a prop and CityPage reads that prop. Confirmed: visiting /dog-waste-removal-barrie and /dog-waste-removal-orillia both end up at `/` with the SMW hero. JSON-LD scripts = 0 on the page.",
+        "selector": "URL /dog-waste-removal-barrie",
+        "priority": "CRITICAL"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Partner rate card → Quote with referral",
+        "issue": "Tested only with a non-existent partner slug (no GET /api/public/partners endpoint to discover real ones, and 'service-dispatch-50' returned 404 from /api/public/partners/service-dispatch-50). For an unknown slug the page correctly Navigates to /, so we could NOT exercise the referral_slug pass-through. The component DOES construct `quoteHref = /quote?ref=${slug}` (line 289) — note the param name is `ref`, NOT `referral_slug` as the test request implied; main agent should verify which name the backend lead capture and Owner dashboard expect.",
+        "affected_selectors": ["/partners/:slug", "/quote?ref={slug}"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_tech_and_referral.py",
+    "/app/test_reports/pytest/iteration_15.xml"
+  ],
+  "action_items": [
+    "FIX: change Scoop It city routes in /app/frontend/src/App.js:69-71 to pass slug as a prop, mirroring CityPage. Example: `<Route key={...} path={`/dog-waste-removal-${c.slug}`} element={<ScoopitCityPage staticSlug={c.slug} />} />` AND update ScoopitCityPage.jsx to read `const { slug: paramSlug } = useParams(); const slug = props.staticSlug || paramSlug;`. Alternative single-route fix: replace the 8 enumerated routes with one dynamic `<Route path='/dog-waste-removal-:slug' element={<ScoopitCityPage />} />` AFTER the rest, and rely on useParams().",
+    "VERIFY: PartnerRateCard.jsx constructs `quoteHref = /quote?ref=${slug}` (line 289) — confirm the Owner dashboard's lead-attribution logic reads `ref` (not `referral_slug`) from the public quote payload. The review_request said `referral_slug` query param; the code says `ref`. Pick one and align both ends.",
+    "OPTIONAL: seed at least one real partner for QA (e.g. via POST /api/partners as admin) so the rate card + referred-lead end-to-end can be exercised in next testing iteration.",
+    "OPTIONAL: allow day-timer restart after stop in the same UTC day (filter the existing-entry lookup on ended_at == null)."
+  ],
+  "critical_code_review_comments": [
+    "App.js scoopit city route block uses static path concatenation but the component reads route params — pattern mismatch causes the bug above. The power-washing equivalent works because it passes staticSlug as a prop. Pick one pattern and use consistently.",
+    "PartnerRateCard.jsx line 289 hardcodes `ref` as the referral query param while the test brief uses `referral_slug` — naming drift between frontend and the Owner referral-pill logic should be reconciled.",
+    "Tech app `/tech/today` previously polled /api/tech/me without auth and produced two 401s in console before token was attached. Functional impact none, but worth tightening (don't fire the fetch before token hydration).",
+    "Public `/api/public/quote/residential` accepts `service=scoopit` payload with 200 but the response schema/pricing branch for scoop should be confirmed end-to-end against the live Scoop It quote wizard (the wizard's own /api call may differ from /public/quote/residential).",
+    "There's NO `/api/public/partners` (list) endpoint — the test brief mentioned it; consider adding for QA/lead-routing tooling or remove the reference."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_tech_and_referral.py (new — 18 pytest cases)"
+  ],
+  "success_rate": {
+    "backend": "100% (18/18 pytest)",
+    "frontend": "~70% — Tech PWA + Scoop It landing + quote wizard work; Scoop It city pages broken (8 routes); Partner referral untested because no seeded partner."
+  },
+  "test_credentials": "Owner: steve@simcoemobilewash.com / Harman68#  •  Tech: tech@simcoemobilewash.com / Tech1234!  (re-seeded via `python -m scripts.seed_tech_user`).",
+  "seed_data_creation": "Re-ran /app/backend/scripts/seed_tech_user.py once; the seeded job ID 71216ff5-bdde-4a11-b0db-4f5f42174615 was used for all clock-in/out, checklist, photo and complete tests. After completion I reset its status back to 'scheduled' so the next QA run finds it open.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All 18 backend pytests live in /app/backend/tests/test_tech_and_referral.py and pass with `cd /app/backend && REACT_APP_BACKEND_URL=https://service-dispatch-50.preview.emergentagent.com python -m pytest tests/test_tech_and_referral.py -v`. Tech PWA UI confirmed working at /tech/login → /tech/today → /tech/jobs/{id}. Scoop It landing + quote wizard confirmed at /?site=scoopit and /quote?site=scoopit. City pages are broken until App.js routes pass `staticSlug` prop; retest after fix by visiting /dog-waste-removal-barrie and asserting document.title contains 'Barrie' and that there are 2-3 application/ld+json scripts. Partner referral retest: first create a partner (POST /api/partners as steve), then visit /partners/{slug} and assert the rate card renders + Get-a-Quote link includes ref={slug}. Owner-dashboard items not visually verified (only API endpoints) — main agent or next iteration should screenshot /dashboard/leads and /dashboard/forms to verify the source=tech_app submission pill and any referred-lead pill.",
+  "rca of the issue": "Bug: /dog-waste-removal-{slug} redirects to /. Root cause: in /app/frontend/src/App.js lines 69-71, routes are registered statically (`/dog-waste-removal-barrie`, etc.) with element={<ScoopitCityPage />} — no `:slug` URL param and no prop passed. Inside /app/frontend/src/pages/scoopit/ScoopitCityPage.jsx line 11 the component does `const { slug } = useParams()` then line 13-15 `const city = getScoopitCityBySlug(slug); if (!city) return <Navigate to='/' replace />`. With useParams returning {} the lookup gets undefined, city is null, and the component navigates home. Fix: either (a) pass `staticSlug={c.slug}` and read `props.staticSlug || useParams().slug`, mirroring CityPage (App.js:67), or (b) collapse the 8 enumerated routes into a single dynamic `<Route path='/dog-waste-removal-:slug' element={<ScoopitCityPage />} />` so useParams resolves. Verified by reading the bundle: SCOOPIT_CITIES.map renders, the strings /dog-waste-removal- and all 8 slugs are present, no JS errors in console — only the React-Router catch-all `<Route path='*' />` (App.js:94) fires after the city route mounts and immediately Navigates."
+}

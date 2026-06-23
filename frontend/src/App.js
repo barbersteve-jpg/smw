@@ -12,6 +12,7 @@ import ScoopitQuote from "@/pages/scoopit/ScoopitQuote";
 import ScoopitCityPage from "@/pages/scoopit/ScoopitCityPage";
 import { SCOOPIT_CITIES } from "@/constants/scoopitCities";
 import { getActiveSite } from "@/lib/site";
+import { TechLogin, TechToday, TechJobDetail } from "@/pages/tech/TechApp";
 import QuoteApprove from "@/pages/QuoteApprove";
 import Invoice from "@/pages/Invoice";
 import InvoiceSuccess from "@/pages/InvoiceSuccess";
@@ -56,6 +57,10 @@ function App() {
             <Route path="/forms" element={<FormFiller />} />
             <Route path="/estimate/:id" element={<PublicEstimate />} />
             <Route path="/partners/:slug" element={<PartnerRateCard />} />
+            <Route path="/tech/login" element={<TechLogin />} />
+            <Route path="/tech/today" element={<TechToday />} />
+            <Route path="/tech/jobs/:id" element={<TechJobDetail />} />
+            <Route path="/tech" element={<TechLogin />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             {getAllCityPages().map((c) => (
