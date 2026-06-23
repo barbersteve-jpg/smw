@@ -278,6 +278,7 @@ function BookNowModal({ lead, staffList, onClose, onBooked }) {
   const [date, setDate] = useState(defaultDate);
   const [time, setTime] = useState("09:00");
   const [pickedStaff, setPickedStaff] = useState([]);
+  const [notify, setNotify] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const toggleStaff = (id) => {
@@ -293,6 +294,7 @@ function BookNowModal({ lead, staffList, onClose, onBooked }) {
       const { data } = await api.post(`/leads/${lead.id}/approve`, {
         scheduled_at: scheduled,
         staff_ids: pickedStaff,
+        notify,
       });
       onBooked(data.work_order_id);
     } catch (e) {
@@ -351,6 +353,13 @@ function BookNowModal({ lead, staffList, onClose, onBooked }) {
               </div>
             )}
           </div>
+          <label className="flex items-center gap-2 cursor-pointer text-sm select-none" data-testid="book-now-notify-label">
+            <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} data-testid="book-now-notify"
+              className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+            <span className="text-firefox-deep/80">
+              Notify the customer ({lead.email ? "email + SMS" : "SMS only"})
+            </span>
+          </label>
         </div>
 
         <div className="flex items-center justify-end gap-2 p-5 border-t border-slate-200 bg-slate-50 rounded-b-xl">

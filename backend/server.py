@@ -608,8 +608,120 @@ def _normalize_job_address(doc: dict, customer: Optional[dict]) -> dict:
     return doc
 
 
+async def _notify_customer_job_scheduled(
+    job: dict,
+    background: BackgroundTasks,
+    customer: Optional[dict] = None,
+) -> None:
+    """Send the customer the "your service is scheduled for {date}" SMS + email.
+
+    Called from both `POST /jobs` (Book Now / create-with-date) and the
+    update endpoint when `scheduled_at` changes. Idempotent at the call-site
+    level — caller decides whether transition warrants notifying. Skips
+    silently if customer has no contact info on file.
+    """
+    if not job or not job.get("scheduled_at") or job.get("status") == "completed":
+        return
+    # Resolve customer contact: prefer customer record, fall back to lead
+    cust = customer
+    if not cust and job.get("customer_id"):
+        cust = await db.customers.find_one({"id": job["customer_id"]}, {"_id": 0})
+    phone = (cust or {}).get("phone") or ""
+    email = (cust or {}).get("email") or ""
+    first_name = ""
+    if cust:
+        first_name = cust.get("first_name") or (cust.get("name", "").split(" ")[0] if cust.get("name") else "")
+    if (not phone or not first_name) and job.get("lead_id"):
+        lead = await db.demo_requests.find_one({"id": job["lead_id"]}, {"_id": 0})
+        if lead:
+            phone = phone or lead.get("phone") or ""
+            email = email or lead.get("email") or ""
+            if not first_name:
+                first_name = lead.get("first_name") or (lead.get("name", "").split(" ")[0] if lead.get("name") else "")
+
+    if not phone and not email:
+        return
+
+    # Format scheduled date/time
+    try:
+        when_dt = datetime.fromisoformat(str(job["scheduled_at"]).replace("Z", "+00:00"))
+        when_date = when_dt.strftime("%a %b %d, %Y")
+        when_time = when_dt.strftime("%-I:%M %p") if when_dt.hour or when_dt.minute else ""
+    except Exception:
+        when_date = str(job["scheduled_at"])[:10]
+        when_time = ""
+    when_str = f"{when_date}{(' at ' + when_time) if when_time else ''}"
+
+    address_str = _format_job_address(job)
+    sa = job.get("service_address") or {}
+    access = sa.get("access_code") or ""
+
+    # Branding (tenant-aware: SMW vs Scoop It)
+    branding = await _branding_for(job)
+    biz_name = branding.get("name") or "Simcoe Mobile Wash"
+    biz_phone = branding.get("phone") or "705-431-6653"
+    brand_color = branding.get("brand_color") or "#FF6611"
+
+    # ---- SMS ----
+    if phone:
+        extras = []
+        if address_str:
+            extras.append(f"Location: {address_str}")
+        if access:
+            extras.append(f"Access: {access}")
+        extras_str = (" " + " · ".join(extras)) if extras else ""
+        sms_body = (
+            f"{biz_name}: Hi{(' ' + first_name) if first_name else ''}, your service is scheduled for {when_str}."
+            f"{extras_str} Reply or call {biz_phone} to change."
+        )
+        background.add_task(send_sms_safe, phone, sms_body)
+
+    # ---- Email ----
+    if email:
+        title_line = job.get("title") or "Power washing service"
+        services_html = ""
+        line_items = job.get("line_items") or []
+        if line_items:
+            rows = "".join(
+                f'<tr><td style="padding:6px 0;color:#0A192F">{li.get("label","")}</td></tr>'
+                for li in line_items
+            )
+            services_html = f'<table style="border-collapse:collapse;margin-top:8px">{rows}</table>'
+
+        html = f"""
+        <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
+          <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb">
+            <div style="background:{brand_color};padding:20px 28px;color:#fff">
+              <div style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;opacity:.85">{biz_name}</div>
+              <h1 style="margin:6px 0 0;font-size:22px">Your appointment is booked</h1>
+            </div>
+            <div style="padding:24px 28px">
+              <p style="margin:0 0 14px">Hi {first_name or 'there'}, thanks for choosing {biz_name}. Here are the details:</p>
+              <p style="margin:0 0 4px;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">When</p>
+              <p style="margin:0 0 14px;font-size:18px;font-weight:700;color:{brand_color}">{when_str}</p>
+              {f'<p style="margin:0 0 4px;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Where</p><p style="margin:0 0 14px">{address_str}</p>' if address_str else ''}
+              {f'<p style="margin:0 0 4px;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Access</p><p style="margin:0 0 14px">{access}</p>' if access else ''}
+              <p style="margin:0 0 4px;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Service</p>
+              <p style="margin:0 0 6px;font-size:15px">{title_line}</p>
+              {services_html}
+              <p style="margin:22px 0 0;color:#4B5563;font-size:13px">Need to reschedule or have questions? Reply to this email or call <a href="tel:{biz_phone}" style="color:{brand_color};font-weight:600">{biz_phone}</a>. We'll send a reminder closer to the day.</p>
+            </div>
+          </div>
+          {_email_signature((job.get('tenant_id') or DEFAULT_TENANT_ID))}
+        </div>
+        """
+        background.add_task(
+            _send_customer_email,
+            email,
+            f"{biz_name} — Your appointment is booked for {when_date}",
+            html,
+            None,
+            "",
+        )
+
+
 @api.post("/jobs")
-async def create_job(body: JobIn, user: dict = Depends(get_current_user)):
+async def create_job(body: JobIn, notify: bool = True, user: dict = Depends(get_current_user), background: BackgroundTasks = None):
     doc = body.model_dump()
     customer = await db.customers.find_one({"id": doc.get("customer_id"), "owner_id": user["id"]}) if doc.get("customer_id") else None
     doc = _normalize_job_address(doc, customer)
@@ -628,10 +740,15 @@ async def create_job(body: JobIn, user: dict = Depends(get_current_user)):
             c["created_at"] = datetime.now(timezone.utc).isoformat()
         await db.jobs.insert_many(children)
     doc.pop("_id", None)
+    # Notify the customer if this job was created with a scheduled date.
+    # Only sends the first (parent) instance for recurring series — recurring
+    # children will trigger their own reminders via the 24h pre-job SMS job later.
+    if notify and background is not None:
+        await _notify_customer_job_scheduled(doc, background, customer)
     return {**doc, "children_created": len(children)}
 
 @api.put("/jobs/{job_id}")
-async def update_job(job_id: str, body: JobIn, user: dict = Depends(get_current_user), background: BackgroundTasks = None):
+async def update_job(job_id: str, body: JobIn, notify: bool = True, user: dict = Depends(get_current_user), background: BackgroundTasks = None):
     existing = await db.jobs.find_one({"id": job_id, "owner_id": user["id"]})
     if not existing:
         raise HTTPException(status_code=404, detail="Not found")
@@ -653,51 +770,33 @@ async def update_job(job_id: str, body: JobIn, user: dict = Depends(get_current_
                 c["created_at"] = datetime.now(timezone.utc).isoformat()
             await db.jobs.insert_many(children)
 
-    # ---- Customer SMS notifications on key transitions ----
-    if background is not None:
-        # Pick customer first (preferred), fall back to lead phone/name
-        phone = (customer or {}).get("phone") or ""
-        first_name = ""
-        if customer:
-            first_name = (customer.get("first_name") or "") or (customer.get("name", "").split(" ")[0] if customer.get("name") else "")
-        if not phone:
-            lead = None
-            if updated.get("lead_id"):
-                lead = await db.demo_requests.find_one({"id": updated["lead_id"]}, {"_id": 0})
-            phone = (lead or {}).get("phone") or ""
-            if not first_name:
-                first_name = (lead or {}).get("first_name") or ((lead or {}).get("name", "").split(" ")[0] if (lead or {}).get("name") else "")
-
-        # 1) Newly scheduled (no scheduled_at before, now set)
+    # ---- Customer notifications on key transitions ----
+    if notify and background is not None:
         old_when = existing.get("scheduled_at")
         new_when = new_data.get("scheduled_at")
-        if phone and new_when and old_when != new_when and new_data.get("status") in (None, "scheduled"):
-            try:
-                when_dt = datetime.fromisoformat(str(new_when).replace("Z", "+00:00"))
-                when_str = when_dt.strftime("%a %b %d, %Y")
-            except Exception:
-                when_str = str(new_when)[:10]
-            address_str = _format_job_address(updated)
-            sa = updated.get("service_address") or {}
-            access = sa.get("access_code") or ""
-            extras = []
-            if address_str:
-                extras.append(f"Location: {address_str}")
-            if access:
-                extras.append(f"Access: {access}")
-            extras_str = (" " + " · ".join(extras)) if extras else ""
-            msg = (
-                f"Simcoe Mobile Wash: Hi{(' ' + first_name) if first_name else ''}, your service is scheduled for {when_str}."
-                f"{extras_str} Reply or call 705-431-6653 to change."
-            )
-            background.add_task(send_sms_safe, phone, msg)
-        # 2) Status moved to completed
-        if phone and existing.get("status") != "completed" and new_data.get("status") == "completed":
-            msg = (
-                f"Simcoe Mobile Wash: All done{(' ' + first_name) if first_name else ''}! "
-                f"Thanks for choosing us. We'd love a quick review — 705-431-6653."
-            )
-            background.add_task(send_sms_safe, phone, msg)
+        new_status = new_data.get("status")
+
+        # 1) scheduled_at set/changed → send the "booked for {date}" SMS + email
+        if new_when and old_when != new_when and new_status in (None, "scheduled"):
+            await _notify_customer_job_scheduled(updated, background, customer)
+
+        # 2) Status moved to completed → thank-you SMS (legacy behavior, kept)
+        if existing.get("status") != "completed" and new_status == "completed":
+            phone = (customer or {}).get("phone") or ""
+            first_name = ""
+            if customer:
+                first_name = (customer.get("first_name") or "") or (customer.get("name", "").split(" ")[0] if customer.get("name") else "")
+            if not phone:
+                lead = await db.demo_requests.find_one({"id": updated.get("lead_id")}, {"_id": 0}) if updated.get("lead_id") else None
+                phone = (lead or {}).get("phone") or ""
+                if not first_name:
+                    first_name = (lead or {}).get("first_name") or ((lead or {}).get("name", "").split(" ")[0] if (lead or {}).get("name") else "")
+            if phone:
+                msg = (
+                    f"Simcoe Mobile Wash: All done{(' ' + first_name) if first_name else ''}! "
+                    f"Thanks for choosing us. We'd love a quick review — 705-431-6653."
+                )
+                background.add_task(send_sms_safe, phone, msg)
 
     return updated
 
@@ -710,7 +809,7 @@ async def delete_job(job_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
 
-async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: Optional[str] = None, staff_ids: Optional[List[str]] = None) -> Optional[dict]:
+async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: Optional[str] = None, staff_ids: Optional[List[str]] = None, notify: bool = True, background: Optional[BackgroundTasks] = None) -> Optional[dict]:
     """Idempotently create a scheduled work order from an approved lead.
 
     When `scheduled_at` / `staff_ids` are provided (e.g. the admin booked the job
@@ -784,12 +883,15 @@ async def _create_work_order_from_estimate(est: dict) -> Optional[dict]:
     }
     await db.jobs.insert_one(job)
     job.pop("_id", None)
+    # Notify the customer if the lead came in with contact details and a date.
+    if notify and background is not None and scheduled_at:
+        await _notify_customer_job_scheduled(job, background, None)
     return job
 
 
 # Owner-side: approve a lead → flips status + auto-creates work order
 @api.post("/leads/{lead_id}/approve")
-async def owner_approve_lead(lead_id: str, payload: Optional[dict] = None, user: dict = Depends(require_admin)):
+async def owner_approve_lead(lead_id: str, payload: Optional[dict] = None, user: dict = Depends(require_admin), background: BackgroundTasks = None):
     """Approve a lead. If the body includes `scheduled_at` / `staff_ids`, the
     auto-created work order is stamped with them — this is the "Book now" path
     the admin uses mid-call after a Phone Quote, so the job is fully scheduled
@@ -807,6 +909,8 @@ async def owner_approve_lead(lead_id: str, payload: Optional[dict] = None, user:
         lead, user["id"],
         scheduled_at=(body.get("scheduled_at") or None),
         staff_ids=(body.get("staff_ids") or []),
+        notify=bool(body.get("notify", True)),
+        background=background,
     )
     return {"ok": True, "lead_id": lead_id, "work_order_id": job["id"] if job else None}
 
