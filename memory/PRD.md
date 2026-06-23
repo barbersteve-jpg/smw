@@ -6,6 +6,7 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-22)
+- **Scoop It monthly billing option.** The Scoop It quote calculator now defaults to monthly billing (4 visits/month for weekly, 2/month for bi-weekly) and offers an in-flow toggle between Monthly and Per-visit. One-time service forces per-visit. Lead submission persists `billing_preference` so Steve can see at a glance which prospects prefer auto-billed monthly invoices vs e-transfer per-visit. Landing-page pricing card updated with a "Monthly billing available" badge and `~$100/month all-in` callout. Leads dashboard cards show colored pills for dogs / frequency / billing preference.
 - **Scoop It per-city SEO landing pages.** 8 hand-written, city-specific landing pages at `/dog-waste-removal-{slug}` targeting Barrie, Innisfil, Orillia, Bradford, Newmarket, Wasaga Beach, Midland, Collingwood. Each page has ~300 words of unique local content (neighbourhoods, FAQs, route-day callouts) plus JSON-LD LocalBusiness + BreadcrumbList + FAQPage schema for rich-result eligibility. Internal links: landing-page service-area pills now link to the matching city page; each city page links to all 7 others (good for crawl depth + topical authority).
   - `src/constants/scoopitCities.js` — content store with helpers (`getScoopitCityBySlug`, `SCOOPIT_CITIES`).
   - `src/pages/scoopit/ScoopitCityPage.jsx` — shared component, params-driven.

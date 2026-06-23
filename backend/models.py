@@ -216,6 +216,7 @@ class DemoRequestIn(BaseModel):
     frequency: Optional[str] = ""
     deodorize: Optional[bool] = False
     address: Optional[str] = ""
+    billing_preference: Optional[str] = ""  # "per_visit" | "monthly"
 
 
 class ResidentialQuoteIn(BaseModel):

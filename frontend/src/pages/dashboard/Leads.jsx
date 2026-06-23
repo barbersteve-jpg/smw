@@ -151,6 +151,14 @@ export default function Leads() {
                     <span>Referred by <strong className="text-firefox-deep">{l.referral_name || l.referral_slug}</strong></span>
                   </div>
                 )}
+                {(l.dogs || l.frequency || l.billing_preference) && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1" data-testid={`lead-petwaste-${l.id}`}>
+                    {l.dogs && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-emerald-50 text-emerald-700 border border-emerald-200">🐾 {l.dogs} dog{l.dogs > 1 ? "s" : ""}</span>}
+                    {l.frequency && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-emerald-50 text-emerald-700 border border-emerald-200">{l.frequency}</span>}
+                    {l.billing_preference === "monthly" && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-emerald-600 text-white">Monthly billing</span>}
+                    {l.billing_preference === "per_visit" && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-firefox-deep/10 text-firefox-deep">Per-visit billing</span>}
+                  </div>
+                )}
               </div>
 
               {l.message && <p className="mt-3 text-sm text-firefox-deep/75 whitespace-pre-wrap border-t border-firefox-deep/10 pt-3">{l.message}</p>}
