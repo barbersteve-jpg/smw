@@ -2408,11 +2408,13 @@ from routes.items import router as items_router
 from routes.staff import router as staff_router
 from routes.partners import router as partners_router
 from routes.tech import router as tech_router
+from routes.phone_quote import router as phone_quote_router
 api.include_router(auth_router)
 api.include_router(items_router)
 api.include_router(staff_router)
 api.include_router(partners_router)
 api.include_router(tech_router)
+api.include_router(phone_quote_router)
 
 
 @api.put("/users/me/active-tenant")

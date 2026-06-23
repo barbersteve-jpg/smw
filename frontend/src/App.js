@@ -39,6 +39,7 @@ import Forms from "@/pages/dashboard/Forms";
 import Items from "@/pages/dashboard/Items";
 import { EstimatesList, EstimateEditor } from "@/pages/dashboard/Estimates";
 import Partners from "@/pages/dashboard/Partners";
+import PhoneQuote from "@/pages/dashboard/PhoneQuote";
 import PartnerRateCard from "@/pages/PartnerRateCard";
 
 function App() {
@@ -87,6 +88,7 @@ function App() {
                 <Route path="pricing" element={<PricingAdmin />} />
                 <Route path="staff" element={<Staff />} />
                 <Route path="partners" element={<Partners />} />
+                <Route path="phone-quote" element={<PhoneQuote />} />
                 <Route path="settings" element={<Settings />} />
               </Route>
             </Route>

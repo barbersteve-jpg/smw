@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent, Handshake } from "lucide-react";
+import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent, Handshake, PhoneCall } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import {
@@ -75,6 +75,13 @@ export default function Leads() {
           <p className="text-sm text-firefox-deep/60 mt-1">Submitted via the public website &quot;Get a free quote&quot; form.</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => nav("/dashboard/phone-quote")}
+            data-testid="leads-new-phone-quote"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-firefox-orange hover:bg-firefox-orange/90 text-white text-sm font-bold"
+          >
+            <PhoneCall size={14} /> New phone quote
+          </button>
           {["all", ...STATUSES].map((s) => (
             <button
               key={s}
@@ -136,6 +143,11 @@ export default function Leads() {
                   <div>
                     <div className="font-display font-bold text-lg text-firefox-deep">{l.name}</div>
                     <div className="text-xs text-firefox-deep/55">{new Date(l.created_at).toLocaleString()}</div>
+                    {l.source === "phone_call" && (
+                      <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-firefox-orange text-white" data-testid={`lead-phone-call-${l.id}`}>
+                        <PhoneCall size={10} /> Admin · Phone call{l.created_by_name ? ` · ${l.created_by_name.split(" ")[0]}` : ""}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_TONE[l.status || "new"] || STATUS_TONE.new}`}>{(l.status || "new").toUpperCase()}</span>

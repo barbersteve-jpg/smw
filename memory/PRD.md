@@ -6,6 +6,15 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-23)
+- **Phone Quote (admin "call screen") added.** New page at `/dashboard/phone-quote` (sidebar item + "+ New phone quote" button on `/dashboard/leads`) lets the office build a quote on the phone using the same wizard the customer would self-serve, then one-tap send by email + SMS:
+  - Brand toggle at the top (Simcoe Mobile Wash vs Scoop It).
+  - Customer search picker — autocompletes against `/api/customers`, picks an existing customer to prefill name/email/phone/address, or admin can fill in a fresh contact (creates a lead, no customer record).
+  - SMW path uses the live pricing engine — same line items, bundles, min-quote and tax math as the public residential wizard. Live total in a sticky card.
+  - Scoop It path mirrors the public Scoop It calculator (dogs, frequency, deodorize, take-away, monthly vs per-visit billing).
+  - **Phone is required, email is optional.** When email is blank the customer gets an SMS-only quote (the Send button label switches from "Send Email + SMS" to "Send SMS"). When email is provided, the same branded PDF + Approve link goes out as the self-serve flow, and Twilio still fires for the SMS.
+  - Lead is stamped `source: "phone_call"`, `created_by_user_id`, `created_by_name`. Leads dashboard shows an orange "ADMIN · PHONE CALL · {first_name}" pill on every phone-quote so Steve can tell the channel apart at a glance.
+  - Backend: new `routes/phone_quote.py` with `POST /api/admin/phone-quote/smw` and `/scoopit`, both auth-required; SMW route reuses `compute_service_price`, `find_bundle`, `apply_bundle_discount`, `_build_lead_pdf_bytes`, `_customer_quote_html`, `_sms_safe_for_lead` from `server.py` (no logic duplication). Verified end-to-end via curl: SMW quote with house+gutter on 1800 sqft → $711.90 with PDF emailed + SMS fired; Scoop It quote 2 dogs weekly + deodorizer monthly → $140/month headline, lead created in the scoopit tenant pool.
+
 - **Field Tech PWA — Phase 2 complete.** Built on top of Phase 1's login + schedule + clock in/out:
   - **Three-state photo capture** on the job detail screen — Before / During / After buttons each open the device camera (`capture=environment`), upload to `POST /api/tech/jobs/{id}/photos` as base64-in-Mongo, and thumbnail back into a 3-column grid with the kind chip overlay.
   - **Reusable Job Checklist** — surfaces the existing `customer.form` template (the same one used by the public Form Filler) inside the tech app:

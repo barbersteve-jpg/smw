@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Users, Briefcase, Receipt, CalendarDays, CreditCard, Settings, LogOut, Droplets, Inbox, Tag, HardHat, ClipboardList, Package, ScrollText, Handshake } from "lucide-react";
+import { LayoutDashboard, Users, Briefcase, Receipt, CalendarDays, CreditCard, Settings, LogOut, Droplets, Inbox, Tag, HardHat, ClipboardList, Package, ScrollText, Handshake, Phone } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { DASH, AUTH } from "@/constants/testIds";
 import { Toaster } from "@/components/ui/sonner";
@@ -10,6 +10,7 @@ import { useTenant } from "@/context/TenantContext";
 const NAV = [
   { to: "/dashboard", end: true, label: "Overview", icon: LayoutDashboard, key: "overview" },
   { to: "/dashboard/leads", label: "Leads", icon: Inbox, key: "leads" },
+  { to: "/dashboard/phone-quote", label: "Phone Quote", icon: Phone, key: "phone-quote" },
   { to: "/dashboard/customers", label: "Customers", icon: Users, key: "customers" },
   { to: "/dashboard/jobs", label: "Work Orders", icon: Briefcase, key: "jobs" },
   { to: "/dashboard/staff", label: "Staff", icon: HardHat, key: "staff" },
