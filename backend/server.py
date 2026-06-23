@@ -10,6 +10,7 @@ import logging
 import secrets
 import httpx
 from datetime import datetime, timezone, timedelta
+import asyncio
 from typing import List, Optional, Dict, Any
 
 from fastapi import FastAPI, APIRouter, Request, Response, HTTPException, Depends, BackgroundTasks, UploadFile, File
@@ -759,6 +760,9 @@ async def update_job(job_id: str, body: JobIn, notify: bool = True, user: dict =
     is_parent = not existing.get("parent_job_id")
     recurrence_changed = existing.get("recurrence") != new_data.get("recurrence") or existing.get("scheduled_at") != new_data.get("scheduled_at") or existing.get("recurrence_until") != new_data.get("recurrence_until")
     await db.jobs.update_one({"id": job_id, "owner_id": user["id"]}, {"$set": new_data})
+    # If scheduled_at moved, allow a fresh reminder to fire 24h before the new date.
+    if existing.get("scheduled_at") != new_data.get("scheduled_at"):
+        await db.jobs.update_one({"id": job_id, "owner_id": user["id"]}, {"$set": {"reminder_sent_at": None}})
     updated = await db.jobs.find_one({"id": job_id}, {"_id": 0})
     if is_parent and recurrence_changed:
         await _purge_future_children(job_id, user["id"])
@@ -2558,6 +2562,35 @@ async def set_active_tenant(payload: dict, user: dict = Depends(get_current_user
     return await _set_active_tenant_route(payload, user)
 
 
+@api.post("/jobs/_run-reminders-now")
+async def run_reminders_now(user: dict = Depends(require_admin)):
+    """Admin-only manual trigger — useful for QA and one-off catch-up runs."""
+    now = datetime.now(timezone.utc)
+    lo = (now + timedelta(hours=23, minutes=45)).isoformat()
+    hi = (now + timedelta(hours=24, minutes=15)).isoformat()
+    cursor = db.jobs.find({
+        "scheduled_at": {"$gte": lo, "$lte": hi},
+        "status": {"$in": ["scheduled", None]},
+        "reminder_sent_at": {"$in": [None, ""]},
+        "reminder_opt_out": {"$ne": True},
+    }, {"_id": 0})
+    sent = 0
+    skipped = 0
+    job_ids = []
+    async for job in cursor:
+        ok = await _send_24h_reminder(job)
+        if ok:
+            await db.jobs.update_one(
+                {"id": job["id"]},
+                {"$set": {"reminder_sent_at": datetime.now(timezone.utc).isoformat()}},
+            )
+            sent += 1
+            job_ids.append(job["id"])
+        else:
+            skipped += 1
+    return {"ok": True, "sent": sent, "skipped_no_contact": skipped, "job_ids": job_ids}
+
+
 app.include_router(api)
 
 app.add_middleware(
@@ -2643,6 +2676,105 @@ async def startup():
         {"$set": {"name": "Owner", "business_name": "Simcoe Mobile Wash", "role": "admin"}},
     )
 
+    # Start the 24h reminder loop (one task per worker)
+    app.state.reminder_task = asyncio.create_task(_reminder_loop())
+    logging.info("24h reminder loop started")
+
 @app.on_event("shutdown")
 async def shutdown():
+    # Cancel the reminder loop cleanly so supervisor restarts are graceful.
+    task = getattr(app.state, "reminder_task", None)
+    if task and not task.done():
+        task.cancel()
     client.close()
+
+
+# ----------------------------------------------------------------
+# 24-hour pre-job SMS reminder loop
+# ----------------------------------------------------------------
+async def _send_24h_reminder(job: dict) -> bool:
+    """Send a single 24h reminder for a job. Returns True if SMS dispatched."""
+    # Resolve phone + first name (customer first, lead fallback) — mirrors the
+    # logic in `_notify_customer_job_scheduled` so behavior is consistent.
+    phone = ""
+    first_name = ""
+    if job.get("customer_id"):
+        cust = await db.customers.find_one({"id": job["customer_id"]}, {"_id": 0})
+        if cust:
+            phone = cust.get("phone") or ""
+            first_name = cust.get("first_name") or (cust.get("name", "").split(" ")[0] if cust.get("name") else "")
+    if (not phone or not first_name) and job.get("lead_id"):
+        lead = await db.demo_requests.find_one({"id": job["lead_id"]}, {"_id": 0})
+        if lead:
+            phone = phone or lead.get("phone") or ""
+            if not first_name:
+                first_name = lead.get("first_name") or (lead.get("name", "").split(" ")[0] if lead.get("name") else "")
+    if not phone:
+        return False
+
+    try:
+        when_dt = datetime.fromisoformat(str(job["scheduled_at"]).replace("Z", "+00:00"))
+        when_str = when_dt.strftime("%a %b %d at %-I:%M %p")
+    except Exception:
+        when_str = str(job["scheduled_at"])[:10]
+
+    branding = await _branding_for(job)
+    biz_name = branding.get("name") or "Simcoe Mobile Wash"
+    biz_phone = branding.get("phone") or "705-431-6653"
+    address = _format_job_address(job)
+    sa = job.get("service_address") or {}
+    access = sa.get("access_code") or ""
+
+    extras = []
+    if address:
+        extras.append(address)
+    if access:
+        extras.append(f"Access: {access}")
+    extras_str = (" — " + " · ".join(extras)) if extras else ""
+
+    msg = (
+        f"{biz_name}: Reminder{(' ' + first_name) if first_name else ''}, your service is tomorrow ({when_str}).{extras_str} "
+        f"Reply or call {biz_phone} if you need to reschedule."
+    )
+    # send_sms_safe is sync — wrap it in a thread so it doesn't block the loop
+    await asyncio.get_event_loop().run_in_executor(None, send_sms_safe, phone, msg)
+    return True
+
+
+async def _reminder_loop():
+    """Background task: every 15 min, find jobs scheduled ~24h away and SMS the customer.
+
+    Window: scheduled_at within [now+23h45m, now+24h15m]. Each job is reminded
+    exactly once — we mark `reminder_sent_at` to make the loop idempotent across
+    restarts. Skipped silently for jobs without a contactable customer."""
+    await asyncio.sleep(20)  # let startup migrations + tenant hydration finish first
+    while True:
+        try:
+            now = datetime.now(timezone.utc)
+            lo = (now + timedelta(hours=23, minutes=45)).isoformat()
+            hi = (now + timedelta(hours=24, minutes=15)).isoformat()
+            cursor = db.jobs.find({
+                "scheduled_at": {"$gte": lo, "$lte": hi},
+                "status": {"$in": ["scheduled", None]},
+                "reminder_sent_at": {"$in": [None, ""]},
+                "reminder_opt_out": {"$ne": True},
+            }, {"_id": 0})
+            sent = 0
+            async for job in cursor:
+                try:
+                    ok = await _send_24h_reminder(job)
+                    if ok:
+                        await db.jobs.update_one(
+                            {"id": job["id"]},
+                            {"$set": {"reminder_sent_at": datetime.now(timezone.utc).isoformat()}},
+                        )
+                        sent += 1
+                except Exception as e:
+                    logging.warning(f"Reminder send failed for job {job.get('id')}: {e}")
+            if sent:
+                logging.info(f"24h reminder loop dispatched {sent} SMS")
+        except Exception as e:
+            logging.warning(f"Reminder loop iteration failed: {e}")
+        # Poll every 15 minutes. The 30-min window above means each job has 2
+        # passes worth of catch-up if the worker hiccups.
+        await asyncio.sleep(15 * 60)
