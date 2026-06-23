@@ -8,8 +8,9 @@ const SITE = SITES.scoopit;
 const SITE_ORIGIN = "https://scoopit.dog";
 const LOGO_URL = "https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/0hi3yrg9_22.png";
 
-export default function ScoopitCityPage() {
-  const { slug } = useParams();
+export default function ScoopitCityPage({ staticSlug }) {
+  const params = useParams();
+  const slug = staticSlug || params.slug;
   const city = getScoopitCityBySlug(slug);
 
   if (!city) return <Navigate to="/" replace />;

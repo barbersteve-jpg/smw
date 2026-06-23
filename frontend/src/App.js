@@ -67,7 +67,7 @@ function App() {
               <Route key={c.slug} path={`/power-washing-${c.slug}`} element={<CityPage staticSlug={c.slug} />} />
             ))}
             {SCOOPIT_CITIES.map((c) => (
-              <Route key={`scoopit-${c.slug}`} path={`/dog-waste-removal-${c.slug}`} element={<ScoopitCityPage />} />
+              <Route key={`scoopit-${c.slug}`} path={`/dog-waste-removal-${c.slug}`} element={<ScoopitCityPage staticSlug={c.slug} />} />
             ))}
 
             <Route element={<ProtectedRoute />}>
