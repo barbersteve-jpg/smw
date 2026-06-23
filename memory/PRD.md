@@ -6,6 +6,10 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-22)
+- **Scoop It per-city SEO landing pages.** 8 hand-written, city-specific landing pages at `/dog-waste-removal-{slug}` targeting Barrie, Innisfil, Orillia, Bradford, Newmarket, Wasaga Beach, Midland, Collingwood. Each page has ~300 words of unique local content (neighbourhoods, FAQs, route-day callouts) plus JSON-LD LocalBusiness + BreadcrumbList + FAQPage schema for rich-result eligibility. Internal links: landing-page service-area pills now link to the matching city page; each city page links to all 7 others (good for crawl depth + topical authority).
+  - `src/constants/scoopitCities.js` — content store with helpers (`getScoopitCityBySlug`, `SCOOPIT_CITIES`).
+  - `src/pages/scoopit/ScoopitCityPage.jsx` — shared component, params-driven.
+  - `App.js` registers all 8 routes from `SCOOPIT_CITIES.map(...)`.
 - **scoopit.dog frontend (full marketing site, same codebase).** New hostname-based router serves two brands from one React app:
   - `src/lib/site.js` — `getActiveSite()` reads `window.location.hostname` (or `?site=` query for preview testing) and returns SMW or Scoop It branding.
   - `src/pages/scoopit/ScoopitLanding.jsx` — full 11-section landing page mirroring the original scoopit.dog: hero with $25/scoop callout, trust badges, How It Works, 3 service cards, Why Scoop It, Service Areas (19 cities), Pricing tiers, Who We Serve, FAQ (accordion), Testimonials, footer with Owner Login link.

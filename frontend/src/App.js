@@ -9,6 +9,8 @@ import Landing from "@/pages/Landing";
 import Quote from "@/pages/Quote";
 import ScoopitLanding from "@/pages/scoopit/ScoopitLanding";
 import ScoopitQuote from "@/pages/scoopit/ScoopitQuote";
+import ScoopitCityPage from "@/pages/scoopit/ScoopitCityPage";
+import { SCOOPIT_CITIES } from "@/constants/scoopitCities";
 import { getActiveSite } from "@/lib/site";
 import QuoteApprove from "@/pages/QuoteApprove";
 import Invoice from "@/pages/Invoice";
@@ -58,6 +60,9 @@ function App() {
             <Route path="/register" element={<Register />} />
             {getAllCityPages().map((c) => (
               <Route key={c.slug} path={`/power-washing-${c.slug}`} element={<CityPage staticSlug={c.slug} />} />
+            ))}
+            {SCOOPIT_CITIES.map((c) => (
+              <Route key={`scoopit-${c.slug}`} path={`/dog-waste-removal-${c.slug}`} element={<ScoopitCityPage />} />
             ))}
 
             <Route element={<ProtectedRoute />}>

@@ -2,8 +2,11 @@ import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { ShieldCheck, DoorOpen, SprayCan, Star, Calendar, MessageSquare, Sparkles, ShieldAlert, MapPin, PawPrint, Clock, Briefcase, Users, Home, Building, Trees } from "lucide-react";
 import { SITES } from "@/lib/site";
+import { SCOOPIT_CITIES } from "@/constants/scoopitCities";
 
 const SITE = SITES.scoopit;
+const CITY_SLUGS = new Set(SCOOPIT_CITIES.map((c) => c.slug));
+const slugifyArea = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
 const HERO_IMG = "https://media.base44.com/images/public/69a025166e1cb18fdc4fa6a0/b42f57dd5_SteveSadie.png";
 
@@ -269,11 +272,26 @@ export default function ScoopitLanding() {
             <p className="text-emerald-200/80">We provide professional dog waste removal services throughout Simcoe County, Ontario. If you don&apos;t see your area listed, contact us — we may still be able to help!</p>
           </div>
           <div className="flex flex-wrap justify-center gap-2 max-w-4xl mx-auto mb-8">
-            {SERVICE_AREAS.map((a) => (
-              <span key={a} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-800/70 border border-emerald-700 text-sm font-semibold">
-                <MapPin size={12} /> {a}
-              </span>
-            ))}
+            {SERVICE_AREAS.map((a) => {
+              const slug = slugifyArea(a);
+              if (CITY_SLUGS.has(slug)) {
+                return (
+                  <Link
+                    key={a}
+                    to={`/dog-waste-removal-${slug}`}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-800/70 border border-emerald-700 text-sm font-semibold hover:bg-emerald-700 transition"
+                    data-testid={`landing-area-link-${slug}`}
+                  >
+                    <MapPin size={12} /> {a}
+                  </Link>
+                );
+              }
+              return (
+                <span key={a} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-800/70 border border-emerald-700 text-sm font-semibold">
+                  <MapPin size={12} /> {a}
+                </span>
+              );
+            })}
           </div>
           <div className="text-center">
             <Link to="/quote" className="inline-flex items-center px-6 py-3 rounded-md bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-bold">Check Your Area</Link>
