@@ -158,6 +158,7 @@ class StaffIn(BaseModel):
     phone: Optional[str] = ""
     color: Optional[str] = "#FF7139"
     active: bool = True
+    password: Optional[str] = None  # Set during create/reset to mint the tech-app login
 
 
 # ---------------------------- Quotes / Invoices ----------------------------
