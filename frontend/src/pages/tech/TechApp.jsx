@@ -111,6 +111,7 @@ export function TechToday() {
   const [loading, setLoading] = useState(true);
   const [me, setMe] = useState(null);
   const [day, setDay] = useState(null);
+  const [view, setView] = useState("day");
   const nav = useNavigate();
 
   const load = async () => {
@@ -160,6 +161,35 @@ export function TechToday() {
   const todayJobs = jobs.filter((j) => (j.scheduled_at || "").slice(0, 10) === today);
   const upcoming = jobs.filter((j) => (j.scheduled_at || "").slice(0, 10) > today);
 
+  // Week / Month bucketing for the view switcher below
+  const dayKey = (d) => d.toISOString().slice(0, 10);
+  const todayDt = new Date();
+  todayDt.setHours(0, 0, 0, 0);
+  const weekDays = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(todayDt); d.setDate(d.getDate() + i); return d;
+  });
+  const monthEnd = new Date(todayDt); monthEnd.setDate(monthEnd.getDate() + 30);
+  const monthJobs = jobs
+    .filter((j) => {
+      const k = (j.scheduled_at || "").slice(0, 10);
+      return k >= today && k <= dayKey(monthEnd);
+    });
+  // Group monthJobs by ISO week-start (Monday) for the Month view
+  const startOfWeekKey = (iso) => {
+    const d = new Date(`${iso}T00:00:00`);
+    const dow = d.getDay();
+    const back = (dow + 6) % 7;
+    d.setDate(d.getDate() - back);
+    return dayKey(d);
+  };
+  const monthByWeek = new Map();
+  for (const j of monthJobs) {
+    const wk = startOfWeekKey((j.scheduled_at || "").slice(0, 10));
+    const arr = monthByWeek.get(wk) || [];
+    arr.push(j);
+    monthByWeek.set(wk, arr);
+  }
+
   return (
     <TechShell title={me ? `Hi, ${me.name?.split(" ")[0] || "Tech"}` : "Schedule"}>
       <div className="p-4 space-y-4">
@@ -177,23 +207,90 @@ export function TechToday() {
           </button>
         </div>
 
-        {/* Today's jobs */}
-        <div>
-          <div className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 mt-2">Today ({todayJobs.length})</div>
-          {loading && <div className="text-slate-500 text-sm p-4">Loading…</div>}
-          {!loading && todayJobs.length === 0 && <div className="text-slate-500 text-sm p-4 bg-white rounded-xl border border-slate-200">No jobs scheduled today.</div>}
-          <div className="space-y-2">
-            {todayJobs.map((j) => <JobCard key={j.id} job={j} />)}
-          </div>
+        {/* View switcher: Day / Week / Month */}
+        <div className="grid grid-cols-3 rounded-xl overflow-hidden border border-slate-200 bg-white" data-testid="tech-view-switcher">
+          {["day", "week", "month"].map((v) => (
+            <button key={v} onClick={() => setView(v)} data-testid={`tech-view-${v}`}
+              className={`py-2.5 text-xs font-bold uppercase tracking-wider transition ${view === v ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-50"}`}>
+              {v}
+            </button>
+          ))}
         </div>
 
-        {/* Upcoming */}
-        {upcoming.length > 0 && (
-          <div>
-            <div className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 mt-4">Upcoming</div>
-            <div className="space-y-2">
-              {upcoming.slice(0, 10).map((j) => <JobCard key={j.id} job={j} compact />)}
+        {/* DAY view (today + upcoming, original layout) */}
+        {view === "day" && (
+          <>
+            <div data-testid="tech-day-section">
+              <div className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 mt-2">Today ({todayJobs.length})</div>
+              {loading && <div className="text-slate-500 text-sm p-4">Loading…</div>}
+              {!loading && todayJobs.length === 0 && <div className="text-slate-500 text-sm p-4 bg-white rounded-xl border border-slate-200">No jobs scheduled today.</div>}
+              <div className="space-y-2">
+                {todayJobs.map((j) => <JobCard key={j.id} job={j} />)}
+              </div>
             </div>
+            {upcoming.length > 0 && (
+              <div>
+                <div className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 mt-4">Upcoming</div>
+                <div className="space-y-2">
+                  {upcoming.slice(0, 10).map((j) => <JobCard key={j.id} job={j} compact />)}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* WEEK view: next 7 days, one section per day */}
+        {view === "week" && (
+          <div className="space-y-3" data-testid="tech-week-section">
+            {weekDays.map((d) => {
+              const k = dayKey(d);
+              const dayJobs = jobs.filter((j) => (j.scheduled_at || "").slice(0, 10) === k)
+                .sort((a, b) => (a.scheduled_at || "").localeCompare(b.scheduled_at || ""));
+              const isToday = k === today;
+              return (
+                <div key={k} data-testid={`tech-week-day-${k}`}>
+                  <div className={`text-xs font-bold uppercase tracking-widest mb-2 ${isToday ? "text-firefox-orange" : "text-slate-500"}`}>
+                    {d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+                    {isToday && " · Today"} · {dayJobs.length}
+                  </div>
+                  {dayJobs.length === 0 ? (
+                    <div className="text-slate-400 text-xs italic px-1">—</div>
+                  ) : (
+                    <div className="space-y-2">
+                      {dayJobs.map((j) => <JobCard key={j.id} job={j} compact showDate={false} />)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* MONTH view: next 30 days grouped by week */}
+        {view === "month" && (
+          <div className="space-y-4" data-testid="tech-month-section">
+            {monthByWeek.size === 0 && (
+              <div className="text-slate-500 text-sm p-4 bg-white rounded-xl border border-slate-200">
+                No jobs in the next 30 days.
+              </div>
+            )}
+            {Array.from(monthByWeek.entries())
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([weekStart, weekJobs]) => {
+                const start = new Date(`${weekStart}T00:00:00`);
+                const end = new Date(start); end.setDate(start.getDate() + 6);
+                const sortedJobs = [...weekJobs].sort((a, b) => (a.scheduled_at || "").localeCompare(b.scheduled_at || ""));
+                return (
+                  <div key={weekStart} data-testid={`tech-month-week-${weekStart}`}>
+                    <div className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2">
+                      Week of {start.toLocaleDateString(undefined, { month: "short", day: "numeric" })}–{end.toLocaleDateString(undefined, { month: "short", day: "numeric" })} · {sortedJobs.length} job{sortedJobs.length === 1 ? "" : "s"}
+                    </div>
+                    <div className="space-y-2">
+                      {sortedJobs.map((j) => <JobCard key={j.id} job={j} compact showDate />)}
+                    </div>
+                  </div>
+                );
+              })}
           </div>
         )}
 
@@ -206,7 +303,7 @@ export function TechToday() {
   );
 }
 
-function JobCard({ job, compact }) {
+function JobCard({ job, compact, showDate = true }) {
   return (
     <Link to={`/tech/jobs/${job.id}`} data-testid={`tech-job-${job.id}`}
       className="block bg-white rounded-xl shadow-sm border border-slate-200 active:bg-slate-50 transition">
@@ -225,7 +322,9 @@ function JobCard({ job, compact }) {
             <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded" style={{ background: (job.tenant_brand_color || "#FF6611") + "20", color: job.tenant_brand_color || "#FF6611" }}>
               <Building2 size={9} className="inline mr-0.5" /> {job.tenant_name}
             </span>
-            <span className="text-xs text-slate-500">{fmtDate(job.scheduled_at)} · {fmtTime(job.scheduled_at)}</span>
+            <span className="text-xs text-slate-500">
+              {showDate ? `${fmtDate(job.scheduled_at)} · ${fmtTime(job.scheduled_at)}` : fmtTime(job.scheduled_at)}
+            </span>
           </div>
         </div>
       </div>

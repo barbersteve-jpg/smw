@@ -5,6 +5,14 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-06-24)
+- **Field Tech PWA — Weekly & Monthly schedule views.** `TechApp.jsx`'s `TechToday` now exposes a Day / Week / Month toggle (`data-testid="tech-view-switcher"`) mirroring the admin `Schedule.jsx` pattern.
+  - Day view: today's jobs + next 10 upcoming (unchanged).
+  - Week view: next 7 days, one section per day, each section labelled `Wed, Jun 24 · Today · N`, empty days show a dash. `showDate={false}` on `JobCard` keeps the per-day section visually clean.
+  - Month view: next 30 days grouped by ISO-week (Mon-anchored) with `Week of Jun 22–Jun 28 · N jobs` headers and full date+time on each card.
+  - Verified end-to-end via Playwright with the seeded tech account: all three views render, switching works, the seeded "Tomorrow's Demo Job" appears in the correct buckets.
+
+
 ## Latest changes (2026-06-23)
 - **Phone Quote (admin "call screen") added.** New page at `/dashboard/phone-quote` (sidebar item + "+ New phone quote" button on `/dashboard/leads`) lets the office build a quote on the phone using the same wizard the customer would self-serve, then one-tap send by email + SMS:
   - Brand toggle at the top (Simcoe Mobile Wash vs Scoop It).
