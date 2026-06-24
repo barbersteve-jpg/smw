@@ -1,0 +1,36 @@
+{
+  "summary": "Backend-only verification of the Staff → Tech welcome SMS/email provisioning flow. All 9 pytest cases pass against the live preview URL. MS Graph sendMail returns 202 Accepted for every welcome/reset email, and Twilio send_sms_safe is invoked for every Tech-with-phone case (calls hit api.twilio.com; failures with dummy +1555555XXXX numbers are expected and confirm the helper was reached). Auto-generated passwords are exactly 10 chars from the no-ambiguous alphabet (excludes i/l/o/I/O/0/1, keeps L). Login with the auto-minted password works against /api/auth/login, and the old password is rejected after reset.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/staff (POST/PUT create_staff,update_staff)", "issue": "Welcome email `_send_customer_email` is called with empty-string customer_id ('') — works (Graph accepts), but minor code-cleanliness note: prefer None or a stable identifier so any downstream tagging/audit on customer_id stays consistent."},
+      {"endpoint": "/api/staff (POST)", "issue": "When a non-Tech staff has email+phone, no `login` block is returned (correct), but no audit log entry is written either — if owner later flips role to Tech, the prior email/phone collection isn't traceable. Not a bug, just an observation."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_staff_welcome.py",
+    "/app/test_reports/pytest/iter16_staff_welcome.xml"
+  ],
+  "action_items": [
+    "No action items — feature is working as specified. Production user (barber.steve@gmail.com) should now receive welcome credentials when re-added on production after this fix is deployed."
+  ],
+  "critical_code_review_comments": [
+    "staff.py:148-156 — In create_staff, `out['login']['email_sent']` is hardcoded to `bool(email exists)` which is always True when this branch runs (the branch is guarded by email being set). Same in update_staff (line 184) and reset_staff_password (line 216) — `email_sent: True` is hardcoded. Functionally fine because the branch only runs when email is present, but the field is effectively redundant; consider documenting it or driving from actual background-task dispatch outcome.",
+    "staff.py:35-38 _gen_password — alphabet excludes i/l/o/I/O/0/1 but keeps uppercase L which can resemble 1 in some fonts. The README/spec phrasing 'no ambiguous characters' is somewhat ambiguous itself; if stricter avoidance is desired, drop L from the alphabet.",
+    "staff.py:165-189 update_staff — `was_provisioned` is computed from existing.role+email so removing email and re-adding it will be treated as a transition and mint a NEW password silently. That's likely fine, but worth a doc note for support tickets.",
+    "staff.py:221-233 delete_staff — Soft-deactivates the linked user by clearing tenant_ids. Good. However the staff row itself is HARD-deleted (`db.staff.delete_one`), which loses the audit trail (timesheets reference by staff_id, but the staff record vanishes). Consider soft-delete (active=false) for consistency with the linked user behavior.",
+    "models.py:161 StaffIn.password — Optional[str] with no min_length. If an admin manually sets a 2-char password via the edit form, the system happily hashes and stores it. Add `min_length=8` or skip the hash when too short."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_staff_welcome.py (created)"
+  ],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "n/a (backend-only request)"},
+  "test_credentials": "Admin: steve@simcoemobilewash.com / Harman68# — used from /app/memory/test_credentials.md",
+  "seed_data_creation": "Test creates ~8 transient staff records prefixed with 'TEST ' and cleans them up via DELETE in the final test. Linked users records (8 emails like test_tech_<sfx>@example.com) are soft-deactivated (tenant_ids=[]) per delete_staff behavior — they remain in db.users but cannot log in. If accumulation is a concern, run a one-off cleanup: db.users.delete_many({email: /^test_(tech|office|reset|trans|putpw|nameonly)_/}).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "test_staff_welcome.py is the regression suite for the Tech welcome flow. Re-run with: `python -m pytest backend/tests/test_staff_welcome.py -v`. It exercises create (with/without phone, with/without email, non-tech role), reset-password (including login with new pw + rejection of old pw), PUT transitions (Office→Tech, manual password set, name-only no-op). Twilio dummy numbers (+1555555010X) deliberately fail at Twilio's side; this is intentional to confirm `send_sms_safe` was invoked. MS Graph email is real — every test send shows up as 202 Accepted in /var/log/supervisor/backend.err.log within ~1s of the create/reset/update call.",
+  "rca of the issue": "Original bug (barber.steve@gmail.com not receiving welcome): the Staff page previously minted a `users` record but never dispatched any notification — no SMS, no email. The fix added `_send_tech_welcome()` which fires both a Twilio SMS (via send_sms_safe, background task) and an MS Graph email (_send_customer_email, background task) on (a) Tech create with email, (b) explicit password reset, (c) Office→Tech role transition, (d) manual password set via PUT. Verified end-to-end on preview: Graph returns 202 Accepted on every send, Twilio request hits api.twilio.com for every Tech-with-phone case. The fix is correct and complete. On production, once the user re-adds barber.steve@gmail.com as a Tech (or hits Reset Password on the existing row), the welcome email will be delivered and an SMS will go out if the staff phone is on file."
+}

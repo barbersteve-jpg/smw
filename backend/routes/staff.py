@@ -10,15 +10,17 @@ This is how it works:
 - On delete: the linked user is NOT deleted (preserves audit trail and timesheets);
   it's just deactivated by clearing `tenant_ids`.
 """
+import os
 import secrets
-import string
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
 from core.state import db
 from core.security import get_current_user, _scope, hash_password
+from core.email_branding import _send_customer_email
+from notifications import send_sms_safe
 from tenant import DEFAULT_TENANT_ID
 from models import StaffIn
 
@@ -34,6 +36,60 @@ def _gen_password(length: int = 10) -> str:
     """Friendly, easy-to-read temp password — no ambiguous chars."""
     alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+def _tech_login_url() -> str:
+    base = os.environ.get("FRONTEND_URL", "").rstrip("/")
+    return f"{base}/tech/login" if base else "/tech/login"
+
+
+def _send_tech_welcome(staff: dict, password: str, background: BackgroundTasks, kind: str = "welcome") -> None:
+    """Dispatch the tech's login credentials by SMS (and email if on file).
+
+    `kind`: "welcome" (newly minted) or "reset" (password reset).
+    """
+    if not background:
+        return
+    email = (staff.get("email") or "").strip()
+    phone = (staff.get("phone") or "").strip()
+    name = (staff.get("name") or "").strip()
+    first = name.split(" ")[0] if name else "there"
+    login_url = _tech_login_url()
+    headline = "Welcome to the Simcoe Mobile Wash crew!" if kind == "welcome" else "Your Field App password was reset"
+
+    if phone:
+        sms = (
+            f"Simcoe Mobile Wash: Hi {first}, "
+            + ("you're set up on the Field App. " if kind == "welcome" else "your password was just reset. ")
+            + f"Log in at {login_url}  ·  email: {email}  ·  password: {password}"
+        )
+        background.add_task(send_sms_safe, phone, sms)
+
+    if email:
+        html = f"""
+        <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
+          <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb">
+            <div style="background:#FF6611;padding:20px 28px;color:#fff">
+              <div style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;opacity:.85">Simcoe Mobile Wash · Field App</div>
+              <h1 style="margin:6px 0 0;font-size:22px">{headline}</h1>
+            </div>
+            <div style="padding:24px 28px">
+              <p style="margin:0 0 12px">Hi {first}, here are your Field App credentials:</p>
+              <table style="width:100%;border-collapse:collapse;margin:14px 0">
+                <tr><td style="padding:8px 0;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">URL</td></tr>
+                <tr><td style="padding:0 0 12px"><a href="{login_url}" style="color:#FF6611;font-weight:600">{login_url}</a></td></tr>
+                <tr><td style="padding:8px 0;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Email</td></tr>
+                <tr><td style="padding:0 0 12px;font-family:Menlo,Consolas,monospace">{email}</td></tr>
+                <tr><td style="padding:8px 0;color:#6B7280;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700">Password</td></tr>
+                <tr><td style="padding:0 0 12px;font-family:Menlo,Consolas,monospace;font-size:18px;background:#FFF7ED;border-radius:6px;padding:10px 12px;display:inline-block">{password}</td></tr>
+              </table>
+              <p style="margin:12px 0;font-size:13px;color:#4B5563">Open the URL on your phone, log in, and tap "Add to Home Screen" so it works like an app. Once you're in, you'll see today's jobs, clock in/out, and the on-site checklist.</p>
+              <p style="margin:18px 0 0;font-size:12px;color:#9CA3AF">If you didn't expect this, ignore the message and ping the office.</p>
+            </div>
+          </div>
+        </div>
+        """
+        background.add_task(_send_customer_email, email, f"{headline} — Field App credentials", html, None, "")
 
 
 async def _upsert_tech_user(staff: dict, owner: dict, password: str) -> None:
@@ -75,7 +131,7 @@ async def list_staff(user: dict = Depends(get_current_user)):
 
 
 @router.post("/staff")
-async def create_staff(body: StaffIn, user: dict = Depends(get_current_user)):
+async def create_staff(body: StaffIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     payload = body.model_dump()
     raw_password = payload.pop("password", None) or None
     doc = payload
@@ -86,23 +142,24 @@ async def create_staff(body: StaffIn, user: dict = Depends(get_current_user)):
     await db.staff.insert_one(doc)
     doc.pop("_id", None)
 
-    # If this is a tech with an email, mint a login. Return the plaintext
-    # password ONCE so the admin can share it with the tech.
     out = dict(doc)
     if _is_tech_role(doc.get("role")) and (doc.get("email") or "").strip():
         pw = raw_password or _gen_password()
         await _upsert_tech_user(doc, user, pw)
+        _send_tech_welcome(doc, pw, background, kind="welcome")
         out["login"] = {
             "email": doc["email"],
             "password": pw,
-            "url": "/tech/login",
-            "note": "Share with the tech — this is the only time the password is shown.",
+            "url": _tech_login_url(),
+            "note": "Welcome SMS sent to the tech (and email if on file). The password won't be shown again.",
+            "sms_sent": bool((doc.get("phone") or "").strip()),
+            "email_sent": bool((doc.get("email") or "").strip()),
         }
     return out
 
 
 @router.put("/staff/{sid}")
-async def update_staff(sid: str, body: StaffIn, user: dict = Depends(get_current_user)):
+async def update_staff(sid: str, body: StaffIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     payload = body.model_dump()
     raw_password = payload.pop("password", None) or None
     existing = await db.staff.find_one({"id": sid, "owner_id": user["id"]})
@@ -112,18 +169,20 @@ async def update_staff(sid: str, body: StaffIn, user: dict = Depends(get_current
     updated = await db.staff.find_one({"id": sid}, {"_id": 0})
 
     out = dict(updated)
-    # Keep the linked tech user in sync (rename / role flip / email change).
     if _is_tech_role(updated.get("role")) and (updated.get("email") or "").strip():
-        if raw_password or (existing.get("email") != updated.get("email")):
+        # Detect transition: non-tech → tech OR no-email → email-set → also mint + welcome
+        was_provisioned = _is_tech_role(existing.get("role")) and (existing.get("email") or "").strip()
+        if raw_password or not was_provisioned:
             pw = raw_password or _gen_password()
-            await _upsert_tech_user(updated, user, pw if raw_password else "")
-            if raw_password:
-                out["login"] = {
-                    "email": updated["email"],
-                    "password": raw_password,
-                    "url": "/tech/login",
-                    "note": "Password reset — share with the tech.",
-                }
+            await _upsert_tech_user(updated, user, pw)
+            _send_tech_welcome(updated, pw, background, kind="welcome" if not was_provisioned else "reset")
+            out["login"] = {
+                "email": updated["email"],
+                "password": pw,
+                "url": _tech_login_url(),
+                "sms_sent": bool((updated.get("phone") or "").strip()),
+                "email_sent": True,
+            }
         else:
             # Sync name only (no password change)
             await _upsert_tech_user(updated, user, "")
@@ -131,9 +190,10 @@ async def update_staff(sid: str, body: StaffIn, user: dict = Depends(get_current
 
 
 @router.post("/staff/{sid}/reset-password")
-async def reset_staff_password(sid: str, body: dict = None, user: dict = Depends(get_current_user)):
+async def reset_staff_password(sid: str, background: BackgroundTasks, body: dict = None, user: dict = Depends(get_current_user)):
     """Generate (or set) a new tech-app password for an existing staff member.
-    Returns the plaintext password ONCE so the admin can deliver it.
+    Returns the plaintext password ONCE so the admin can deliver it, and also
+    fires an SMS + email to the tech with the new credentials.
     """
     staff = await db.staff.find_one({"id": sid, "owner_id": user["id"]})
     if not staff:
@@ -145,12 +205,15 @@ async def reset_staff_password(sid: str, body: dict = None, user: dict = Depends
         raise HTTPException(status_code=400, detail="Staff has no email on file — add one first")
     pw = ((body or {}).get("password") or "").strip() or _gen_password()
     await _upsert_tech_user(staff, user, pw)
+    _send_tech_welcome(staff, pw, background, kind="reset")
     return {
         "ok": True,
         "login": {
             "email": email,
             "password": pw,
-            "url": "/tech/login",
+            "url": _tech_login_url(),
+            "sms_sent": bool((staff.get("phone") or "").strip()),
+            "email_sent": True,
         },
     }
 
