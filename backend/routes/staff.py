@@ -14,6 +14,7 @@ import os
 import secrets
 import uuid
 from datetime import datetime, timezone
+from typing import Any, Dict
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
@@ -92,15 +93,27 @@ def _send_tech_welcome(staff: dict, password: str, background: BackgroundTasks, 
         background.add_task(_send_customer_email, email, f"{headline} — Field App credentials", html, None, "")
 
 
-async def _upsert_tech_user(staff: dict, owner: dict, password: str) -> None:
+async def _upsert_tech_user(staff: dict, owner: dict, password: str) -> Dict[str, Any]:
     """Create or update the `users` record linked to a Tech staff email so they
-    can sign into /tech/login. Password is hashed; never stored in plaintext."""
+    can sign into /tech/login. Password is hashed; never stored in plaintext.
+
+    Returns metadata about what happened so callers can adapt the welcome flow:
+      {"created": bool, "is_owner": bool, "role": str}
+    For admins/owners: the user record is left untouched (they keep their admin
+    password). We just need the staff row to exist so the tech routes can find
+    them via email match — they log into /tech/login using their existing
+    admin credentials.
+    """
     email = (staff.get("email") or "").strip().lower()
     if not email:
-        return
+        return {"created": False, "is_owner": False, "role": None}
     tenant_ids = owner.get("tenant_ids") or [owner.get("active_tenant_id") or DEFAULT_TENANT_ID]
     existing = await db.users.find_one({"email": email})
     if existing:
+        # If this is the admin/owner themselves — leave their user record alone.
+        # They'll log into the Field App using their existing admin password.
+        if existing.get("role") == "admin":
+            return {"created": False, "is_owner": True, "role": "admin"}
         update = {
             "name": staff.get("name") or existing.get("name") or "",
             "role": "tech",
@@ -110,18 +123,19 @@ async def _upsert_tech_user(staff: dict, owner: dict, password: str) -> None:
         if password:
             update["password_hash"] = hash_password(password)
         await db.users.update_one({"id": existing["id"]}, {"$set": update})
-    else:
-        await db.users.insert_one({
-            "id": str(uuid.uuid4()),
-            "email": email,
-            "name": staff.get("name") or "",
-            "password_hash": hash_password(password or _gen_password()),
-            "role": "tech",
-            "plan": "core",
-            "tenant_ids": tenant_ids,
-            "active_tenant_id": tenant_ids[0],
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        })
+        return {"created": False, "is_owner": False, "role": "tech"}
+    await db.users.insert_one({
+        "id": str(uuid.uuid4()),
+        "email": email,
+        "name": staff.get("name") or "",
+        "password_hash": hash_password(password or _gen_password()),
+        "role": "tech",
+        "plan": "core",
+        "tenant_ids": tenant_ids,
+        "active_tenant_id": tenant_ids[0],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    return {"created": True, "is_owner": False, "role": "tech"}
 
 
 @router.get("/staff")
@@ -145,16 +159,30 @@ async def create_staff(body: StaffIn, background: BackgroundTasks, user: dict = 
     out = dict(doc)
     if _is_tech_role(doc.get("role")) and (doc.get("email") or "").strip():
         pw = raw_password or _gen_password()
-        await _upsert_tech_user(doc, user, pw)
-        _send_tech_welcome(doc, pw, background, kind="welcome")
-        out["login"] = {
-            "email": doc["email"],
-            "password": pw,
-            "url": _tech_login_url(),
-            "note": "Welcome SMS sent to the tech (and email if on file). The password won't be shown again.",
-            "sms_sent": bool((doc.get("phone") or "").strip()),
-            "email_sent": bool((doc.get("email") or "").strip()),
-        }
+        meta = await _upsert_tech_user(doc, user, pw)
+        if meta.get("is_owner"):
+            # Owner adding themselves as a Tech — they already have an admin
+            # login. Don't dispatch a temp password; tell the modal to show
+            # the "use your owner password" message instead.
+            out["login"] = {
+                "email": doc["email"],
+                "password": None,
+                "url": _tech_login_url(),
+                "is_owner": True,
+                "note": "You can sign into the Field App with your existing owner login.",
+                "sms_sent": False,
+                "email_sent": False,
+            }
+        else:
+            _send_tech_welcome(doc, pw, background, kind="welcome")
+            out["login"] = {
+                "email": doc["email"],
+                "password": pw,
+                "url": _tech_login_url(),
+                "note": "Welcome SMS sent to the tech (and email if on file). The password won't be shown again.",
+                "sms_sent": bool((doc.get("phone") or "").strip()),
+                "email_sent": True,
+            }
     return out
 
 
@@ -170,21 +198,26 @@ async def update_staff(sid: str, body: StaffIn, background: BackgroundTasks, use
 
     out = dict(updated)
     if _is_tech_role(updated.get("role")) and (updated.get("email") or "").strip():
-        # Detect transition: non-tech → tech OR no-email → email-set → also mint + welcome
         was_provisioned = _is_tech_role(existing.get("role")) and (existing.get("email") or "").strip()
         if raw_password or not was_provisioned:
             pw = raw_password or _gen_password()
-            await _upsert_tech_user(updated, user, pw)
-            _send_tech_welcome(updated, pw, background, kind="welcome" if not was_provisioned else "reset")
-            out["login"] = {
-                "email": updated["email"],
-                "password": pw,
-                "url": _tech_login_url(),
-                "sms_sent": bool((updated.get("phone") or "").strip()),
-                "email_sent": True,
-            }
+            meta = await _upsert_tech_user(updated, user, pw)
+            if meta.get("is_owner"):
+                out["login"] = {
+                    "email": updated["email"], "password": None,
+                    "url": _tech_login_url(), "is_owner": True,
+                    "note": "Use your existing owner login on the Field App.",
+                    "sms_sent": False, "email_sent": False,
+                }
+            else:
+                _send_tech_welcome(updated, pw, background, kind="welcome" if not was_provisioned else "reset")
+                out["login"] = {
+                    "email": updated["email"], "password": pw,
+                    "url": _tech_login_url(),
+                    "sms_sent": bool((updated.get("phone") or "").strip()),
+                    "email_sent": True,
+                }
         else:
-            # Sync name only (no password change)
             await _upsert_tech_user(updated, user, "")
     return out
 
@@ -204,7 +237,12 @@ async def reset_staff_password(sid: str, background: BackgroundTasks, body: dict
     if not email:
         raise HTTPException(status_code=400, detail="Staff has no email on file — add one first")
     pw = ((body or {}).get("password") or "").strip() or _gen_password()
-    await _upsert_tech_user(staff, user, pw)
+    meta = await _upsert_tech_user(staff, user, pw)
+    if meta.get("is_owner"):
+        raise HTTPException(
+            status_code=400,
+            detail="This staff is the owner — sign into the Field App with your existing owner password instead.",
+        )
     _send_tech_welcome(staff, pw, background, kind="reset")
     return {
         "ok": True,

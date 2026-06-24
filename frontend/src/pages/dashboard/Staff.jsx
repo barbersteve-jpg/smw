@@ -58,10 +58,12 @@ export default function Staff() {
           <h1 className="font-display font-black text-3xl text-firefox-deep mt-1">Your crew</h1>
           <p className="text-sm text-firefox-deep/60 mt-1">Add the people you assign to work orders. Techs with an email automatically get a Field App login.</p>
         </div>
-        <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setEditing(null); setForm(EMPTY); } }}>
-          <DialogTrigger asChild>
-            <button data-testid="staff-new-btn" className="btn-primary px-4 py-2.5 rounded-md text-sm inline-flex items-center gap-2"><Plus size={16} /> New staff</button>
-          </DialogTrigger>
+        <div className="flex items-center gap-2">
+          <AddMeAsTechButton items={items} reload={load} />
+          <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setEditing(null); setForm(EMPTY); } }}>
+            <DialogTrigger asChild>
+              <button data-testid="staff-new-btn" className="btn-primary px-4 py-2.5 rounded-md text-sm inline-flex items-center gap-2"><Plus size={16} /> New staff</button>
+            </DialogTrigger>
           <DialogContent>
             <DialogHeader><DialogTitle>{editing ? "Edit staff" : "New staff"}</DialogTitle></DialogHeader>
             <form onSubmit={save} className="space-y-3">
@@ -104,6 +106,7 @@ export default function Staff() {
             </form>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       <BulkDeleteBar
@@ -190,11 +193,22 @@ export default function Staff() {
             Share these credentials with the tech. <strong>The password won&apos;t be shown again</strong> — if you forget, click the key icon to reset.
           </p>
           {credsToShow && (
-            <div className="space-y-2">
-              <CredRow label="Tech App URL" value={`${window.location.origin}${credsToShow.url}`} />
-              <CredRow label="Email" value={credsToShow.email} />
-              <CredRow label="Password" value={credsToShow.password} mono />
-            </div>
+            credsToShow.is_owner ? (
+              <div className="space-y-2">
+                <div className="rounded-lg border-2 border-firefox-orange/30 bg-firefox-orange/5 p-3 text-sm text-firefox-deep">
+                  You can now be assigned to jobs <strong>AND</strong> sign into the Field App as a tech.
+                  Use your existing owner password — we didn&apos;t generate a separate one.
+                </div>
+                <CredRow label="Tech App URL" value={`${window.location.origin}${credsToShow.url}`} />
+                <CredRow label="Email" value={credsToShow.email} />
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <CredRow label="Tech App URL" value={`${window.location.origin}${credsToShow.url}`} />
+                <CredRow label="Email" value={credsToShow.email} />
+                <CredRow label="Password" value={credsToShow.password} mono />
+              </div>
+            )
           )}
           <button onClick={() => setCredsToShow(null)} className="btn-primary w-full py-2.5 rounded-md font-bold" data-testid="staff-creds-done">
             I&apos;ve shared this with the tech
@@ -219,5 +233,52 @@ function CredRow({ label, value, mono }) {
         <Copy size={12} /> Copy
       </button>
     </div>
+  );
+}
+
+
+/* One-tap "add owner as a Tech" — uses /auth/me to grab the owner's name/email,
+ * then POSTs a Tech staff record so they can be assigned to jobs AND log into
+ * the Field App with their existing owner password. */
+function AddMeAsTechButton({ items, reload }) {
+  const [me, setMe] = useState(null);
+  const [adding, setAdding] = useState(false);
+
+  useEffect(() => {
+    api.get("/auth/me").then((r) => setMe(r.data)).catch(() => setMe(null));
+  }, []);
+
+  if (!me) return null;
+  const ownerEmail = (me.email || "").toLowerCase();
+  const alreadyOnStaff = items.some((s) => (s.email || "").toLowerCase() === ownerEmail);
+  if (alreadyOnStaff) return null;
+
+  const addMe = async () => {
+    setAdding(true);
+    try {
+      await api.post("/staff", {
+        name: me.name || "Owner",
+        role: "Tech",
+        email: me.email,
+        phone: me.phone || "",
+        color: "#FF7139",
+        active: true,
+      });
+      toast.success("You're set up as a tech — sign into /tech/login with your owner password.");
+      reload();
+    } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
+    finally { setAdding(false); }
+  };
+
+  return (
+    <button
+      onClick={addMe}
+      disabled={adding}
+      data-testid="staff-add-me-as-tech"
+      title="Add yourself as a tech so jobs can be assigned to you"
+      className="px-3 py-2.5 rounded-md text-sm font-semibold border border-firefox-orange/30 bg-white text-firefox-orange hover:bg-firefox-orange/5 inline-flex items-center gap-2"
+    >
+      <Smartphone size={14} /> {adding ? "Adding…" : "Add me as a tech"}
+    </button>
   );
 }
