@@ -144,6 +144,27 @@ async def list_staff(user: dict = Depends(get_current_user)):
     return docs
 
 
+@router.get("/staff/all-tenants")
+async def list_staff_all_tenants(user: dict = Depends(get_current_user)):
+    """Staff across every tenant this user owns, decorated with tenant_name +
+    brand color. Used by the 'All Schedules' view so a job from tenant A can
+    still be assigned to its own crew from tenant B's workspace context."""
+    allowed = user.get("tenant_ids") or [DEFAULT_TENANT_ID]
+    docs = await db.staff.find(
+        {"owner_id": user["id"], "tenant_id": {"$in": allowed}},
+        {"_id": 0},
+    ).sort("name", 1).to_list(1000)
+    tenants = await db.tenants.find({"id": {"$in": allowed}}, {"_id": 0}).to_list(20)
+    tmap = {t["id"]: t for t in tenants}
+    default_color = "#FF6611"
+    for s in docs:
+        tid = s.get("tenant_id") or DEFAULT_TENANT_ID
+        t = tmap.get(tid) or {}
+        s["tenant_name"] = t.get("name") or t.get("business_name") or tid
+        s["tenant_brand_color"] = t.get("brand_color") or default_color
+    return docs
+
+
 @router.post("/staff")
 async def create_staff(body: StaffIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     payload = body.model_dump()

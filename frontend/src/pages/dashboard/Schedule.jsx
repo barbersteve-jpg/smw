@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "@/lib/api";
+import { api, formatApiError } from "@/lib/api";
 import { Calendar } from "@/components/ui/calendar";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTenant } from "@/context/TenantContext";
-import { Layers, Building2, ChevronLeft, ChevronRight } from "lucide-react";
+import { toast } from "sonner";
+import { Layers, Building2, ChevronLeft, ChevronRight, Users, MapPin, Trash2, RepeatIcon } from "lucide-react";
 
 /* -----------------------------------------------------------
- * Schedule with Day / Week / Month views.
+ * Schedule with Day / Week / Month views + inline Edit / Assign.
  *  - Month: existing month calendar + selected-day job list
  *  - Week:  Mon→Sun grid, each cell lists that day's jobs
  *  - Day:   single-day vertical timeline with hour bands
- * All three pull from the same `jobs` state (single-tenant or all-tenants).
+ *  - Click any job → opens an Edit Job dialog with title, date/time,
+ *    status, address, price and a multi-select of staff (techs).
  * ----------------------------------------------------------- */
 
 const dayKey = (d) => {
@@ -39,33 +42,44 @@ const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() ==
 
 const fmtTime = (iso) => (iso || "").slice(11, 16);
 
+const STATUSES = ["scheduled", "in_progress", "completed", "cancelled"];
+
 export default function Schedule() {
   const { tenants, activeTenant } = useTenant();
   const [jobs, setJobs] = useState([]);
+  const [staff, setStaff] = useState([]);
   const [date, setDate] = useState(new Date());
   const [view, setView] = useState("month"); // "day" | "week" | "month"
   const [showAll, setShowAll] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [editingJob, setEditingJob] = useState(null);
 
   const multiTenant = (tenants?.length || 0) > 1;
 
+  const fetchJobs = async () => {
+    setLoading(true);
+    try {
+      const url = showAll && multiTenant ? "/jobs/all-tenants" : "/jobs";
+      const { data } = await api.get(url);
+      setJobs(data || []);
+    } catch {
+      setJobs([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    let cancelled = false;
-    const fetchJobs = async () => {
-      setLoading(true);
-      try {
-        const url = showAll && multiTenant ? "/jobs/all-tenants" : "/jobs";
-        const { data } = await api.get(url);
-        if (!cancelled) setJobs(data || []);
-      } catch {
-        if (!cancelled) setJobs([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
     fetchJobs();
-    return () => { cancelled = true; };
   }, [showAll, multiTenant]);
+
+  // Staff list — use all-tenants endpoint when viewing the combined schedule
+  // so a SMW job clicked from the Scoop It workspace still has SMW staff
+  // available in the assignment picker. Otherwise scope to active tenant only.
+  useEffect(() => {
+    const url = showAll && multiTenant ? "/staff/all-tenants" : "/staff";
+    api.get(url).then((r) => setStaff(r.data || [])).catch(() => setStaff([]));
+  }, [activeTenant?.id, showAll, multiTenant]);
 
   const decoratedJobs = useMemo(() => {
     if (showAll && multiTenant) return jobs;
@@ -138,6 +152,8 @@ export default function Schedule() {
     return date.toLocaleDateString(undefined, { month: "long", year: "numeric" });
   }, [view, date]);
 
+  const staffById = useMemo(() => Object.fromEntries(staff.map((s) => [s.id, s])), [staff]);
+
   return (
     <div className="p-8 max-w-7xl mx-auto" data-testid="schedule-page">
       <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -149,7 +165,7 @@ export default function Schedule() {
           <p className="text-sm text-firefox-deep/65 mt-1">
             {showAll && multiTenant
               ? "Combined view across every company — jobs are color-coded by brand."
-              : `Showing ${activeTenant?.name || "your company"} only.`}
+              : `Showing ${activeTenant?.name || "your company"} only. Click any job to edit or assign staff.`}
           </p>
         </div>
         {multiTenant && (
@@ -193,21 +209,28 @@ export default function Schedule() {
       {/* Views */}
       <div className="mt-4">
         {view === "month" && (
-          <MonthView date={date} setDate={setDate} jobsByDay={jobsByDay} hasJobsModifier={hasJobsModifier} loading={loading} showAll={showAll} multiTenant={multiTenant} />
+          <MonthView date={date} setDate={setDate} jobsByDay={jobsByDay} hasJobsModifier={hasJobsModifier} loading={loading} showAll={showAll} multiTenant={multiTenant} onEdit={setEditingJob} staffById={staffById} />
         )}
         {view === "week" && (
-          <WeekView date={date} setDate={setDate} jobsByDay={jobsByDay} loading={loading} showAll={showAll} multiTenant={multiTenant} setView={setView} />
+          <WeekView date={date} setDate={setDate} jobsByDay={jobsByDay} loading={loading} showAll={showAll} multiTenant={multiTenant} setView={setView} onEdit={setEditingJob} />
         )}
         {view === "day" && (
-          <DayView date={date} jobsByDay={jobsByDay} loading={loading} showAll={showAll} multiTenant={multiTenant} />
+          <DayView date={date} jobsByDay={jobsByDay} loading={loading} showAll={showAll} multiTenant={multiTenant} onEdit={setEditingJob} staffById={staffById} />
         )}
       </div>
+
+      <EditJobDialog
+        job={editingJob}
+        staff={staff}
+        onClose={() => setEditingJob(null)}
+        onSaved={() => { setEditingJob(null); fetchJobs(); }}
+      />
     </div>
   );
 }
 
 /* -------------------- Month View (existing layout) -------------------- */
-function MonthView({ date, setDate, jobsByDay, hasJobsModifier, loading, showAll, multiTenant }) {
+function MonthView({ date, setDate, jobsByDay, hasJobsModifier, loading, showAll, multiTenant, onEdit, staffById }) {
   const todayJobs = jobsByDay.get(dayKey(date)) || [];
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6" data-testid="schedule-month-view">
@@ -246,7 +269,7 @@ function MonthView({ date, setDate, jobsByDay, hasJobsModifier, loading, showAll
               No jobs scheduled for this day{showAll && multiTenant ? " across any company" : ""}.
             </p>
           )}
-          {todayJobs.map((j) => <JobRow key={j.id} job={j} showAll={showAll} multiTenant={multiTenant} />)}
+          {todayJobs.map((j) => <JobRow key={j.id} job={j} showAll={showAll} multiTenant={multiTenant} onEdit={onEdit} staffById={staffById} />)}
         </div>
       </div>
     </div>
@@ -254,7 +277,7 @@ function MonthView({ date, setDate, jobsByDay, hasJobsModifier, loading, showAll
 }
 
 /* -------------------- Week View (7-column grid) -------------------- */
-function WeekView({ date, setDate, jobsByDay, loading, showAll, multiTenant, setView }) {
+function WeekView({ date, jobsByDay, loading, showAll, multiTenant, setDate, setView, onEdit }) {
   const start = startOfWeek(date);
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const today = new Date();
@@ -290,14 +313,17 @@ function WeekView({ date, setDate, jobsByDay, loading, showAll, multiTenant, set
               {dayJobs.map((j) => (
                 <button
                   key={j.id}
-                  onClick={() => setDate(new Date(j.scheduled_at))}
+                  onClick={() => onEdit && onEdit(j)}
                   data-testid={`schedule-week-job-${j.id}`}
-                  className="w-full text-left p-2 rounded-md border border-firefox-deep/10 bg-white hover:shadow-sm transition"
+                  className="w-full text-left p-2 rounded-md border border-firefox-deep/10 bg-white hover:shadow-sm hover:border-firefox-orange/40 transition"
                   style={{ borderLeft: `3px solid ${j.tenant_brand_color || "#FF6611"}` }}
                 >
                   <div className="text-[11px] font-bold text-firefox-blue">{fmtTime(j.scheduled_at) || "—"}</div>
                   <div className="text-xs font-semibold text-firefox-deep truncate">{j.title}</div>
                   <div className="text-[11px] text-firefox-deep/60 truncate">{j.customer_name}</div>
+                  {(j.staff_ids || []).length === 0 && (
+                    <div className="text-[10px] font-bold uppercase tracking-widest mt-0.5 text-amber-600">Unassigned</div>
+                  )}
                   {showAll && multiTenant && j.tenant_name && (
                     <div className="text-[10px] font-bold uppercase tracking-widest mt-0.5 truncate" style={{ color: j.tenant_brand_color || "#FF6611" }}>
                       {j.tenant_name}
@@ -314,7 +340,7 @@ function WeekView({ date, setDate, jobsByDay, loading, showAll, multiTenant, set
 }
 
 /* -------------------- Day View (vertical hourly timeline) -------------------- */
-function DayView({ date, jobsByDay, loading, showAll, multiTenant }) {
+function DayView({ date, jobsByDay, loading, showAll, multiTenant, onEdit, staffById }) {
   const dayJobs = jobsByDay.get(dayKey(date)) || [];
   // Bucket by hour (0..23)
   const byHour = useMemo(() => {
@@ -361,7 +387,7 @@ function DayView({ date, jobsByDay, loading, showAll, multiTenant }) {
                 <div className="text-xs font-bold uppercase tracking-widest text-firefox-deep/40 pt-1">{ampm}</div>
                 <div className="space-y-2">
                   {jobs.length === 0 && <div className="text-[11px] text-firefox-deep/20 italic">—</div>}
-                  {jobs.map((j) => <JobRow key={j.id} job={j} showAll={showAll} multiTenant={multiTenant} dense />)}
+                  {jobs.map((j) => <JobRow key={j.id} job={j} showAll={showAll} multiTenant={multiTenant} dense onEdit={onEdit} staffById={staffById} />)}
                 </div>
               </div>
             );
@@ -370,7 +396,7 @@ function DayView({ date, jobsByDay, loading, showAll, multiTenant }) {
             <div className="grid grid-cols-[80px_1fr] gap-4 py-3">
               <div className="text-xs font-bold uppercase tracking-widest text-firefox-deep/40">No time</div>
               <div className="space-y-2">
-                {unscheduled.map((j) => <JobRow key={j.id} job={j} showAll={showAll} multiTenant={multiTenant} dense />)}
+                {unscheduled.map((j) => <JobRow key={j.id} job={j} showAll={showAll} multiTenant={multiTenant} dense onEdit={onEdit} staffById={staffById} />)}
               </div>
             </div>
           )}
@@ -381,23 +407,219 @@ function DayView({ date, jobsByDay, loading, showAll, multiTenant }) {
 }
 
 /* -------------------- Shared row -------------------- */
-function JobRow({ job, showAll, multiTenant, dense = false }) {
+function JobRow({ job, showAll, multiTenant, dense = false, onEdit, staffById = {} }) {
+  const assigned = (job.staff_ids || []).map((sid) => staffById[sid]).filter(Boolean);
   return (
-    <div
-      className={`flex items-start gap-4 ${dense ? "p-2.5" : "p-4"} rounded-lg border border-firefox-deep/10 transition hover:border-firefox-deep/25`}
+    <button
+      type="button"
+      onClick={() => onEdit && onEdit(job)}
+      className={`w-full text-left flex items-start gap-4 ${dense ? "p-2.5" : "p-4"} rounded-lg border border-firefox-deep/10 transition hover:border-firefox-orange/40 hover:shadow-sm`}
       data-testid={`schedule-job-${job.id}`}
     >
       <div className="w-2 self-stretch min-h-[2.5rem] rounded-full" style={{ background: job.tenant_brand_color || "#FF6611" }} />
       <div className="flex-1 min-w-0">
         <div className="font-display font-bold text-firefox-deep truncate">{job.title}</div>
         <div className="text-sm text-firefox-deep/65 truncate">{job.customer_name}{job.address ? ` · ${job.address}` : ""}</div>
-        {showAll && multiTenant && job.tenant_name && (
-          <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest" style={{ color: job.tenant_brand_color || "#FF6611" }}>
-            <Building2 size={11} /> {job.tenant_name}
-          </div>
-        )}
+        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+          {assigned.length > 0 ? assigned.map((s) => (
+            <span key={s.id} style={{ background: s.color }} className="inline-block text-white text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full">{s.name}</span>
+          )) : (
+            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-600">Unassigned</span>
+          )}
+          {showAll && multiTenant && job.tenant_name && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-widest" style={{ color: job.tenant_brand_color || "#FF6611" }}>
+              <Building2 size={11} /> {job.tenant_name}
+            </span>
+          )}
+        </div>
       </div>
       <div className="text-sm font-semibold text-firefox-blue shrink-0">{fmtTime(job.scheduled_at)}</div>
-    </div>
+    </button>
+  );
+}
+
+/* -------------------- Edit Job dialog -------------------- */
+function EditJobDialog({ job, staff, onClose, onSaved }) {
+  const [form, setForm] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
+
+  useEffect(() => {
+    if (!job) { setForm(null); return; }
+    setForm({
+      title: job.title || "",
+      customer_id: job.customer_id || "",
+      customer_name: job.customer_name || "",
+      description: job.description || "",
+      scheduled_at: job.scheduled_at ? job.scheduled_at.slice(0, 16) : "",
+      status: job.status || "scheduled",
+      price: job.price ?? 0,
+      address: job.address || "",
+      service_address: job.service_address || null,
+      service_address_key: job.service_address_key || "",
+      staff_ids: Array.isArray(job.staff_ids) ? [...job.staff_ids] : [],
+      recurrence: job.recurrence || "none",
+      recurrence_until: job.recurrence_until ? job.recurrence_until.slice(0, 10) : "",
+      lead_id: job.lead_id || "",
+      line_items: job.line_items || [],
+    });
+  }, [job]);
+
+  if (!job || !form) {
+    return (
+      <Dialog open={false} onOpenChange={(v) => !v && onClose()}>
+        <DialogContent />
+      </Dialog>
+    );
+  }
+
+  const upd = (k) => (e) => setForm((s) => ({ ...s, [k]: e.target.value }));
+  const toggleStaff = (sid) => setForm((f) => ({
+    ...f,
+    staff_ids: (f.staff_ids || []).includes(sid)
+      ? f.staff_ids.filter((x) => x !== sid)
+      : [...(f.staff_ids || []), sid],
+  }));
+
+  const save = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    const payload = { ...form, price: parseFloat(form.price) || 0 };
+    if (payload.scheduled_at && payload.scheduled_at.length === 16) {
+      payload.scheduled_at = new Date(payload.scheduled_at).toISOString();
+    }
+    if (payload.recurrence_until && payload.recurrence_until.length === 10) {
+      payload.recurrence_until = new Date(payload.recurrence_until + "T23:59:59").toISOString();
+    }
+    if (payload.recurrence === "none") payload.recurrence_until = "";
+    try {
+      await api.put(`/jobs/${job.id}`, payload);
+      toast.success("Job updated");
+      onSaved && onSaved();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm("Delete this job? All future recurring occurrences will also be deleted.")) return;
+    setRemoving(true);
+    try {
+      await api.delete(`/jobs/${job.id}`);
+      toast.success("Deleted");
+      onSaved && onSaved();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Delete failed");
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  // Only show staff scoped to the job's tenant when we know it.
+  const eligibleStaff = job.tenant_id
+    ? staff.filter((s) => !s.tenant_id || s.tenant_id === job.tenant_id)
+    : staff;
+
+  return (
+    <Dialog open={!!job} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent data-testid="schedule-edit-job-dialog">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: job.tenant_brand_color || "#FF6611" }} />
+            Edit job
+            {job.tenant_name && (
+              <span className="text-xs font-bold uppercase tracking-widest" style={{ color: job.tenant_brand_color || "#FF6611" }}>
+                · {job.tenant_name}
+              </span>
+            )}
+            {job.parent_job_id && (
+              <span className="text-[10px] font-semibold uppercase tracking-widest text-firefox-deep/55 inline-flex items-center gap-1">
+                <RepeatIcon size={11} /> occurrence
+              </span>
+            )}
+          </DialogTitle>
+        </DialogHeader>
+        <form onSubmit={save} className="space-y-3 max-h-[70vh] overflow-y-auto pr-1">
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Title</label>
+            <input required value={form.title} onChange={upd("title")} data-testid="schedule-edit-title"
+              className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Customer</label>
+            <input value={form.customer_name} onChange={upd("customer_name")} data-testid="schedule-edit-customer"
+              className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Scheduled date &amp; time</label>
+            <input type="datetime-local" value={form.scheduled_at} onChange={upd("scheduled_at")} data-testid="schedule-edit-when"
+              className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60 inline-flex items-center gap-1"><MapPin size={12} /> Address</label>
+            <input value={form.address} onChange={upd("address")} data-testid="schedule-edit-address"
+              className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Price ($)</label>
+              <input type="number" step="0.01" value={form.price} onChange={upd("price")} data-testid="schedule-edit-price"
+                className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+            </div>
+            <div>
+              <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Status</label>
+              <select value={form.status} onChange={upd("status")} data-testid="schedule-edit-status"
+                className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
+                {STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60 inline-flex items-center gap-1"><Users size={12} /> Assign staff</label>
+            {eligibleStaff.length === 0 ? (
+              <p className="text-xs text-firefox-deep/50 mt-1.5">No staff yet. Add crew under Staff.</p>
+            ) : (
+              <div className="mt-2 flex flex-wrap gap-2" data-testid="schedule-edit-staff-picker">
+                {eligibleStaff.map((s) => {
+                  const on = (form.staff_ids || []).includes(s.id);
+                  return (
+                    <button key={s.id} type="button" onClick={() => toggleStaff(s.id)} data-testid={`schedule-edit-staff-${s.id}`}
+                      style={on ? { background: s.color, color: "white", borderColor: s.color } : {}}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold border-2 transition ${on ? "" : "border-firefox-deep/15 text-firefox-deep/70 hover:border-firefox-orange"}`}>
+                      {s.name}{s.role && s.role !== "Tech" ? ` · ${s.role}` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Notes</label>
+            <textarea rows={3} value={form.description} onChange={upd("description")} data-testid="schedule-edit-notes"
+              className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          </div>
+
+          <div className="flex items-center gap-2 pt-2">
+            <button type="button" onClick={remove} disabled={removing || saving} data-testid="schedule-edit-delete"
+              className="px-3 py-2.5 rounded-md border border-destructive/30 text-destructive hover:bg-destructive/5 inline-flex items-center gap-2 text-sm font-semibold disabled:opacity-60">
+              <Trash2 size={14} /> {removing ? "Deleting…" : "Delete"}
+            </button>
+            <div className="flex-1" />
+            <button type="button" onClick={onClose} disabled={saving || removing}
+              className="px-4 py-2.5 rounded-md border border-firefox-deep/15 text-firefox-deep/70 hover:bg-slate-50 text-sm font-semibold disabled:opacity-60">
+              Cancel
+            </button>
+            <button type="submit" disabled={saving || removing} data-testid="schedule-edit-save"
+              className="btn-primary px-5 py-2.5 rounded-md font-bold disabled:opacity-60">
+              {saving ? "Saving…" : "Save changes"}
+            </button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

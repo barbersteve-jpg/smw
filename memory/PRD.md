@@ -6,7 +6,14 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-24)
-- **Field Tech PWA — Weekly & Monthly schedule views.** `TechApp.jsx`'s `TechToday` now exposes a Day / Week / Month toggle (`data-testid="tech-view-switcher"`) mirroring the admin `Schedule.jsx` pattern.
+- **Schedule — inline Edit & Assign.** Every job card on the Schedule (Day, Week, and Month views) is now clickable and opens an Edit Job dialog (`data-testid="schedule-edit-job-dialog"`).
+  - Editable fields: title, customer name, scheduled date/time, address, price, status, assigned staff (multi-select chips), notes.
+  - Staff picker is tenant-aware: filters to the job's own tenant so a SMW job clicked from the Scoop It workspace still shows SMW techs only.
+  - Save → `PUT /api/jobs/{id}`; Delete → `DELETE /api/jobs/{id}` (with confirm, cascades recurring children).
+  - Unassigned jobs now show a yellow "UNASSIGNED" pill on every card across all three views so admin can spot them at a glance.
+  - **New backend endpoint** `GET /api/staff/all-tenants` mirrors the existing `/jobs/all-tenants` pattern — returns staff across every tenant the owner has, each decorated with `tenant_name` + `tenant_brand_color`. Schedule loads it instead of `/staff` when the "All companies" toggle is on.
+  - Verified e2e via Playwright: edited a Scoop It job title, assigned a tech, saved, re-opened to confirm persistence; same flow for SMW jobs from the Scoop It workspace.
+- **Field Tech PWA — Weekly & Monthly schedule views.** `TechApp.jsx`'s `TechToday` now exposes a Day / Week / Month toggle mirroring the admin Schedule pattern.
   - Day view: today's jobs + next 10 upcoming (unchanged).
   - Week view: next 7 days, one section per day, each section labelled `Wed, Jun 24 · Today · N`, empty days show a dash. `showDate={false}` on `JobCard` keeps the per-day section visually clean.
   - Month view: next 30 days grouped by ISO-week (Mon-anchored) with `Week of Jun 22–Jun 28 · N jobs` headers and full date+time on each card.
