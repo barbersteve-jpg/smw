@@ -3,6 +3,7 @@ import { api } from "@/lib/api";
 import { Briefcase, Users, DollarSign, AlertCircle, ArrowUpRight } from "lucide-react";
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { Link } from "react-router-dom";
+import { fmtLocalDate, fmtLocalTime } from "@/lib/dates";
 
 const Stat = ({ icon: Icon, label, value, accent }) => (
   <div className="rounded-xl border border-firefox-deep/10 bg-white p-5">
@@ -79,7 +80,7 @@ export default function Overview() {
                 <li key={j.id} className="border-l-2 border-firefox-orange pl-3">
                   <div className="font-semibold text-firefox-deep text-sm">{j.title}</div>
                   <div className="text-xs text-firefox-deep/60">{j.customer_name || "Customer"}</div>
-                  <div className="text-xs text-firefox-deep/55 mt-0.5">{j.scheduled_at?.slice(0, 16).replace("T", " ") || "Unscheduled"}</div>
+                  <div className="text-xs text-firefox-deep/55 mt-0.5">{j.scheduled_at ? `${fmtLocalDate(j.scheduled_at)} · ${fmtLocalTime(j.scheduled_at)}` : "Unscheduled"}</div>
                 </li>
               ))}
             </ul>

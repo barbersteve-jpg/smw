@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useTenant } from "@/context/TenantContext";
 import { toast } from "sonner";
 import { Layers, Building2, ChevronLeft, ChevronRight, Users, MapPin, Trash2, RepeatIcon } from "lucide-react";
+import { localDayKey, fmtLocalTime, localHour, toDatetimeLocalInput, toDateInput } from "@/lib/dates";
 
 /* -----------------------------------------------------------
  * Schedule with Day / Week / Month views + inline Edit / Assign.
@@ -15,12 +16,7 @@ import { Layers, Building2, ChevronLeft, ChevronRight, Users, MapPin, Trash2, Re
  *    status, address, price and a multi-select of staff (techs).
  * ----------------------------------------------------------- */
 
-const dayKey = (d) => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-};
+const dayKey = (d) => localDayKey(d);
 
 const addDays = (d, n) => {
   const x = new Date(d);
@@ -40,7 +36,7 @@ const startOfWeek = (d) => {
 
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
-const fmtTime = (iso) => (iso || "").slice(11, 16);
+const fmtTime = (iso) => fmtLocalTime(iso);
 
 const STATUSES = ["scheduled", "in_progress", "completed", "cancelled"];
 
@@ -91,7 +87,7 @@ export default function Schedule() {
   const jobsByDay = useMemo(() => {
     const m = new Map();
     for (const j of decoratedJobs) {
-      const k = (j.scheduled_at || "").slice(0, 10);
+      const k = localDayKey(j.scheduled_at);
       if (!k) continue;
       const arr = m.get(k) || [];
       arr.push(j);
@@ -342,12 +338,12 @@ function WeekView({ date, jobsByDay, loading, showAll, multiTenant, setDate, set
 /* -------------------- Day View (vertical hourly timeline) -------------------- */
 function DayView({ date, jobsByDay, loading, showAll, multiTenant, onEdit, staffById }) {
   const dayJobs = jobsByDay.get(dayKey(date)) || [];
-  // Bucket by hour (0..23)
+  // Bucket by local-time hour (0..23) so the UTC-stored time renders in EDT/local.
   const byHour = useMemo(() => {
     const m = new Map();
     for (const j of dayJobs) {
-      const h = parseInt((j.scheduled_at || "").slice(11, 13), 10);
-      const key = isNaN(h) ? "?" : h;
+      const h = localHour(j.scheduled_at);
+      const key = h === null ? "?" : h;
       const arr = m.get(key) || [];
       arr.push(j);
       m.set(key, arr);
@@ -451,7 +447,7 @@ function EditJobDialog({ job, staff, onClose, onSaved }) {
       customer_id: job.customer_id || "",
       customer_name: job.customer_name || "",
       description: job.description || "",
-      scheduled_at: job.scheduled_at ? job.scheduled_at.slice(0, 16) : "",
+      scheduled_at: toDatetimeLocalInput(job.scheduled_at),
       status: job.status || "scheduled",
       price: job.price ?? 0,
       address: job.address || "",
@@ -459,7 +455,7 @@ function EditJobDialog({ job, staff, onClose, onSaved }) {
       service_address_key: job.service_address_key || "",
       staff_ids: Array.isArray(job.staff_ids) ? [...job.staff_ids] : [],
       recurrence: job.recurrence || "none",
-      recurrence_until: job.recurrence_until ? job.recurrence_until.slice(0, 10) : "",
+      recurrence_until: toDateInput(job.recurrence_until),
       lead_id: job.lead_id || "",
       line_items: job.line_items || [],
     });

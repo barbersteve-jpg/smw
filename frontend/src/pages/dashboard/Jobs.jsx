@@ -6,6 +6,7 @@ import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
+import { toDatetimeLocalInput, toDateInput } from "@/lib/dates";
 
 const EMPTY = { title: "", customer_id: "", customer_name: "", description: "", scheduled_at: "", status: "scheduled", price: 0, address: "", service_address: null, service_address_key: "", staff_ids: [], recurrence: "none", recurrence_until: "", lead_id: "", line_items: [] };
 const STATUSES = ["scheduled", "in_progress", "completed", "cancelled"];
@@ -77,8 +78,8 @@ export default function Jobs() {
 
   const startEdit = (j) => {
     setEditing(j);
-    const sa = j.scheduled_at ? j.scheduled_at.slice(0, 16) : "";
-    const ru = j.recurrence_until ? j.recurrence_until.slice(0, 10) : "";
+    const sa = toDatetimeLocalInput(j.scheduled_at);
+    const ru = toDateInput(j.recurrence_until);
     setForm({ ...EMPTY, ...j, scheduled_at: sa, recurrence_until: ru });
     setOpen(true);
   };

@@ -4,6 +4,7 @@ import { Helmet } from "react-helmet-async";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { Clock, Camera, CheckCircle2, Phone, MapPin, ChevronRight, Play, Square, LogOut, Building2, ClipboardList } from "lucide-react";
+import { localDayKey, fmtLocalTime, fmtLocalDate } from "@/lib/dates";
 
 /* PWA shell: register manifest + service worker once when any tech page mounts. */
 function useTechPwa() {
@@ -35,16 +36,8 @@ function useTechPwa() {
   }, []);
 }
 
-const fmtTime = (iso) => {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-};
-const fmtDate = (iso) => {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
-};
+const fmtTime = (iso) => fmtLocalTime(iso) || "—";
+const fmtDate = (iso) => fmtLocalDate(iso) || "—";
 
 function TechShell({ children, title, back }) {
   useTechPwa();
@@ -157,12 +150,12 @@ export function TechToday() {
     nav("/tech/login");
   };
 
-  const today = new Date().toISOString().slice(0, 10);
-  const todayJobs = jobs.filter((j) => (j.scheduled_at || "").slice(0, 10) === today);
-  const upcoming = jobs.filter((j) => (j.scheduled_at || "").slice(0, 10) > today);
+  const today = localDayKey(new Date());
+  const todayJobs = jobs.filter((j) => localDayKey(j.scheduled_at) === today);
+  const upcoming = jobs.filter((j) => localDayKey(j.scheduled_at) > today);
 
   // Week / Month bucketing for the view switcher below
-  const dayKey = (d) => d.toISOString().slice(0, 10);
+  const dayKey = (d) => localDayKey(d);
   const todayDt = new Date();
   todayDt.setHours(0, 0, 0, 0);
   const weekDays = Array.from({ length: 7 }, (_, i) => {
@@ -171,12 +164,15 @@ export function TechToday() {
   const monthEnd = new Date(todayDt); monthEnd.setDate(monthEnd.getDate() + 30);
   const monthJobs = jobs
     .filter((j) => {
-      const k = (j.scheduled_at || "").slice(0, 10);
+      const k = localDayKey(j.scheduled_at);
       return k >= today && k <= dayKey(monthEnd);
     });
   // Group monthJobs by ISO week-start (Monday) for the Month view
   const startOfWeekKey = (iso) => {
-    const d = new Date(`${iso}T00:00:00`);
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    d.setHours(0, 0, 0, 0);
     const dow = d.getDay();
     const back = (dow + 6) % 7;
     d.setDate(d.getDate() - back);
@@ -184,7 +180,8 @@ export function TechToday() {
   };
   const monthByWeek = new Map();
   for (const j of monthJobs) {
-    const wk = startOfWeekKey((j.scheduled_at || "").slice(0, 10));
+    const wk = startOfWeekKey(j.scheduled_at);
+    if (!wk) continue;
     const arr = monthByWeek.get(wk) || [];
     arr.push(j);
     monthByWeek.set(wk, arr);
@@ -244,7 +241,7 @@ export function TechToday() {
           <div className="space-y-3" data-testid="tech-week-section">
             {weekDays.map((d) => {
               const k = dayKey(d);
-              const dayJobs = jobs.filter((j) => (j.scheduled_at || "").slice(0, 10) === k)
+              const dayJobs = jobs.filter((j) => localDayKey(j.scheduled_at) === k)
                 .sort((a, b) => (a.scheduled_at || "").localeCompare(b.scheduled_at || ""));
               const isToday = k === today;
               return (

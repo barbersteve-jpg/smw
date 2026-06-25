@@ -6,6 +6,8 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-24)
+- **Bug fix: Timezone display on Schedule (and Tech PWA).** Job times stored as UTC ISO were being rendered by slicing the raw string (`scheduled_at.slice(11, 16)`), so a job booked at 8 AM EDT displayed as 12:00. Fixed by introducing `frontend/src/lib/dates.js` with `localDayKey`, `fmtLocalTime`, `fmtLocalDate`, `localHour`, `toDatetimeLocalInput`, `toDateInput` — all use the browser's local timezone. Applied across `Schedule.jsx` (time pills, day bucketing, hour bands, edit-dialog `datetime-local` round-trip), `Jobs.jsx` (edit form), `Overview.jsx` (upcoming jobs list), and `TechApp.jsx` (Day/Week/Month bucketing). Verified e2e: creating a job at 08:00 local now shows 08:00 in Day view's 8 AM hour band and round-trips correctly through the edit dialog.
+
 - **Schedule — inline Edit & Assign.** Every job card on the Schedule (Day, Week, and Month views) is now clickable and opens an Edit Job dialog (`data-testid="schedule-edit-job-dialog"`).
   - Editable fields: title, customer name, scheduled date/time, address, price, status, assigned staff (multi-select chips), notes.
   - Staff picker is tenant-aware: filters to the job's own tenant so a SMW job clicked from the Scoop It workspace still shows SMW techs only.
