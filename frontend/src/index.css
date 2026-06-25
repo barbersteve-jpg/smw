@@ -147,3 +147,42 @@
 .fade-up {
     animation: fadeUp .7s cubic-bezier(.2,.7,.2,1) both;
 }
+
+/* Google Places Autocomplete — style the new PlaceAutocompleteElement to
+   match the form inputs used in Quote.jsx and PhoneQuote.jsx. */
+gmp-place-autocomplete {
+    display: block;
+    width: 100%;
+}
+gmp-place-autocomplete::part(input) {
+    width: 100%;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid rgba(15, 23, 42, 0.15);
+    border-radius: 0.375rem;
+    background: white;
+    font-size: 0.95rem;
+    line-height: 1.4;
+    color: rgb(15, 23, 42);
+    transition: border-color 0.15s ease;
+}
+gmp-place-autocomplete::part(input):focus {
+    outline: none;
+    border-color: #FF6611;
+}
+gmp-place-autocomplete::part(prediction-list) {
+    margin-top: 0.25rem;
+    border: 1px solid rgba(15, 23, 42, 0.1);
+    background: white;
+    border-radius: 0.5rem;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.08);
+    z-index: 60;
+}
+gmp-place-autocomplete::part(prediction-item) {
+    padding: 0.625rem 0.875rem;
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+gmp-place-autocomplete::part(prediction-item):hover,
+gmp-place-autocomplete::part(prediction-item-selected) {
+    background: rgba(255, 102, 17, 0.08);
+}

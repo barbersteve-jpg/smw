@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { Phone, User, MapPin, Search, X, Send, ArrowRight, ArrowLeft, PawPrint, Droplets, Mail } from "lucide-react";
+import AddressAutocomplete from "@/components/AddressAutocomplete";
 
 /* -----------------------------------------------------------
  * Phone Quote — admin "call screen"
@@ -148,7 +149,22 @@ function ContactFields({ contact, setContact, requireAddress = false }) {
       <Field label="Email (optional)" v={contact.email} onChange={(v) => setContact({ ...contact, email: v })} testid="phone-quote-email" placeholder="If blank, SMS-only" />
       {requireAddress && (
         <>
-          <Field label="Street address" v={contact.street_address} onChange={(v) => setContact({ ...contact, street_address: v })} testid="phone-quote-street" />
+          <label className="block sm:col-span-2">
+            <div className="text-xs font-semibold text-slate-600 mb-1">Street address</div>
+            <AddressAutocomplete
+              value={contact.street_address}
+              onChange={(v) => setContact({ ...contact, street_address: v })}
+              onSelect={(a) => setContact({
+                ...contact,
+                street_address: a.street || a.formatted || contact.street_address,
+                city: a.city || contact.city,
+                postal_code: a.postal_code || contact.postal_code,
+              })}
+              placeholder="Start typing the address…"
+              testid="phone-quote-street"
+              className="w-full"
+            />
+          </label>
           <Field label="City" v={contact.city} onChange={(v) => setContact({ ...contact, city: v })} testid="phone-quote-city" />
           <Field label="Postal code" v={contact.postal_code} onChange={(v) => setContact({ ...contact, postal_code: v })} testid="phone-quote-postal" />
         </>

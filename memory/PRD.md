@@ -6,6 +6,13 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-24)
+- **Address autocomplete on Online Quote + Phone Quote.** Replaced the plain "Street address" text input on both `/quote` (public wizard) and `/dashboard/phone-quote` (admin call screen) with Google's new `PlaceAutocompleteElement` (Places API New). Country restricted to Canada, biased to a southern Ontario viewport (Simcoe County / GTA / Niagara). Selecting a prediction auto-fills the city + postal code fields so the rep/customer never has to re-type. Added:
+  - `frontend/src/lib/loadGoogleMaps.js` — Google's official inline bootstrap (`importLibrary`) so the dynamic library API works.
+  - `frontend/src/components/AddressAutocomplete.jsx` — reusable, fails gracefully back to a plain `<input>` if the script can't load or the API is blocked, so quote forms never break.
+  - `::part(input)` / `::part(prediction-item)` CSS in `index.css` to match the form aesthetic.
+  - `REACT_APP_GOOGLE_MAPS_API_KEY` added to `frontend/.env`.
+  Production note: customer needs to enable **Places API (New)** (separate SKU from legacy Places API) on the Google Cloud project and add it to the API key's allowed APIs list. Without this, the widget still renders but predictions 403 and the input falls back to plain text.
+
 - **Bug fix: Timezone display on Schedule (and Tech PWA).** Job times stored as UTC ISO were being rendered by slicing the raw string (`scheduled_at.slice(11, 16)`), so a job booked at 8 AM EDT displayed as 12:00. Fixed by introducing `frontend/src/lib/dates.js` with `localDayKey`, `fmtLocalTime`, `fmtLocalDate`, `localHour`, `toDatetimeLocalInput`, `toDateInput` — all use the browser's local timezone. Applied across `Schedule.jsx` (time pills, day bucketing, hour bands, edit-dialog `datetime-local` round-trip), `Jobs.jsx` (edit form), `Overview.jsx` (upcoming jobs list), and `TechApp.jsx` (Day/Week/Month bucketing). Verified e2e: creating a job at 08:00 local now shows 08:00 in Day view's 8 AM hour band and round-trips correctly through the edit dialog.
 
 - **Schedule — inline Edit & Assign.** Every job card on the Schedule (Day, Week, and Month views) is now clickable and opens an Edit Job dialog (`data-testid="schedule-edit-job-dialog"`).

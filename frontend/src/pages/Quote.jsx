@@ -5,6 +5,7 @@ import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { BIZ } from "@/constants/business";
 import BrandMark from "@/components/BrandMark";
+import AddressAutocomplete from "@/components/AddressAutocomplete";
 
 const ICONS = { home: Home, droplets: Droplets, sparkles: Sparkles, square: Square, wind: Wind, trees: Trees, fence: Shrub };
 
@@ -693,7 +694,22 @@ export default function Quote() {
             <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
               <input data-testid="contact-first_name" required placeholder="First name *" value={contact.first_name} onChange={(e) => setContact({ ...contact, first_name: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
               <input data-testid="contact-last_name" required placeholder="Last name *" value={contact.last_name} onChange={(e) => setContact({ ...contact, last_name: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <input data-testid="contact-street_address" required placeholder="Street address *" value={contact.street_address} onChange={(e) => setContact({ ...contact, street_address: e.target.value })} className="md:col-span-2 px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+              <div className="md:col-span-2">
+                <AddressAutocomplete
+                  value={contact.street_address}
+                  onChange={(v) => setContact({ ...contact, street_address: v })}
+                  onSelect={(a) => setContact((prev) => ({
+                    ...prev,
+                    street_address: a.street || a.formatted || prev.street_address,
+                    city: BIZ.cities.includes(a.city) ? a.city : (a.city || prev.city),
+                    postal_code: a.postal_code || prev.postal_code,
+                  }))}
+                  placeholder="Street address *"
+                  testid="contact-street_address"
+                  required
+                  className="w-full"
+                />
+              </div>
               <select data-testid="contact-city" value={contact.city} onChange={(e) => setContact({ ...contact, city: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
                 {BIZ.cities.map((c) => <option key={c}>{c}</option>)}
                 <option>Other / nearby</option>
