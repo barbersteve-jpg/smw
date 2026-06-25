@@ -4,8 +4,9 @@ import { Calendar } from "@/components/ui/calendar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTenant } from "@/context/TenantContext";
 import { toast } from "sonner";
-import { Layers, Building2, ChevronLeft, ChevronRight, Users, MapPin, Trash2, RepeatIcon } from "lucide-react";
+import { Layers, Building2, ChevronLeft, ChevronRight, Users, MapPin, Trash2, RepeatIcon, ExternalLink } from "lucide-react";
 import { localDayKey, fmtLocalTime, localHour, toDatetimeLocalInput, toDateInput } from "@/lib/dates";
+import { mapsSearchUrl } from "@/lib/maps";
 
 /* -----------------------------------------------------------
  * Schedule with Day / Week / Month views + inline Edit / Assign.
@@ -306,27 +307,46 @@ function WeekView({ date, jobsByDay, loading, showAll, multiTenant, setDate, set
               {!loading && dayJobs.length === 0 && (
                 <div className="text-[11px] text-firefox-deep/30 italic px-1 pt-2">—</div>
               )}
-              {dayJobs.map((j) => (
-                <button
+              {dayJobs.map((j) => {
+                const wMaps = mapsSearchUrl(j.address, j.place_id);
+                return (
+                <div
                   key={j.id}
-                  onClick={() => onEdit && onEdit(j)}
-                  data-testid={`schedule-week-job-${j.id}`}
-                  className="w-full text-left p-2 rounded-md border border-firefox-deep/10 bg-white hover:shadow-sm hover:border-firefox-orange/40 transition"
-                  style={{ borderLeft: `3px solid ${j.tenant_brand_color || "#FF6611"}` }}
+                  className="relative group"
                 >
-                  <div className="text-[11px] font-bold text-firefox-blue">{fmtTime(j.scheduled_at) || "—"}</div>
-                  <div className="text-xs font-semibold text-firefox-deep truncate">{j.title}</div>
-                  <div className="text-[11px] text-firefox-deep/60 truncate">{j.customer_name}</div>
-                  {(j.staff_ids || []).length === 0 && (
-                    <div className="text-[10px] font-bold uppercase tracking-widest mt-0.5 text-amber-600">Unassigned</div>
+                  <button
+                    onClick={() => onEdit && onEdit(j)}
+                    data-testid={`schedule-week-job-${j.id}`}
+                    className="w-full text-left p-2 rounded-md border border-firefox-deep/10 bg-white hover:shadow-sm hover:border-firefox-orange/40 transition"
+                    style={{ borderLeft: `3px solid ${j.tenant_brand_color || "#FF6611"}` }}
+                  >
+                    <div className="text-[11px] font-bold text-firefox-blue">{fmtTime(j.scheduled_at) || "—"}</div>
+                    <div className="text-xs font-semibold text-firefox-deep truncate pr-5">{j.title}</div>
+                    <div className="text-[11px] text-firefox-deep/60 truncate">{j.customer_name}</div>
+                    {(j.staff_ids || []).length === 0 && (
+                      <div className="text-[10px] font-bold uppercase tracking-widest mt-0.5 text-amber-600">Unassigned</div>
+                    )}
+                    {showAll && multiTenant && j.tenant_name && (
+                      <div className="text-[10px] font-bold uppercase tracking-widest mt-0.5 truncate" style={{ color: j.tenant_brand_color || "#FF6611" }}>
+                        {j.tenant_name}
+                      </div>
+                    )}
+                  </button>
+                  {wMaps && (
+                    <a
+                      href={wMaps}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      data-testid={`schedule-week-job-${j.id}-maps`}
+                      aria-label="Open in Google Maps"
+                      className="absolute top-1.5 right-1.5 w-5 h-5 inline-flex items-center justify-center rounded text-firefox-deep/40 hover:text-firefox-orange opacity-0 group-hover:opacity-100 transition"
+                    >
+                      <MapPin size={11} />
+                    </a>
                   )}
-                  {showAll && multiTenant && j.tenant_name && (
-                    <div className="text-[10px] font-bold uppercase tracking-widest mt-0.5 truncate" style={{ color: j.tenant_brand_color || "#FF6611" }}>
-                      {j.tenant_name}
-                    </div>
-                  )}
-                </button>
-              ))}
+                </div>
+              );})}
             </div>
           );
         })}
@@ -405,6 +425,12 @@ function DayView({ date, jobsByDay, loading, showAll, multiTenant, onEdit, staff
 /* -------------------- Shared row -------------------- */
 function JobRow({ job, showAll, multiTenant, dense = false, onEdit, staffById = {} }) {
   const assigned = (job.staff_ids || []).map((sid) => staffById[sid]).filter(Boolean);
+  const mapsHref = mapsSearchUrl(job.address, job.place_id);
+  const openMaps = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (mapsHref) window.open(mapsHref, "_blank", "noopener,noreferrer");
+  };
   return (
     <button
       type="button"
@@ -429,7 +455,22 @@ function JobRow({ job, showAll, multiTenant, dense = false, onEdit, staffById = 
           )}
         </div>
       </div>
-      <div className="text-sm font-semibold text-firefox-blue shrink-0">{fmtTime(job.scheduled_at)}</div>
+      <div className="flex items-center gap-2 shrink-0">
+        {mapsHref && (
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={openMaps}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") openMaps(e); }}
+            data-testid={`schedule-job-${job.id}-maps`}
+            aria-label="Open in Google Maps"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-md border border-firefox-deep/10 text-firefox-deep/60 hover:text-firefox-orange hover:border-firefox-orange/40 transition"
+          >
+            <MapPin size={14} />
+          </span>
+        )}
+        <div className="text-sm font-semibold text-firefox-blue">{fmtTime(job.scheduled_at)}</div>
+      </div>
     </button>
   );
 }
@@ -554,7 +595,20 @@ function EditJobDialog({ job, staff, onClose, onSaved }) {
               className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60 inline-flex items-center gap-1"><MapPin size={12} /> Address</label>
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60 inline-flex items-center gap-1"><MapPin size={12} /> Address</label>
+              {form.address && (
+                <a
+                  href={mapsSearchUrl(form.address, job.place_id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-testid="schedule-edit-open-maps"
+                  className="text-[11px] font-bold uppercase tracking-widest text-firefox-blue hover:text-firefox-orange inline-flex items-center gap-1"
+                >
+                  <ExternalLink size={11} /> Open in Google Maps
+                </a>
+              )}
+            </div>
             <input value={form.address} onChange={upd("address")} data-testid="schedule-edit-address"
               className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
           </div>

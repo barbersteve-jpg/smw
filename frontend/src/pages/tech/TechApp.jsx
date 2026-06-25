@@ -3,8 +3,9 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Clock, Camera, CheckCircle2, Phone, MapPin, ChevronRight, Play, Square, LogOut, Building2, ClipboardList } from "lucide-react";
+import { Clock, Camera, CheckCircle2, Phone, MapPin, ChevronRight, Play, Square, LogOut, Building2, ClipboardList, Navigation } from "lucide-react";
 import { localDayKey, fmtLocalTime, fmtLocalDate } from "@/lib/dates";
+import { mapsDirectionsUrl } from "@/lib/maps";
 
 /* PWA shell: register manifest + service worker once when any tech page mounts. */
 function useTechPwa() {
@@ -301,6 +302,12 @@ export function TechToday() {
 }
 
 function JobCard({ job, compact, showDate = true }) {
+  const dirUrl = mapsDirectionsUrl(job.address, job.place_id);
+  const openDirections = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (dirUrl) window.open(dirUrl, "_blank", "noopener,noreferrer");
+  };
   return (
     <Link to={`/tech/jobs/${job.id}`} data-testid={`tech-job-${job.id}`}
       className="block bg-white rounded-xl shadow-sm border border-slate-200 active:bg-slate-50 transition">
@@ -309,7 +316,20 @@ function JobCard({ job, compact, showDate = true }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2">
             <div className="font-bold text-slate-900 truncate">{job.title}</div>
-            <ChevronRight size={18} className="text-slate-400 shrink-0" />
+            <div className="flex items-center gap-1 shrink-0">
+              {dirUrl && (
+                <button
+                  type="button"
+                  onClick={openDirections}
+                  data-testid={`tech-job-${job.id}-directions`}
+                  aria-label="Get directions"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-full bg-emerald-50 text-emerald-700 active:bg-emerald-100 transition"
+                >
+                  <Navigation size={16} />
+                </button>
+              )}
+              <ChevronRight size={18} className="text-slate-400" />
+            </div>
           </div>
           <div className="text-sm text-slate-600 truncate mt-0.5">{job.customer_name}</div>
           {!compact && (
@@ -419,10 +439,21 @@ export function TechJobDetail() {
             </span>
           </div>
           {job.address && (
-            <a href={`https://maps.google.com/?q=${encodeURIComponent(job.address)}`} target="_blank" rel="noreferrer" data-testid="tech-map-link"
-              className="flex items-center gap-2 py-2.5 px-3 rounded-lg bg-emerald-50 text-emerald-800 font-semibold text-sm mb-2">
-              <MapPin size={16} /> {job.address}
-            </a>
+            <div className="space-y-2 mb-2">
+              <div className="flex items-center gap-2 py-2 px-3 rounded-lg bg-slate-50 text-slate-700 text-sm">
+                <MapPin size={16} className="shrink-0 text-slate-500" />
+                <span className="truncate">{job.address}</span>
+              </div>
+              <a
+                href={mapsDirectionsUrl(job.address, job.place_id)}
+                target="_blank"
+                rel="noreferrer"
+                data-testid="tech-directions-link"
+                className="flex items-center justify-center gap-2 py-3 px-3 rounded-lg bg-emerald-600 text-white font-bold text-sm active:bg-emerald-700 transition shadow-sm"
+              >
+                <Navigation size={16} /> Get directions
+              </a>
+            </div>
           )}
           {job.customer_phone && (
             <a href={`tel:${job.customer_phone}`} data-testid="tech-phone-link"

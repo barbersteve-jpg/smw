@@ -6,6 +6,11 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-24)
+- **"Open in Google Maps" everywhere.** New `frontend/src/lib/maps.js` with `mapsSearchUrl()` (search/pin view) and `mapsDirectionsUrl()` (turn-by-turn — triggers the native Google Maps app on iOS/Android). Wired into:
+  - **Admin Schedule** — every Day-view `JobRow` shows a small map-pin icon next to the time; every Week-view tile shows a hover-revealed pin icon; the Edit Job dialog has an "Open in Google Maps" link next to the Address field. Uses `mapsSearchUrl` so admin opens to the pin (good for verifying the address).
+  - **Tech PWA** — every job card (Day/Week/Month list) shows a green Navigation icon button on the right; the job detail page replaced the address-as-link with a prominent green "Get directions" CTA. Uses `mapsDirectionsUrl` so techs get turn-by-turn nav. Buttons stop propagation so they don't accidentally open the job detail.
+  - Both helpers also accept an optional `place_id` for exact-pin accuracy; the underlying `Lead` / `Job` records don't store it yet (a future improvement), so links currently use the address text — works on every existing job, not just new ones.
+
 - **Address autocomplete on Online Quote + Phone Quote.** Replaced the plain "Street address" text input on both `/quote` (public wizard) and `/dashboard/phone-quote` (admin call screen) with Google's new `PlaceAutocompleteElement` (Places API New). Country restricted to Canada, biased to a southern Ontario viewport (Simcoe County / GTA / Niagara). Selecting a prediction auto-fills the city + postal code fields so the rep/customer never has to re-type. Added:
   - `frontend/src/lib/loadGoogleMaps.js` — Google's official inline bootstrap (`importLibrary`) so the dynamic library API works.
   - `frontend/src/components/AddressAutocomplete.jsx` — reusable, fails gracefully back to a plain `<input>` if the script can't load or the API is blocked, so quote forms never break.
