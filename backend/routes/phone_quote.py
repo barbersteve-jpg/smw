@@ -24,6 +24,70 @@ from notifications import send_sms_safe
 from tenant import DEFAULT_TENANT_ID
 
 
+
+async def _ensure_customer_for_phone_quote(
+    *,
+    customer_id: str,
+    name: str,
+    email: str,
+    phone: str,
+    street: str,
+    city: str,
+    postal: str,
+    notes: str,
+    tenant_id: str,
+    owner_id: str,
+) -> str:
+    """Make sure every phone-quote lead is tied to a real Customer record.
+
+    1. If the rep picked an existing customer (customer_id present), return it.
+    2. Else try to match by phone/email within the same tenant to avoid dupes.
+    3. Else create a fresh Customer with the full info captured on the call.
+    Returns the resolved customer_id (always non-empty on success).
+    """
+    if customer_id:
+        return customer_id
+    # De-dupe: same tenant + same phone (normalised) or same email.
+    phone_norm = "".join(ch for ch in (phone or "") if ch.isdigit())
+    candidates_q = {"tenant_id": tenant_id, "owner_id": owner_id}
+    or_clauses = []
+    if phone_norm:
+        or_clauses.append({"phone": {"$regex": phone_norm}})
+    if email:
+        or_clauses.append({"email": email})
+    if or_clauses:
+        candidates_q["$or"] = or_clauses
+        existing = await db.customers.find_one(candidates_q, {"_id": 0})
+        if existing and existing.get("id"):
+            return existing["id"]
+    # Create a brand-new Customer.
+    new_id = str(uuid.uuid4())
+    doc = {
+        "id": new_id,
+        "name": name or (email or phone or "Unknown"),
+        "email": email or "",
+        "phone": phone or "",
+        "address": ", ".join([p for p in [street, city, postal] if p]),
+        "billing_address": {
+            "street": street or "",
+            "city": city or "",
+            "province": "ON",
+            "postal_code": postal or "",
+        },
+        "service_addresses": [],
+        "additional_contacts": [],
+        "kind": "residential",
+        "business_name": "",
+        "notes": notes or "",
+        "tenant_id": tenant_id,
+        "owner_id": owner_id,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "source": "phone_quote",
+    }
+    await db.customers.insert_one(doc)
+    return new_id
+
+
 router = APIRouter()
 
 
@@ -222,6 +286,21 @@ async def admin_phone_quote_smw(req: PhoneQuoteSMWIn, background: BackgroundTask
 
     tenant_id = user.get("active_tenant_id") or DEFAULT_TENANT_ID
 
+    # Resolve / create the Customer record so every phone estimate is tied to a
+    # real customer record with full info captured.
+    resolved_customer_id = await _ensure_customer_for_phone_quote(
+        customer_id=req.customer_id or "",
+        name=_full_name(req.first_name, req.last_name),
+        email=(req.email or "").strip(),
+        phone=req.phone.strip(),
+        street=req.street_address or "",
+        city=req.city or "",
+        postal=req.postal_code or "",
+        notes=req.notes or "",
+        tenant_id=tenant_id,
+        owner_id=user["id"],
+    )
+
     lead_doc = {
         "id": str(uuid.uuid4()),
         "type": "residential",
@@ -253,7 +332,7 @@ async def admin_phone_quote_smw(req: PhoneQuoteSMWIn, background: BackgroundTask
         "source": "phone_call",
         "created_by_user_id": user["id"],
         "created_by_name": user.get("name") or user.get("email"),
-        "customer_id": req.customer_id or "",
+        "customer_id": resolved_customer_id,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.demo_requests.insert_one(lead_doc)
@@ -442,6 +521,19 @@ async def admin_phone_quote_scoopit(req: PhoneQuoteScoopitIn, background: Backgr
     # of the admin's currently-active one (so leads don't end up in the SMW pool).
     tenant_id = "scoopit"
 
+    resolved_customer_id = await _ensure_customer_for_phone_quote(
+        customer_id=req.customer_id or "",
+        name=_full_name(req.first_name, req.last_name),
+        email=(req.email or "").strip(),
+        phone=req.phone.strip(),
+        street=req.address or "",
+        city="",
+        postal="",
+        notes=req.notes or "",
+        tenant_id=tenant_id,
+        owner_id=user["id"],
+    )
+
     lead_doc = {
         "id": str(uuid.uuid4()),
         "type": "pet_waste",
@@ -463,7 +555,7 @@ async def admin_phone_quote_scoopit(req: PhoneQuoteScoopitIn, background: Backgr
         "source": "phone_call",
         "created_by_user_id": user["id"],
         "created_by_name": user.get("name") or user.get("email"),
-        "customer_id": req.customer_id or "",
+        "customer_id": resolved_customer_id,
         "referral_slug": "",
         "referral_name": "",
         "created_at": datetime.now(timezone.utc).isoformat(),

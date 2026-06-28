@@ -141,16 +141,19 @@ function CustomerPicker({ value, onChange }) {
 }
 
 function ContactFields({ contact, setContact, requireAddress = false }) {
+  // All phone estimates must capture full customer info — every field marked *
+  // is required before the rep can preview/send. Backend will then ensure a
+  // Customer record exists (creating one if not picked from the search).
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <Field label="First name" v={contact.first_name} onChange={(v) => setContact({ ...contact, first_name: v })} testid="phone-quote-first-name" />
-      <Field label="Last name" v={contact.last_name} onChange={(v) => setContact({ ...contact, last_name: v })} testid="phone-quote-last-name" />
-      <Field label="Phone *" v={contact.phone} onChange={(v) => setContact({ ...contact, phone: v })} testid="phone-quote-phone" placeholder="705-555-1234" />
-      <Field label="Email (optional)" v={contact.email} onChange={(v) => setContact({ ...contact, email: v })} testid="phone-quote-email" placeholder="If blank, SMS-only" />
+      <Field label="First name *" required v={contact.first_name} onChange={(v) => setContact({ ...contact, first_name: v })} testid="phone-quote-first-name" />
+      <Field label="Last name *" required v={contact.last_name} onChange={(v) => setContact({ ...contact, last_name: v })} testid="phone-quote-last-name" />
+      <Field label="Phone *" required v={contact.phone} onChange={(v) => setContact({ ...contact, phone: v })} testid="phone-quote-phone" placeholder="705-555-1234" />
+      <Field label="Email *" required v={contact.email} onChange={(v) => setContact({ ...contact, email: v })} testid="phone-quote-email" placeholder="customer@example.com" />
       {requireAddress && (
         <>
           <label className="block sm:col-span-2">
-            <div className="text-xs font-semibold text-slate-600 mb-1">Street address</div>
+            <div className="text-xs font-semibold text-slate-600 mb-1">Street address *</div>
             <AddressAutocomplete
               value={contact.street_address}
               onChange={(v) => setContact({ ...contact, street_address: v })}
@@ -165,19 +168,36 @@ function ContactFields({ contact, setContact, requireAddress = false }) {
               className="w-full"
             />
           </label>
-          <Field label="City" v={contact.city} onChange={(v) => setContact({ ...contact, city: v })} testid="phone-quote-city" />
-          <Field label="Postal code" v={contact.postal_code} onChange={(v) => setContact({ ...contact, postal_code: v })} testid="phone-quote-postal" />
+          <Field label="City *" required v={contact.city} onChange={(v) => setContact({ ...contact, city: v })} testid="phone-quote-city" />
+          <Field label="Postal code *" required v={contact.postal_code} onChange={(v) => setContact({ ...contact, postal_code: v })} testid="phone-quote-postal" />
         </>
       )}
     </div>
   );
 }
 
-function Field({ label, v, onChange, testid, placeholder }) {
+/** Returns null if contact has all required fields filled; otherwise returns
+ *  a human-readable list of what's missing. Used by both SMW and Scoop It
+ *  Phone Quote send buttons so every phone estimate carries full info. */
+export function validateContact(contact, requireAddress = true) {
+  const missing = [];
+  if (!(contact.first_name || "").trim()) missing.push("First name");
+  if (!(contact.last_name || "").trim()) missing.push("Last name");
+  if (!(contact.phone || "").trim()) missing.push("Phone");
+  if (!(contact.email || "").trim()) missing.push("Email");
+  if (requireAddress) {
+    if (!(contact.street_address || "").trim()) missing.push("Street address");
+    if (!(contact.city || "").trim()) missing.push("City");
+    if (!(contact.postal_code || "").trim()) missing.push("Postal code");
+  }
+  return missing.length ? missing : null;
+}
+
+function Field({ label, v, onChange, testid, placeholder, required }) {
   return (
     <label className="block">
       <div className="text-xs font-semibold text-slate-600 mb-1">{label}</div>
-      <input value={v || ""} onChange={(e) => onChange(e.target.value)} placeholder={placeholder || ""} data-testid={testid}
+      <input value={v || ""} onChange={(e) => onChange(e.target.value)} placeholder={placeholder || ""} required={!!required} data-testid={testid}
         className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-firefox-orange focus:outline-none text-base" />
     </label>
   );
@@ -250,7 +270,8 @@ function SMWPhoneQuote() {
   });
 
   const openPreview = async () => {
-    if (!contact.phone.trim()) { toast.error("Phone number is required"); return; }
+    const missing = validateContact(contact, true);
+    if (missing) { toast.error(`Missing required customer info: ${missing.join(", ")}`); return; }
     if (services.length === 0) { toast.error("Select at least one service"); return; }
     setSending(true);
     try {
@@ -446,7 +467,8 @@ function ScoopitPhoneQuote() {
   });
 
   const openPreview = async () => {
-    if (!contact.phone.trim()) { toast.error("Phone number is required"); return; }
+    const missing = validateContact(contact, true);
+    if (missing) { toast.error(`Missing required customer info: ${missing.join(", ")}`); return; }
     setSending(true);
     try {
       const { data } = await api.post("/admin/phone-quote/scoopit/preview", buildBody());

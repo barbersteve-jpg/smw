@@ -1339,6 +1339,7 @@ async def _auto_create_estimate_from_quote_lead(
         }
         notes_prefix = "Auto-imported from phone quote" if lead_doc.get("source") == "phone_call" else "Auto-imported from public quote"
         est_body = EstimateIn(
+            customer_id=lead_doc.get("customer_id") or "",
             customer_name=lead_doc.get("name") or "",
             job_name=job_name,
             service_address={"street": street, "city": city, "province": "ON", "postal_code": postal},
