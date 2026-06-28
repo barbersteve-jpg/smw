@@ -5,8 +5,21 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
-## Latest changes (2026-06-24)
-- **"Open in Google Maps" everywhere.** New `frontend/src/lib/maps.js` with `mapsSearchUrl()` (search/pin view) and `mapsDirectionsUrl()` (turn-by-turn — triggers the native Google Maps app on iOS/Android). Wired into:
+## Latest changes (2026-06-28)
+- **FormFiller redesign — premium pastel "Apple-form" treatment.** Rewrote `frontend/src/pages/FormFiller.jsx` (the public form techs fill at `/forms?customer=…`) to match the user-supplied reference image while staying on the SMW palette (orange `#FF7139` + deep navy `#0A192F` + blue `#0060DF`). Cream-to-peach radial gradient backdrop with blue + orange corner blur washes and SVG grain in `index.css`. Glass card (`backdrop-blur-xl`), bold display-font section/field labels with orange `*` for required, toggle-grid pills filled navy when selected (auto-wider for long codes like `CA30455`/`Cube 21`), underline-only notes textarea, calendar-iconed date pill, full-width orange submit CTA. All `data-testid`s and submit logic preserved.
+
+## Older entries (2026-06-24)
+
+  - **Backdrop:** Cream-to-peach radial gradient with blue + orange corner washes (large `blur-3xl` decorative blobs) and a subtle SVG grain (`.form-filler-bg::before` mix-blend-multiply at 35%) — added in `index.css`. Reads as "premium paper", not flat white.
+  - **Card:** `bg-white/85 backdrop-blur-xl` with soft `shadow-[0_20px_60px_-20px]`, rounded-3xl. Section context strip uses an orange→blue gradient tint.
+  - **Section + field labels:** large `font-display font-extrabold text-2xl` (sections) / `text-xl` (fields) with an orange asterisk for required — matches the reference's bold typographic hierarchy.
+  - **Toggle-grid pills:** white pill, 2-px deep-navy border, hover orange; selected = filled navy + white text + subtle scale (mirrors the reference's filled-black selected). Long-code options (e.g. `CA30455`, `Cube 21`) auto-widen.
+  - **Date input:** rounded white pill with right-aligned calendar icon overlay.
+  - **Notes textarea:** underline-only treatment (border-b) so it feels native and unobtrusive, matching the reference exactly.
+  - **Submit button:** full-width orange CTA with shadow glow.
+  - All `data-testid`s, form logic, validation, and submit endpoint preserved — no behaviour change. Verified e2e: created Barrie Welding fleet customer + form, selected unit "70" → computed background is `rgb(10, 25, 47)` (navy), white text, rest of card matches the reference layout.
+
+ New `frontend/src/lib/maps.js` with `mapsSearchUrl()` (search/pin view) and `mapsDirectionsUrl()` (turn-by-turn — triggers the native Google Maps app on iOS/Android). Wired into:
   - **Admin Schedule** — every Day-view `JobRow` shows a small map-pin icon next to the time; every Week-view tile shows a hover-revealed pin icon; the Edit Job dialog has an "Open in Google Maps" link next to the Address field. Uses `mapsSearchUrl` so admin opens to the pin (good for verifying the address).
   - **Tech PWA** — every job card (Day/Week/Month list) shows a green Navigation icon button on the right; the job detail page replaced the address-as-link with a prominent green "Get directions" CTA. Uses `mapsDirectionsUrl` so techs get turn-by-turn nav. Buttons stop propagation so they don't accidentally open the job detail.
   - Both helpers also accept an optional `place_id` for exact-pin accuracy; the underlying `Lead` / `Job` records don't store it yet (a future improvement), so links currently use the address text — works on every existing job, not just new ones.

@@ -1,32 +1,83 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
-import { Check, ChevronRight, Loader2, Phone, Send } from "lucide-react";
+import { Check, ChevronRight, Loader2, Phone, Send, Calendar } from "lucide-react";
 import { BIZ } from "@/constants/business";
 import BrandMark from "@/components/BrandMark";
 import { toast } from "sonner";
 
+/* -----------------------------------------------------------
+ * FormFiller — premium soft-gradient field-form experience.
+ * Tech-facing public form for fleet wash logs.
+ *
+ * Visual language: brand orange + deep navy + accent blue
+ * over a pastel cream-to-peach gradient with subtle grain;
+ * pill-style multi-select for unit numbers, large bold
+ * section headings, and an underline-only notes textarea
+ * to feel native + premium on mobile.
+ * ----------------------------------------------------------- */
+
 function FieldRenderer({ field, value, onChange }) {
   const set = (v) => onChange(field.id, v);
-  const baseInput = "w-full px-4 py-3 rounded-lg border border-firefox-deep/15 bg-white text-firefox-deep focus:ring-2 focus:ring-firefox-orange/40 focus:border-firefox-orange outline-none";
 
   if (field.type === "date") {
-    return <input type="date" required={field.required} value={value || ""} onChange={(e) => set(e.target.value)} className={baseInput} data-testid={`field-${field.id}`} />;
+    return (
+      <div className="relative" data-testid={`field-${field.id}`}>
+        <input
+          type="date"
+          required={field.required}
+          value={value || ""}
+          onChange={(e) => set(e.target.value)}
+          className="w-full px-4 py-4 rounded-2xl bg-white border border-firefox-deep/12 text-firefox-deep text-base focus:ring-2 focus:ring-firefox-orange/40 focus:border-firefox-orange outline-none shadow-sm appearance-none"
+        />
+        <Calendar size={18} className="absolute right-4 top-1/2 -translate-y-1/2 text-firefox-deep/40 pointer-events-none" />
+      </div>
+    );
   }
+
   if (field.type === "text") {
-    return <input type="text" required={field.required} placeholder={field.placeholder || ""} value={value || ""} onChange={(e) => set(e.target.value)} className={baseInput} data-testid={`field-${field.id}`} />;
+    return (
+      <input
+        type="text"
+        required={field.required}
+        placeholder={field.placeholder || "Type…"}
+        value={value || ""}
+        onChange={(e) => set(e.target.value)}
+        className="w-full px-4 py-4 rounded-2xl bg-white border border-firefox-deep/12 text-firefox-deep text-base placeholder:text-firefox-deep/35 focus:ring-2 focus:ring-firefox-orange/40 focus:border-firefox-orange outline-none shadow-sm"
+        data-testid={`field-${field.id}`}
+      />
+    );
   }
+
   if (field.type === "textarea") {
-    return <textarea rows={4} required={field.required} placeholder={field.placeholder || ""} value={value || ""} onChange={(e) => set(e.target.value)} className={`${baseInput} resize-y`} data-testid={`field-${field.id}`} />;
+    // Underline-only treatment — feels native and unobtrusive on mobile.
+    return (
+      <textarea
+        rows={3}
+        required={field.required}
+        placeholder={field.placeholder || "Type…"}
+        value={value || ""}
+        onChange={(e) => set(e.target.value)}
+        className="w-full px-1 py-2 bg-transparent border-0 border-b border-firefox-deep/25 text-firefox-deep text-base placeholder:text-firefox-deep/35 focus:ring-0 focus:border-firefox-orange outline-none resize-none"
+        data-testid={`field-${field.id}`}
+      />
+    );
   }
+
   if (field.type === "checkbox") {
     return (
-      <label className="flex items-center gap-3 cursor-pointer select-none" data-testid={`field-${field.id}`}>
-        <input type="checkbox" checked={!!value} onChange={(e) => set(e.target.checked)} className="w-5 h-5 accent-firefox-orange" />
-        <span className="text-firefox-deep">{field.placeholder || "Yes"}</span>
+      <label className="flex items-center gap-3 cursor-pointer select-none px-4 py-3.5 rounded-2xl bg-white border border-firefox-deep/12 shadow-sm" data-testid={`field-${field.id}`}>
+        <input
+          type="checkbox"
+          checked={!!value}
+          onChange={(e) => set(e.target.checked)}
+          className="w-5 h-5 accent-firefox-orange"
+        />
+        <span className="text-firefox-deep font-semibold">{field.placeholder || "Yes"}</span>
       </label>
     );
   }
+
   if (field.type === "toggle_grid") {
     const selected = Array.isArray(value) ? value : [];
     const toggle = (opt) => {
@@ -34,9 +85,11 @@ function FieldRenderer({ field, value, onChange }) {
       else set([...selected, opt]);
     };
     return (
-      <div className="flex flex-wrap gap-2" data-testid={`field-${field.id}`}>
+      <div className="flex flex-wrap gap-2.5" data-testid={`field-${field.id}`}>
         {(field.options || []).map((opt) => {
           const on = selected.includes(opt);
+          // Long codes (e.g. "CA30455") get a wider pill so they read cleanly.
+          const wide = opt.length > 4;
           return (
             <button
               type="button"
@@ -44,7 +97,11 @@ function FieldRenderer({ field, value, onChange }) {
               onClick={() => toggle(opt)}
               data-testid={`chip-${field.id}-${opt}`}
               aria-pressed={on}
-              className={`min-w-[3rem] px-3 py-2 rounded-lg text-sm font-bold border transition ${on ? "bg-firefox-deep text-white border-firefox-deep shadow-sm" : "bg-white text-firefox-deep border-firefox-deep/15 hover:border-firefox-orange/50"}`}
+              className={`${wide ? "min-w-[5.5rem] px-4" : "w-12 px-2"} h-12 rounded-2xl text-sm font-bold border-2 transition-all duration-150 shadow-sm flex items-center justify-center ${
+                on
+                  ? "bg-firefox-deep text-white border-firefox-deep shadow-md scale-[1.03]"
+                  : "bg-white text-firefox-deep border-firefox-deep/15 hover:border-firefox-orange/60 hover:shadow"
+              }`}
             >
               {opt}
             </button>
@@ -53,6 +110,11 @@ function FieldRenderer({ field, value, onChange }) {
       </div>
     );
   }
+
+  if (field.type === "section_heading") {
+    return null; // rendered by parent layout already
+  }
+
   return <span className="text-sm text-firefox-deep/55">Unsupported field type: {field.type}</span>;
 }
 
@@ -86,7 +148,6 @@ export default function FormFiller() {
     try {
       const { data: payload } = await api.get(`/public/forms/customers/${id}`);
       setForm(payload);
-      // Auto-populate date fields with today
       const today = new Date().toISOString().slice(0, 10);
       const initial = {};
       (payload.form?.sections || []).forEach((s) => (s.fields || []).forEach((f) => {
@@ -137,8 +198,8 @@ export default function FormFiller() {
       });
       setDone(true);
       toast.success("Form submitted — a PDF copy has been emailed.");
-    } catch (e) {
-      toast.error(formatApiError(e.response?.data?.detail) || "Could not submit form.");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not submit form.");
     } finally {
       setSubmitting(false);
     }
@@ -152,11 +213,18 @@ export default function FormFiller() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="glass-nav">
-        <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between">
+    <div className="min-h-screen form-filler-bg">
+      {/* Decorative pastel-orange + blue corner washes */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -top-32 -left-32 w-[28rem] h-[28rem] rounded-full bg-firefox-blue/15 blur-3xl" />
+        <div className="absolute -bottom-40 -right-32 w-[32rem] h-[32rem] rounded-full bg-firefox-orange/20 blur-3xl" />
+        <div className="absolute top-1/3 right-1/4 w-72 h-72 rounded-full bg-firefox-orange/10 blur-3xl" />
+      </div>
+
+      <header className="relative">
+        <div className="max-w-3xl mx-auto px-6 py-5 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3">
-            <BrandMark size={44} />
+            <BrandMark size={42} />
             <div className="leading-tight">
               <div className="font-display font-extrabold text-lg text-firefox-deep">{BIZ.name}</div>
               <div className="text-[10px] uppercase tracking-[0.18em] text-firefox-blue font-semibold">Fleet wash log</div>
@@ -168,28 +236,30 @@ export default function FormFiller() {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-6 py-10">
+      <main className="relative max-w-2xl mx-auto px-5 sm:px-6 pb-16">
         {done ? (
-          <section className="rounded-2xl border border-firefox-deep/10 bg-white p-10 text-center" data-testid="form-success-state">
+          <section className="rounded-3xl border border-firefox-deep/10 bg-white/85 backdrop-blur p-10 text-center shadow-xl" data-testid="form-success-state">
             <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto"><Check size={28} /></div>
             <h1 className="font-display font-extrabold text-3xl text-firefox-deep mt-5">Submitted — thank you!</h1>
             <p className="text-firefox-deep/65 mt-2">A PDF copy has been emailed to forms@simcoemobilewash.com and the client.</p>
             <button onClick={reset} data-testid="submit-another-btn" className="btn-primary mt-6 px-5 py-2.5 rounded-md font-bold">Submit another</button>
           </section>
         ) : (
-          <section className="rounded-2xl border border-firefox-deep/10 bg-white p-8">
+          <section className="rounded-3xl border border-white/60 bg-white/85 backdrop-blur-xl shadow-[0_20px_60px_-20px_rgba(10,25,47,0.18)] px-6 sm:px-9 py-9">
             <span className="label-eyebrow text-firefox-orange">Field forms</span>
-            <h1 className="font-display font-extrabold text-3xl text-firefox-deep mt-1">Submit a wash log</h1>
-            <p className="text-firefox-deep/65 mt-1 text-sm">Pick the customer you&apos;re working at and fill in their form. We&apos;ll email a PDF copy on submit.</p>
+            <h1 className="font-display font-extrabold text-3xl sm:text-4xl text-firefox-deep mt-1 leading-tight">Submit a wash log</h1>
+            <p className="text-firefox-deep/65 mt-2 text-sm">Pick the customer you&apos;re working at and fill in their form. We&apos;ll email a PDF copy on submit.</p>
 
-            <div className="mt-6">
-              <label className="text-xs font-bold uppercase tracking-widest text-firefox-deep/55" htmlFor="client-picker">Customer</label>
+            <div className="mt-7">
+              <label className="block text-xl font-display font-extrabold text-firefox-deep mb-2.5" htmlFor="client-picker">
+                Customer<span className="text-firefox-orange">*</span>
+              </label>
               <select
                 id="client-picker"
                 data-testid="form-client-picker"
                 value={selectedId}
                 onChange={(e) => setSelectedId(e.target.value)}
-                className="mt-1 w-full px-4 py-3 rounded-lg border border-firefox-deep/15 bg-white text-firefox-deep font-semibold"
+                className="w-full px-4 py-4 rounded-2xl border border-firefox-deep/12 bg-white text-firefox-deep font-semibold shadow-sm focus:ring-2 focus:ring-firefox-orange/40 focus:border-firefox-orange outline-none"
                 disabled={loadingClients}
               >
                 <option value="">{loadingClients ? "Loading…" : "— Select a customer —"}</option>
@@ -209,41 +279,52 @@ export default function FormFiller() {
             {error && <p className="mt-6 text-sm text-destructive font-semibold">{error}</p>}
 
             {form && !loadingForm && (
-              <form onSubmit={submit} className="mt-8 space-y-8" data-testid="form-fill">
-                <div className="rounded-xl bg-firefox-deep/[0.04] border border-firefox-deep/10 px-5 py-4">
-                  <div className="text-xs uppercase tracking-widest text-firefox-deep/55 font-bold">{form.customer_name}</div>
+              <form onSubmit={submit} className="mt-9 space-y-9" data-testid="form-fill">
+                <div className="rounded-2xl bg-gradient-to-br from-firefox-orange/10 via-white to-firefox-blue/5 border border-firefox-deep/10 px-5 py-4">
+                  <div className="text-[10px] uppercase tracking-[0.18em] text-firefox-deep/55 font-bold">{form.customer_name}</div>
                   <div className="font-display font-bold text-xl text-firefox-deep mt-0.5">{form.form.title || "Wash log"}</div>
                   {form.form.description && <p className="text-firefox-deep/65 text-sm mt-1">{form.form.description}</p>}
                 </div>
 
                 {(form.form.sections || []).map((section) => (
-                  <div key={section.id} className="space-y-5">
-                    {section.title && <h2 className="font-display font-bold text-lg text-firefox-deep border-b border-firefox-deep/10 pb-2">{section.title}</h2>}
+                  <div key={section.id} className="space-y-7">
+                    {section.title && (
+                      <h2 className="font-display font-extrabold text-2xl text-firefox-deep tracking-tight">
+                        {section.title}
+                      </h2>
+                    )}
                     {(section.fields || []).map((f) => (
-                      <div key={f.id}>
-                        <label className="block text-sm font-bold text-firefox-deep mb-2">{f.label}{f.required && <span className="text-firefox-orange ml-1">*</span>}</label>
+                      <div key={f.id} className="space-y-2.5">
+                        {f.type !== "section_heading" && (
+                          <label className="block font-display font-extrabold text-xl text-firefox-deep tracking-tight">
+                            {f.label}
+                            {f.required && <span className="text-firefox-orange">*</span>}
+                          </label>
+                        )}
                         <FieldRenderer field={f} value={data[f.id]} onChange={fieldChange} />
                       </div>
                     ))}
                   </div>
                 ))}
 
-                <div className="space-y-5 pt-4 border-t border-firefox-deep/10">
-                  <h2 className="font-display font-bold text-lg text-firefox-deep">Technician</h2>
-                  <div>
-                    <label className="block text-sm font-bold text-firefox-deep mb-2">Your name<span className="text-firefox-orange ml-1">*</span></label>
-                    <input data-testid="tech-name-input" required value={tech.name} onChange={(e) => setTech((s) => ({ ...s, name: e.target.value }))} className="w-full px-4 py-3 rounded-lg border border-firefox-deep/15 bg-white" placeholder="Steve M." />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-bold text-firefox-deep mb-2">Your email <span className="text-firefox-deep/45 font-normal">(optional — get a copy)</span></label>
-                    <input data-testid="tech-email-input" type="email" value={tech.email} onChange={(e) => setTech((s) => ({ ...s, email: e.target.value }))} className="w-full px-4 py-3 rounded-lg border border-firefox-deep/15 bg-white" placeholder="you@example.com" />
+                <div className="pt-2 border-t border-firefox-deep/10">
+                  <h2 className="font-display font-extrabold text-2xl text-firefox-deep tracking-tight mt-7">Technician</h2>
+                  <div className="space-y-5 mt-5">
+                    <div className="space-y-2.5">
+                      <label className="block font-display font-bold text-base text-firefox-deep">Your name<span className="text-firefox-orange ml-0.5">*</span></label>
+                      <input data-testid="tech-name-input" required value={tech.name} onChange={(e) => setTech((s) => ({ ...s, name: e.target.value }))} placeholder="Steve M." className="w-full px-4 py-4 rounded-2xl border border-firefox-deep/12 bg-white text-firefox-deep placeholder:text-firefox-deep/35 shadow-sm focus:ring-2 focus:ring-firefox-orange/40 focus:border-firefox-orange outline-none" />
+                    </div>
+                    <div className="space-y-2.5">
+                      <label className="block font-display font-bold text-base text-firefox-deep">Your email <span className="text-firefox-deep/45 font-normal text-sm">(optional — get a copy)</span></label>
+                      <input data-testid="tech-email-input" type="email" value={tech.email} onChange={(e) => setTech((s) => ({ ...s, email: e.target.value }))} placeholder="you@example.com" className="w-full px-4 py-4 rounded-2xl border border-firefox-deep/12 bg-white text-firefox-deep placeholder:text-firefox-deep/35 shadow-sm focus:ring-2 focus:ring-firefox-orange/40 focus:border-firefox-orange outline-none" />
+                    </div>
                   </div>
                 </div>
 
                 <button
                   data-testid="form-submit-btn"
                   disabled={submitting}
-                  className="btn-primary w-full py-4 rounded-md font-bold text-lg inline-flex items-center justify-center gap-2 disabled:opacity-40"
+                  className="btn-primary w-full py-4 rounded-2xl font-bold text-lg inline-flex items-center justify-center gap-2 disabled:opacity-40 shadow-lg shadow-firefox-orange/20"
                 >
                   {submitting ? <><Loader2 className="animate-spin" size={18} /> Submitting…</> : <><Send size={18} /> Submit form <ChevronRight size={18} /></>}
                 </button>
