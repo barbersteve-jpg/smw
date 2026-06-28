@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Plus, Trash2, Pencil, RepeatIcon, Users, MapPin, KeyRound } from "lucide-react";
@@ -284,7 +285,11 @@ export default function Jobs() {
                       {j.title}
                       {j.lead_id && <span className="ml-2 text-[10px] uppercase tracking-widest text-firefox-orange">From lead</span>}
                     </td>
-                    <td className="p-4 text-firefox-deep/75">{j.customer_name}</td>
+                    <td className="p-4 text-firefox-deep/75">
+                      {j.customer_id ? (
+                        <Link to={`/dashboard/customers/${j.customer_id}`} className="text-firefox-deep hover:underline decoration-firefox-orange/60 font-medium" data-testid={`job-customer-link-${j.id}`}>{j.customer_name}</Link>
+                      ) : (j.customer_name || "—")}
+                    </td>
                     <td className="p-4 text-firefox-deep/75">{j.scheduled_at ? new Date(j.scheduled_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—"}</td>
                     <td className="p-4">
                       <div className="flex flex-wrap gap-1">

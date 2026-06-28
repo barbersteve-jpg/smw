@@ -133,6 +133,18 @@ async def list_customers(user: dict = Depends(get_current_user)):
     docs = await db.customers.find(_scope(user), {"_id": 0}).sort("created_at", -1).to_list(20000)
     return docs
 
+
+@api.get("/customers/{customer_id}")
+async def get_customer(customer_id: str, user: dict = Depends(get_current_user)):
+    """Owner-scoped single fetch. Used by the Customer Profile page so a
+    customer click from a cross-tenant surface (e.g. All Schedules) still
+    resolves even when the active workspace differs from the customer's tenant.
+    """
+    doc = await db.customers.find_one({"id": customer_id, "owner_id": user["id"]}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return doc
+
 def _normalize_customer_payload(doc: dict) -> dict:
     """Derive legacy fields so older surfaces (jobs, invoices) keep working."""
     fn = (doc.get("first_name") or "").strip()

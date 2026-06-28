@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Calendar } from "@/components/ui/calendar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -441,7 +442,16 @@ function JobRow({ job, showAll, multiTenant, dense = false, onEdit, staffById = 
       <div className="w-2 self-stretch min-h-[2.5rem] rounded-full" style={{ background: job.tenant_brand_color || "#FF6611" }} />
       <div className="flex-1 min-w-0">
         <div className="font-display font-bold text-firefox-deep truncate">{job.title}</div>
-        <div className="text-sm text-firefox-deep/65 truncate">{job.customer_name}{job.address ? ` · ${job.address}` : ""}</div>
+        <div className="text-sm text-firefox-deep/65 truncate">
+          {job.customer_id ? (
+            <Link to={`/dashboard/customers/${job.customer_id}`} onClick={(e) => e.stopPropagation()} className="hover:underline decoration-firefox-orange/60 font-medium" data-testid={`schedule-job-${job.id}-customer`}>
+              {job.customer_name}
+            </Link>
+          ) : (
+            <span>{job.customer_name}</span>
+          )}
+          {job.address ? ` · ${job.address}` : ""}
+        </div>
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
           {assigned.length > 0 ? assigned.map((s) => (
             <span key={s.id} style={{ background: s.color }} className="inline-block text-white text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full">{s.name}</span>
@@ -585,7 +595,15 @@ function EditJobDialog({ job, staff, onClose, onSaved }) {
               className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Customer</label>
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Customer</label>
+              {job.customer_id && (
+                <Link to={`/dashboard/customers/${job.customer_id}`} data-testid="schedule-edit-customer-profile-link"
+                  className="text-[11px] font-bold uppercase tracking-widest text-firefox-blue hover:text-firefox-orange inline-flex items-center gap-1">
+                  Open profile <ExternalLink size={11} />
+                </Link>
+              )}
+            </div>
             <input value={form.customer_name} onChange={upd("customer_name")} data-testid="schedule-edit-customer"
               className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
           </div>

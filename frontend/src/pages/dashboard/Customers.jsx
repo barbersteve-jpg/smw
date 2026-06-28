@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Plus, Trash2, Pencil, ArrowLeft, MapPin, Mail, Phone, Building2, Home, UserPlus, Upload, Loader2 } from "lucide-react";
 import { DASH } from "@/constants/testIds";
@@ -310,6 +311,15 @@ export default function Customers() {
   const load = () => api.get("/customers").then((r) => setItems(r.data));
   useEffect(() => { load(); }, []);
 
+  // Allow ?edit={id} deep-link from CustomerProfile's "Edit details" button.
+  useEffect(() => {
+    const editId = new URLSearchParams(window.location.search).get("edit");
+    if (editId && items.length) {
+      const found = items.find((c) => c.id === editId);
+      if (found) setEditing(found);
+    }
+  }, [items]);
+
   const onImportFile = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = ""; // allow re-selecting the same file
@@ -455,14 +465,14 @@ function CustomersTable({ items, search, onEdit, onRemoveOne, onReload }) {
                   <td className="p-4">
                     {isCom && c.business_name ? (
                       <>
-                        <div className="font-semibold text-firefox-deep inline-flex items-center gap-1.5">
+                        <Link to={`/dashboard/customers/${c.id}`} data-testid={`customer-name-${c.id}`} className="font-semibold text-firefox-deep inline-flex items-center gap-1.5 hover:underline decoration-firefox-orange/60">
                           <Building2 size={13} className="text-firefox-blue shrink-0" /> {c.business_name}
-                        </div>
+                        </Link>
                         <div className="text-xs text-firefox-deep/65 mt-0.5">{c.name}{c.email && <> · <span className="text-firefox-deep/55">{c.email}</span></>}</div>
                       </>
                     ) : (
                       <>
-                        <div className="font-semibold text-firefox-deep">{c.name}</div>
+                        <Link to={`/dashboard/customers/${c.id}`} data-testid={`customer-name-${c.id}`} className="font-semibold text-firefox-deep hover:underline decoration-firefox-orange/60">{c.name}</Link>
                         {c.email && <div className="text-xs text-firefox-deep/55">{c.email}</div>}
                       </>
                     )}

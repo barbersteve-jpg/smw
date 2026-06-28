@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { Plus, Trash2, ClipboardList, ExternalLink, Eye, FileDown, ArrowLeft, GripVertical, Search } from "lucide-react";
@@ -395,7 +396,7 @@ export default function Forms() {
               ) : visibleCustomers.map((c) => (
                 <tr key={c.id} className="border-t border-firefox-deep/10" data-testid={`customer-row-${c.id}`}>
                   <td className="p-4">
-                    <div className="font-semibold text-firefox-deep">{c.name}</div>
+                    <Link to={`/dashboard/customers/${c.id}`} className="font-semibold text-firefox-deep hover:underline decoration-firefox-orange/60" data-testid={`forms-customer-link-${c.id}`}>{c.name}</Link>
                     <div className="text-xs text-firefox-deep/55">{c.email || c.phone || ""}</div>
                   </td>
                   <td className="p-4">
@@ -472,7 +473,11 @@ export default function Forms() {
                     />
                   </td>
                   <td className="p-4 font-mono text-xs text-firefox-deep">{(s.submitted_at || "").slice(0, 19).replace("T", " ")}</td>
-                  <td className="p-4 font-semibold text-firefox-deep">{s.customer_name}</td>
+                  <td className="p-4 font-semibold text-firefox-deep">
+                    {s.customer_id ? (
+                      <Link to={`/dashboard/customers/${s.customer_id}`} className="hover:underline decoration-firefox-orange/60" data-testid={`submission-customer-link-${s.id}`}>{s.customer_name}</Link>
+                    ) : s.customer_name}
+                  </td>
                   <td className="p-4 text-firefox-deep/75">{s.form_title}</td>
                   <td className="p-4">{s.tech_name}{s.tech_email && <div className="text-xs text-firefox-deep/55">{s.tech_email}</div>}</td>
                   <td className="p-4 text-right flex justify-end gap-1">

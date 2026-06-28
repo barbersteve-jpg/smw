@@ -6,6 +6,17 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-28)
+- **Customer Profile page + clickable customer names everywhere.** New `/dashboard/customers/:id` route (`CustomerProfile.jsx`) showing header (name + FLEET/COMMERCIAL/RESIDENTIAL badge + Edit details deep-link), 5 stat cards (Jobs/Estimates/Invoices/Revenue/Outstanding), Contact panel (email/phone/billing-address as clickable links + Maps deep-link + additional contacts + service locations), Notes + Forms-recipient panel, and a tab strip (Overview / Jobs / Estimates / Invoices / Leads / Form submissions). Each customer reference across CRM is now a `<Link>` to the profile:
+  - `Customers.jsx` table row name column
+  - `Schedule.jsx` JobRow customer name + Edit Job dialog "Open profile" link
+  - `Jobs.jsx` table row customer column
+  - `Invoices.jsx` table row customer column
+  - `Leads.jsx` lead name header
+  - `Forms.jsx` Customers tab + Submissions tab
+  - **Backend**: added owner-scoped `GET /api/customers/{id}` so the profile resolves cross-tenant (e.g. clicking a SMW job's customer from the All-Companies schedule while in the Scoop It workspace still loads).
+  - `?edit=<id>` query param added to `Customers.jsx` so the profile's "Edit details" button deep-opens the existing editor.
+  - New `CustomerLink` reusable component (`components/CustomerLink.jsx`) for future surfaces.
+
 - **FormFiller redesign — premium pastel "Apple-form" treatment.** Rewrote `frontend/src/pages/FormFiller.jsx` (the public form techs fill at `/forms?customer=…`) to match the user-supplied reference image while staying on the SMW palette (orange `#FF7139` + deep navy `#0A192F` + blue `#0060DF`). Cream-to-peach radial gradient backdrop with blue + orange corner blur washes and SVG grain in `index.css`. Glass card (`backdrop-blur-xl`), bold display-font section/field labels with orange `*` for required, toggle-grid pills filled navy when selected (auto-wider for long codes like `CA30455`/`Cube 21`), underline-only notes textarea, calendar-iconed date pill, full-width orange submit CTA. All `data-testid`s and submit logic preserved.
 
 ## Older entries (2026-06-24)

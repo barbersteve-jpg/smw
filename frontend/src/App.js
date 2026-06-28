@@ -27,6 +27,7 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import Overview from "@/pages/dashboard/Overview";
 import Customers from "@/pages/dashboard/Customers";
+import CustomerProfile from "@/pages/dashboard/CustomerProfile";
 import Jobs from "@/pages/dashboard/Jobs";
 import Invoices from "@/pages/dashboard/Invoices";
 import Schedule from "@/pages/dashboard/Schedule";
@@ -76,6 +77,7 @@ function App() {
                 <Route index element={<Overview />} />
                 <Route path="leads" element={<Leads />} />
                 <Route path="customers" element={<Customers />} />
+                <Route path="customers/:id" element={<CustomerProfile />} />
                 <Route path="jobs" element={<Jobs />} />
                 <Route path="invoices" element={<Invoices />} />
                 <Route path="items" element={<Items />} />

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Plus, Trash2, Pencil, Send, ExternalLink, FileDown } from "lucide-react";
@@ -155,7 +156,11 @@ export default function Invoices() {
                     )}
                   </td>
                   <td className="p-4">
-                    <div className="font-semibold text-firefox-deep">{i.customer_name || "—"}</div>
+                    {i.customer_id ? (
+                      <Link to={`/dashboard/customers/${i.customer_id}`} className="font-semibold text-firefox-deep hover:underline decoration-firefox-orange/60" data-testid={`invoice-customer-link-${i.id}`}>{i.customer_name || "—"}</Link>
+                    ) : (
+                      <div className="font-semibold text-firefox-deep">{i.customer_name || "—"}</div>
+                    )}
                     <div className="text-xs text-firefox-deep/55">{i.customer_email || ""}</div>
                   </td>
                   <td className="p-4 font-semibold">${(i.amount || 0).toFixed(2)} <span className="text-xs text-firefox-deep/55">{i.currency || "CAD"}</span></td>

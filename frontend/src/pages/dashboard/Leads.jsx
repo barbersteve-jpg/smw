@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent, Handshake, PhoneCall, CalendarPlus, X } from "lucide-react";
 import { toast } from "sonner";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -146,7 +146,11 @@ export default function Leads() {
                     aria-label={`Select lead ${l.name}`}
                   />
                   <div>
-                    <div className="font-display font-bold text-lg text-firefox-deep">{l.name}</div>
+                    {l.customer_id ? (
+                      <Link to={`/dashboard/customers/${l.customer_id}`} className="font-display font-bold text-lg text-firefox-deep hover:underline decoration-firefox-orange/60" data-testid={`lead-customer-link-${l.id}`}>{l.name}</Link>
+                    ) : (
+                      <div className="font-display font-bold text-lg text-firefox-deep">{l.name}</div>
+                    )}
                     <div className="text-xs text-firefox-deep/55">{new Date(l.created_at).toLocaleString()}</div>
                     {l.source === "phone_call" && (
                       <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-firefox-orange text-white" data-testid={`lead-phone-call-${l.id}`}>
