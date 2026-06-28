@@ -490,6 +490,15 @@ function EditJobDialog({ job, staff, onClose, onSaved }) {
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [customers, setCustomers] = useState([]);
+
+  useEffect(() => {
+    if (!job) return;
+    const headers = job.tenant_id ? { "X-Tenant-Id": job.tenant_id } : undefined;
+    api.get("/customers", { headers })
+      .then((r) => setCustomers(Array.isArray(r.data) ? r.data : []))
+      .catch(() => setCustomers([]));
+  }, [job]);
 
   useEffect(() => {
     if (!job) { setForm(null); return; }
@@ -597,15 +606,24 @@ function EditJobDialog({ job, staff, onClose, onSaved }) {
           <div>
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Customer</label>
-              {job.customer_id && (
-                <Link to={`/dashboard/customers/${job.customer_id}`} data-testid="schedule-edit-customer-profile-link"
+              {form.customer_id && (
+                <Link to={`/dashboard/customers/${form.customer_id}`} data-testid="schedule-edit-customer-profile-link"
                   className="text-[11px] font-bold uppercase tracking-widest text-firefox-blue hover:text-firefox-orange inline-flex items-center gap-1">
                   Open profile <ExternalLink size={11} />
                 </Link>
               )}
             </div>
-            <input value={form.customer_name} onChange={upd("customer_name")} data-testid="schedule-edit-customer"
-              className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+            <CustomerPicker
+              customers={customers}
+              value={form.customer_name}
+              customerId={form.customer_id}
+              onChange={(v) => setForm((s) => ({ ...s, customer_name: v, customer_id: "" }))}
+              onPick={(c) => {
+                const businessName = c.business_name || c.name;
+                const newAddr = !form.address && c.address ? c.address : form.address;
+                setForm((s) => ({ ...s, customer_id: c.id, customer_name: businessName, address: newAddr }));
+              }}
+            />
           </div>
           <div>
             <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">Scheduled date &amp; time</label>
@@ -691,3 +709,87 @@ function EditJobDialog({ job, staff, onClose, onSaved }) {
     </Dialog>
   );
 }
+
+/* -------------------- Customer picker (combobox) --------------------
+ * Lets the admin link a freeform "customer_name" on an existing job to a
+ * real Customer record. Typing filters suggestions; clicking a suggestion
+ * fills the field AND sets customer_id (so the "Open profile" link and
+ * downstream linkage activate). Freeform text still saves cleanly.
+ * --------------------------------------------------------------------- */
+function CustomerPicker({ customers, value, customerId, onChange, onPick }) {
+  const [open, setOpen] = useState(false);
+  const [focusedIdx, setFocusedIdx] = useState(-1);
+  // `search` decouples the dropdown filter from the on-field freeform text.
+  // Focus → reset search to "" so the dropdown shows top customers regardless
+  // of whatever name was already typed on the job. Typing updates both
+  // search (for filter) and value (so user can keep typing freeform if they
+  // don't find a match).
+  const [search, setSearch] = useState("");
+
+  const matches = useMemo(() => {
+    const q = (search || "").trim().toLowerCase();
+    if (!q) return customers.slice(0, 12);
+    return customers.filter((c) => {
+      const hay = [c.business_name, c.name, c.email, c.phone].filter(Boolean).join(" ").toLowerCase();
+      return hay.includes(q);
+    }).slice(0, 12);
+  }, [customers, search]);
+
+  const isLinked = !!customerId;
+
+  return (
+    <div className="relative mt-1.5" data-testid="schedule-edit-customer-picker">
+      <input
+        value={value || ""}
+        onChange={(e) => { onChange(e.target.value); setSearch(e.target.value); setOpen(true); setFocusedIdx(-1); }}
+        onFocus={() => { setSearch(""); setOpen(true); }}
+        onBlur={() => setTimeout(() => setOpen(false), 200)}
+        onKeyDown={(e) => {
+          if (!open) return;
+          if (e.key === "ArrowDown") { e.preventDefault(); setFocusedIdx((i) => Math.min(i + 1, matches.length - 1)); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); setFocusedIdx((i) => Math.max(i - 1, 0)); }
+          else if (e.key === "Enter" && focusedIdx >= 0) { e.preventDefault(); const c = matches[focusedIdx]; if (c) { onPick(c); setOpen(false); } }
+          else if (e.key === "Escape") { setOpen(false); }
+        }}
+        data-testid="schedule-edit-customer"
+        placeholder="Type a name or pick from list…"
+        className={`w-full px-3 py-2.5 rounded-md border ${isLinked ? "border-firefox-orange/45 bg-firefox-orange/[0.03]" : "border-firefox-deep/15"}`}
+      />
+      {isLinked && (
+        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold uppercase tracking-widest text-firefox-orange bg-white px-1.5 py-0.5 rounded border border-firefox-orange/30 pointer-events-none">Linked</span>
+      )}
+      {open && (
+        <div
+          className="absolute z-30 left-0 right-0 mt-1 bg-white border border-firefox-deep/15 rounded-md shadow-lg max-h-72 overflow-auto"
+          data-testid="schedule-edit-customer-options"
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {customers.length === 0 ? (
+            <div className="px-3 py-4 text-xs text-firefox-deep/55">No customers loaded yet…</div>
+          ) : matches.length === 0 ? (
+            <div className="px-3 py-3 text-xs text-firefox-deep/55">
+              No customer matches the current text.<br />
+              <span className="text-firefox-deep/40">Clear the field and type a new name — or save as freeform.</span>
+            </div>
+          ) : matches.map((c, i) => {
+            const primary = c.business_name || c.name;
+            const sub = c.business_name && c.name ? c.name : (c.email || c.phone || "");
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => { onPick(c); setOpen(false); }}
+                data-testid={`schedule-edit-customer-option-${c.id}`}
+                className={`w-full text-left px-3 py-2 text-sm transition ${focusedIdx === i ? "bg-firefox-orange/10" : "hover:bg-slate-50"}`}
+              >
+                <div className="font-semibold text-firefox-deep truncate">{primary}</div>
+                {sub && <div className="text-xs text-firefox-deep/55 truncate">{sub}</div>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+

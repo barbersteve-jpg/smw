@@ -6,6 +6,9 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-28)
+- **Customer picker in the Schedule Edit Job dialog.** The freeform Customer field is now a combobox: focusing it pops a dropdown of up to 12 matching customer records (filtered live as you type), pulled via the job's own tenant (so a SMW job clicked from the Scoop It workspace still loads SMW's customers). Selecting an option fills the name, sets `customer_id` on the job (so the existing "OPEN PROFILE" link activates), auto-fills the Address if empty, and shows a "LINKED" badge inside the input. Freeform names still save cleanly.
+  - Bug fix needed for this: `lib/api.js` interceptor now respects an explicit `X-Tenant-Id` header passed by callers instead of unconditionally overwriting it with the active workspace from localStorage. Lets cross-tenant surfaces query the right tenant.
+  - The pop-out uses `onMouseDown={e => e.preventDefault()}` to swallow the focus shift so the dropdown doesn't blur-close before the user can click an option. The earlier embedded "Search…" sub-input was removed (its `autoFocus` was the root cause of the close-on-open bug).
 - **Customer Profile page + clickable customer names everywhere.** New `/dashboard/customers/:id` route (`CustomerProfile.jsx`) showing header (name + FLEET/COMMERCIAL/RESIDENTIAL badge + Edit details deep-link), 5 stat cards (Jobs/Estimates/Invoices/Revenue/Outstanding), Contact panel (email/phone/billing-address as clickable links + Maps deep-link + additional contacts + service locations), Notes + Forms-recipient panel, and a tab strip (Overview / Jobs / Estimates / Invoices / Leads / Form submissions). Each customer reference across CRM is now a `<Link>` to the profile:
   - `Customers.jsx` table row name column
   - `Schedule.jsx` JobRow customer name + Edit Job dialog "Open profile" link

@@ -12,8 +12,14 @@ export const api = axios.create({
 api.interceptors.request.use((cfg) => {
   const t = localStorage.getItem("access_token");
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
-  const tid = localStorage.getItem("active_tenant_id");
-  if (tid) cfg.headers["X-Tenant-Id"] = tid;
+  // Respect explicit X-Tenant-Id from the caller; otherwise default to the
+  // active workspace from localStorage. This lets cross-tenant surfaces
+  // (e.g. the Schedule edit dialog for a SMW job clicked from the Scoop It
+  // workspace) override the active tenant for individual requests.
+  if (!cfg.headers["X-Tenant-Id"]) {
+    const tid = localStorage.getItem("active_tenant_id");
+    if (tid) cfg.headers["X-Tenant-Id"] = tid;
+  }
   return cfg;
 });
 
