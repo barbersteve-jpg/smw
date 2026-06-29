@@ -38,7 +38,10 @@ async def ensure_customer_for_lead(
     """Resolve (or create) a Customer record for any lead source.
 
     1. If `customer_id` is already provided, reuse it.
-    2. Else dedupe within the same tenant by phone-digits or email.
+    2. Else dedupe within the same tenant by email OR phone-digits.
+       Phone-digits matching tolerates legacy formatted entries like
+       "(705) 999-0001" by computing a digits-only `phone_digits` on the
+       stored doc via `$expr` + `$regexFindAll`.
     3. Else create a new Customer with the captured info and tag `source`.
     Returns the resolved customer_id (always non-empty on success).
     """
@@ -50,16 +53,44 @@ async def ensure_customer_for_lead(
         owner_id = await _resolve_owner_for_tenant(tenant_id)
 
     phone_norm = "".join(ch for ch in (phone or "") if ch.isdigit())
-    base_q: dict = {"tenant_id": tenant_id}
-    if owner_id:
-        base_q["owner_id"] = owner_id
-    or_clauses = []
-    if phone_norm:
-        or_clauses.append({"phone": {"$regex": phone_norm}})
-    if email:
-        or_clauses.append({"email": email})
-    if or_clauses:
-        existing = await db.customers.find_one({**base_q, "$or": or_clauses}, {"_id": 0})
+    email_norm = (email or "").strip().lower()
+
+    # ---- Dedupe lookup ------------------------------------------------------
+    # Try email first (cheap exact match), then fall back to phone-digits via $expr.
+    if email_norm:
+        existing = await db.customers.find_one(
+            {"tenant_id": tenant_id, "email": {"$regex": f"^{email_norm}$", "$options": "i"}},
+            {"_id": 0},
+        )
+        if existing and existing.get("id"):
+            return existing["id"]
+
+    if phone_norm and len(phone_norm) >= 7:
+        # $regexFindAll digits → reduce-concat → compare to phone_norm. Works for
+        # any historical formatting ("(705) 999-0001", "705.999.0001", "+1 705…").
+        existing = await db.customers.find_one(
+            {
+                "tenant_id": tenant_id,
+                "$expr": {
+                    "$eq": [
+                        {
+                            "$reduce": {
+                                "input": {
+                                    "$regexFindAll": {
+                                        "input": {"$ifNull": ["$phone", ""]},
+                                        "regex": "[0-9]",
+                                    }
+                                },
+                                "initialValue": "",
+                                "in": {"$concat": ["$$value", "$$this.match"]},
+                            }
+                        },
+                        phone_norm,
+                    ]
+                },
+            },
+            {"_id": 0},
+        )
         if existing and existing.get("id"):
             return existing["id"]
 
@@ -69,6 +100,9 @@ async def ensure_customer_for_lead(
         "name": name or (email or phone or "Unknown"),
         "email": email or "",
         "phone": phone or "",
+        # Store the normalised digits-only phone alongside the original so future
+        # dedupe lookups and search-by-phone screens stay fast.
+        "phone_digits": phone_norm,
         "address": ", ".join([p for p in [street, city, postal] if p]),
         "billing_address": {
             "street": street or "",

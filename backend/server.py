@@ -137,11 +137,26 @@ async def list_customers(user: dict = Depends(get_current_user)):
 
 @api.get("/customers/{customer_id}")
 async def get_customer(customer_id: str, user: dict = Depends(get_current_user)):
-    """Owner-scoped single fetch. Used by the Customer Profile page so a
-    customer click from a cross-tenant surface (e.g. All Schedules) still
-    resolves even when the active workspace differs from the customer's tenant.
-    """
-    doc = await db.customers.find_one({"id": customer_id, "owner_id": user["id"]}, {"_id": 0})
+    """Customer profile fetch. Scoped by the tenants this user has access to
+    so a SMW customer is visible from the Scoop It workspace (the user owns
+    both). Also includes records with empty `owner_id` (created by public-quote
+    intake before a tenant owner could be resolved) — without this fallback
+    those customers would be invisible to the profile page."""
+    allowed_tenants = user.get("tenant_ids") or []
+    if user.get("active_tenant_id") and user["active_tenant_id"] not in allowed_tenants:
+        allowed_tenants = allowed_tenants + [user["active_tenant_id"]]
+    if not allowed_tenants:
+        allowed_tenants = [DEFAULT_TENANT_ID]
+    doc = await db.customers.find_one(
+        {
+            "id": customer_id,
+            "$or": [
+                {"owner_id": user["id"]},
+                {"tenant_id": {"$in": allowed_tenants}},
+            ],
+        },
+        {"_id": 0},
+    )
     if not doc:
         raise HTTPException(status_code=404, detail="Customer not found")
     return doc

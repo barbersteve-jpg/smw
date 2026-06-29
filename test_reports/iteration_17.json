@@ -1,0 +1,27 @@
+{
+  "summary": "FULL verification of the 'auto-create + link Customer' guarantee across public quote intake (residential, commercial, Scoop It demo), dedupe rules (email + formatted-phone normalization), and phone-quote regressions. 9/9 backend pytest cases PASS. Two frontend Playwright flows (Phone Quote validation toasts + Schedule customer picker → profile navigation) BOTH PASS.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_auto_customer_link.py",
+    "/app/test_reports/pytest/iter17_auto_customer.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "core/customers.py:55-95 — the $expr + $regexFindAll dedupe path scans every customer in the tenant (no index can be used because the digits are derived at query time). Now that you store `phone_digits` on insert, the next step would be to (a) add an index on `(tenant_id, phone_digits)` and (b) update the lookup to first try `{phone_digits: phone_norm}` cheaply, falling back to the $expr scan only when no row has `phone_digits` (i.e. only legacy docs). Without this, dedupe lookups become O(tenant_customers) per intake call. Optional one-time backfill: `db.customers.updateMany({phone_digits: {$exists: false}}, [...])` to populate phone_digits on existing rows.",
+    "server.py:2565-2616 demo_request — the source is hardcoded to `web_quote_scoopit` even when no `tenant_slug` is sent (falls back to DEFAULT_TENANT_ID = 'smw'). If a future surface POSTs to /api/public/demo-request without tenant_slug, those leads would land in SMW but be tagged with the scoopit source. Consider tagging the source dynamically from tid (e.g. `f\"web_quote_{tid}\"`).",
+    "server.py:138-162 GET /api/customers/{id} — `allowed_tenants` falls back to `[DEFAULT_TENANT_ID]` when the user has no tenant_ids; combined with the $or branch on owner_id this is reasonable, but `active_tenant_id` is appended even when not in tenant_ids which silently widens scope. Low priority but worth noting.",
+    "core/customers.py:60-66 — the email match uses a case-insensitive regex anchored on the lowercased email. Safer would be to also normalize the stored email at write-time (lowercase before insert) so future queries can use a cheap exact-match index. Currently emails are stored as-typed (incl. case)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_auto_customer_link.py (created)"
+  ],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100% (2/2 critical flows)"},
+  "test_credentials": "Admin: steve@simcoemobilewash.com / Harman68# (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Each test run creates 6-8 TEST_-prefixed customers + leads across `smw` and `scoopit` tenants (residential, commercial, scoop-it demo, dedupe-by-email twin, dedupe-by-phone seed+public, phone-quote SMW, phone-quote scoopit). Names/emails all stamped with timestamp+uuid suffix so runs are isolated. No cleanup is performed — the records accumulate as test data in db.customers and db.demo_requests (and one auto-estimate per phone-quote SMW). Run mongo cleanup `db.customers.delete_many({name: /^TEST/})` if needed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "test_auto_customer_link.py is the regression suite for the Customer auto-link guarantee. Re-run with `python -m pytest backend/tests/test_auto_customer_link.py -v`. It exercises (1) public residential→smw customer, (2) public commercial→smw customer with business_name, (3) scoopit demo-request→scoopit customer, (4) email dedupe (same email, different phones → 1 customer, 2 leads), (5) phone-format dedupe (seeded '(705) 800-XXXX' is reused when public quote sends '705800XXXX' digits-only with different email), (6) phone-quote SMW + Scoop It regressions (lead.customer_id matches + auto-estimate inherits customer_id via lead_id lookup), (7) cross-tenant GET /api/customers/{id} for both smw + scoopit public-quote-created customers. Frontend Playwright flows verified live: PhoneQuote validation toasts on both SMW+Scoopit tabs and Schedule week-view picker → LINKED badge → OPEN PROFILE → /dashboard/customers/{id} renders with stat cards and tabs.",
+  "rca of the issue": "Both fixes verified working in production-preview: (1) Phone dedupe with $expr+$regexFindAll correctly matches a stored `(705) 800-1234` against an incoming `7058001234` — test seeded the formatted phone via admin POST /api/customers, then sent a public residential quote with digits-only phone + a different email and confirmed lead.customer_id equals the seeded customer id and no new customer row was created. (2) GET /api/customers/{id} with the new owner_id-OR-tenant_id scope returns 200 for customers created by public intake (which may have owner_id resolved from tenant_id lookup) — verified for both smw and scoopit public-quote customers using steve's session (steve.tenant_ids contains both)."
+}
