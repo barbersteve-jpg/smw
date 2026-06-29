@@ -6,7 +6,18 @@
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
 ## Latest changes (2026-06-28)
-- **All phone estimates now record full customer info + a real Customer record.**
+- **Auto-create Customer record + link customer_id everywhere a lead is born.** Every lead intake path (admin Phone Quote SMW/Scoopit + public Quote wizard residential/commercial + public Scoop It demo-request) now produces a real Customer record stamped with `source: web_quote_residential | web_quote_commercial | web_quote_scoopit | phone_quote`, with the resolved `customer_id` written onto the lead doc AND propagated into any auto-generated Estimate. Shared helper: `backend/core/customers.py`:`ensure_customer_for_lead(...)`.
+  - **Dedupe by email** (case-insensitive) → reuse existing customer.
+  - **Dedupe by phone-digits** tolerates legacy formatted phones like `(705) 800-1234` via `$expr + $regexFindAll` at query time; new inserts also store a `phone_digits` field for future fast lookups.
+  - **Public-intake owner resolution**: unauthenticated paths look up an admin/owner user whose `tenant_ids` contains the tenant and stamp that user as `owner_id` on the new Customer so it remains visible to owner-scoped queries.
+- **GET /api/customers/{id} broadened** from strict `owner_id == user.id` to `owner_id == user.id OR tenant_id IN user.tenant_ids` so cross-tenant profile clicks (e.g. SMW customer profile from the Scoop It workspace) and intake-orphan customers stay visible.
+- **All phone estimates now require full contact info.** Frontend `PhoneQuote.jsx` marks every contact field required and the `validateContact` helper toasts the exact missing fields before allowing preview.
+- **Customer picker in Schedule Edit Job dialog** — combobox loads /customers in the JOB's tenant (cross-tenant safe via the `lib/api.js` interceptor fix), select → orange "LINKED" badge → "OPEN PROFILE" link activates.
+- **Customer Profile page** at `/dashboard/customers/:id` with header, 5 stat cards, contact panel + Maps deeplinks, Notes, tabs for Jobs/Estimates/Invoices/Leads/Form submissions.
+- **Clickable customer names** everywhere they're rendered: Customers list, Schedule JobRow + Edit dialog, Jobs table, Invoices table, Leads list, Forms (Customers + Submissions tabs).
+- Regression suite added: `/app/backend/tests/test_auto_customer_link.py` (9 backend cases) — see `/app/test_reports/iteration_17.json`.
+
+
   - Frontend (`PhoneQuote.jsx`): every contact field is required (First name, Last name, Phone, Email, Street address, City, Postal code), each shows a `*` and the input has `required`. New `validateContact` helper blocks the "Preview Email + SMS" button and toasts a list of missing fields ("Missing required customer info: First name, Email, …"). Applied to both the SMW and Scoop It Phone Quote flows.
   - Backend (`routes/phone_quote.py` → new `_ensure_customer_for_phone_quote`): when the rep didn't pick an existing customer from the search, the endpoint dedupes by phone-digits OR email within the same tenant and reuses an existing record, otherwise creates a fresh `customers` row with full info + `source: "phone_quote"`. The resolved `customer_id` is stamped on the lead AND propagated to the auto-generated `EstimateIn` so the resulting `EST-XXXX` is permanently linked to a real Customer record. Verified e2e: sending a Jane Doe phone quote created Customer + Estimate `EST-2475` linked by `customer_id`; sending a second quote for the same Jane Doe reused the same customer (count stays at 1).
 
