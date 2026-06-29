@@ -77,6 +77,7 @@ from core.email_branding import (
     _send_owner_email,
     _send_customer_email,
 )
+from core.customers import ensure_customer_for_lead
 from models import (
     RegisterRequest,
     LoginRequest,
@@ -2262,6 +2263,22 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     lead_doc["tenant_id"] = DEFAULT_TENANT_ID  # public marketing site is SMW-only
+
+    # Ensure a Customer record exists and link it to the lead so every public
+    # quote produces a CRM-ready profile from the moment of submission.
+    lead_doc["customer_id"] = await ensure_customer_for_lead(
+        customer_id="",
+        name=lead_doc["name"],
+        email=req.email or "",
+        phone=req.phone or "",
+        street=req.street_address or "",
+        city=req.city or "",
+        postal=req.postal_code or "",
+        notes=req.notes or "",
+        tenant_id=DEFAULT_TENANT_ID,
+        source="web_quote_residential",
+        kind="residential",
+    )
     await db.demo_requests.insert_one(lead_doc)
 
     # fire-and-forget owner email
@@ -2375,6 +2392,20 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     lead_doc["tenant_id"] = DEFAULT_TENANT_ID  # public marketing site is SMW-only
+    lead_doc["customer_id"] = await ensure_customer_for_lead(
+        customer_id="",
+        name=lead_doc["name"],
+        email=req.email or "",
+        phone=req.phone or "",
+        street=req.street_address or "",
+        city=req.city or "",
+        postal=req.postal_code or "",
+        notes=req.notes or "",
+        tenant_id=DEFAULT_TENANT_ID,
+        source="web_quote_commercial",
+        kind="commercial",
+        business_name=req.company_name or "",
+    )
     await db.demo_requests.insert_one(lead_doc)
 
     # Pretty-print measurements for the owner email
@@ -2547,6 +2578,24 @@ async def demo_request(body: DemoRequestIn):
                 doc["referral_name"] = p.get("name", "")
         except Exception:
             pass
+
+    # Ensure a Customer record exists and link it to the lead so every public
+    # Scoop It quote produces a CRM-ready profile immediately.
+    full_name = (doc.get("name") or f"{doc.get('first_name','')} {doc.get('last_name','')}").strip() or ""
+    doc["customer_id"] = await ensure_customer_for_lead(
+        customer_id=doc.get("customer_id") or "",
+        name=full_name,
+        email=doc.get("email") or "",
+        phone=doc.get("phone") or "",
+        street=doc.get("address") or "",
+        city=doc.get("city") or "",
+        postal=doc.get("postal_code") or "",
+        notes=doc.get("notes") or doc.get("message") or "",
+        tenant_id=tid,
+        source="web_quote_scoopit",
+        kind="residential",
+    )
+
     await db.demo_requests.insert_one(doc)
     doc.pop("_id", None)
     return {"ok": True, "id": doc["id"]}

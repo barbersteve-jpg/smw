@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from core.state import db
 from core.security import get_current_user
 from core.email_branding import _send_customer_email, _send_owner_email
+from core.customers import ensure_customer_for_lead
 from notifications import send_sms_safe
 from tenant import DEFAULT_TENANT_ID
 
@@ -38,54 +39,21 @@ async def _ensure_customer_for_phone_quote(
     tenant_id: str,
     owner_id: str,
 ) -> str:
-    """Make sure every phone-quote lead is tied to a real Customer record.
-
-    1. If the rep picked an existing customer (customer_id present), return it.
-    2. Else try to match by phone/email within the same tenant to avoid dupes.
-    3. Else create a fresh Customer with the full info captured on the call.
-    Returns the resolved customer_id (always non-empty on success).
-    """
-    if customer_id:
-        return customer_id
-    # De-dupe: same tenant + same phone (normalised) or same email.
-    phone_norm = "".join(ch for ch in (phone or "") if ch.isdigit())
-    candidates_q = {"tenant_id": tenant_id, "owner_id": owner_id}
-    or_clauses = []
-    if phone_norm:
-        or_clauses.append({"phone": {"$regex": phone_norm}})
-    if email:
-        or_clauses.append({"email": email})
-    if or_clauses:
-        candidates_q["$or"] = or_clauses
-        existing = await db.customers.find_one(candidates_q, {"_id": 0})
-        if existing and existing.get("id"):
-            return existing["id"]
-    # Create a brand-new Customer.
-    new_id = str(uuid.uuid4())
-    doc = {
-        "id": new_id,
-        "name": name or (email or phone or "Unknown"),
-        "email": email or "",
-        "phone": phone or "",
-        "address": ", ".join([p for p in [street, city, postal] if p]),
-        "billing_address": {
-            "street": street or "",
-            "city": city or "",
-            "province": "ON",
-            "postal_code": postal or "",
-        },
-        "service_addresses": [],
-        "additional_contacts": [],
-        "kind": "residential",
-        "business_name": "",
-        "notes": notes or "",
-        "tenant_id": tenant_id,
-        "owner_id": owner_id,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "source": "phone_quote",
-    }
-    await db.customers.insert_one(doc)
-    return new_id
+    """Thin wrapper kept for backward-compatibility; delegates to the shared
+    `ensure_customer_for_lead` helper now used across all quote intake paths."""
+    return await ensure_customer_for_lead(
+        customer_id=customer_id,
+        name=name,
+        email=email,
+        phone=phone,
+        street=street,
+        city=city,
+        postal=postal,
+        notes=notes,
+        tenant_id=tenant_id,
+        owner_id=owner_id,
+        source="phone_quote",
+    )
 
 
 router = APIRouter()
