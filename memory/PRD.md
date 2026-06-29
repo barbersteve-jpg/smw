@@ -5,6 +5,12 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-06-29)
+- **Bug fix: `/dashboard/forms` was empty on the Scoop It workspace.** The Forms screen previously called the tenant-scoped `GET /api/customers`, so when the admin's active workspace was Scoop It (zero fleet/commercial customers) the table read "No customers yet" even though SMW had 1369 fleet customers under the same owner. Fixed by:
+  - **New endpoint `GET /api/customers/all-tenants`** — owner-scoped, returns customers across every tenant in `user.tenant_ids`, each decorated with `tenant_name` + `tenant_brand_color`.
+  - `Forms.jsx` now calls that endpoint and renders a brand-colored tenant chip next to each customer name, so a SMW fleet customer is clearly labeled even when surfacing it from the Scoop It workspace.
+  - Verified by `testing_agent_v3_fork` (iteration_18): 7/7 new backend tests pass + full 9/9 prior auto-customer-link regression pass + Playwright frontend flow confirms 1370 fleet/commercial rows render while workspace is Scoop It, each with the SIMCOE MOBILE WASH chip.
+
 ## Latest changes (2026-06-28)
 - **Auto-create Customer record + link customer_id everywhere a lead is born.** Every lead intake path (admin Phone Quote SMW/Scoopit + public Quote wizard residential/commercial + public Scoop It demo-request) now produces a real Customer record stamped with `source: web_quote_residential | web_quote_commercial | web_quote_scoopit | phone_quote`, with the resolved `customer_id` written onto the lead doc AND propagated into any auto-generated Estimate. Shared helper: `backend/core/customers.py`:`ensure_customer_for_lead(...)`.
   - **Dedupe by email** (case-insensitive) → reuse existing customer.
