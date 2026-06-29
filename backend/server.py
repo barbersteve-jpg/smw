@@ -135,6 +135,28 @@ async def list_customers(user: dict = Depends(get_current_user)):
     return docs
 
 
+@api.get("/customers/all-tenants")
+async def list_customers_all_tenants(user: dict = Depends(get_current_user)):
+    """Customers across every tenant this user owns, decorated with tenant
+    name + brand color. Used by surfaces that need to span workspaces — e.g.
+    the Forms screen, where fleet/commercial customers live in SMW but the
+    admin may be on the Scoop It workspace."""
+    allowed = user.get("tenant_ids") or [DEFAULT_TENANT_ID]
+    docs = await db.customers.find(
+        {"owner_id": user["id"], "tenant_id": {"$in": allowed}},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(20000)
+    tenants = await db.tenants.find({"id": {"$in": allowed}}, {"_id": 0}).to_list(20)
+    tmap = {t["id"]: t for t in tenants}
+    default_color = "#FF6611"
+    for c in docs:
+        tid = c.get("tenant_id") or DEFAULT_TENANT_ID
+        t = tmap.get(tid) or {}
+        c["tenant_name"] = t.get("name") or t.get("business_name") or tid
+        c["tenant_brand_color"] = t.get("brand_color") or default_color
+    return docs
+
+
 @api.get("/customers/{customer_id}")
 async def get_customer(customer_id: str, user: dict = Depends(get_current_user)):
     """Customer profile fetch. Scoped by the tenants this user has access to

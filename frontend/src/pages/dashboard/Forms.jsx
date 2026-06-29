@@ -254,8 +254,11 @@ export default function Forms() {
   const reload = async () => {
     setLoading(true);
     try {
+      // Forms is workspace-agnostic: fleet/commercial customers may live under
+      // SMW even when the admin is on the Scoop It workspace, so we pull across
+      // every tenant the user owns and just show a tenant chip per row.
       const [{ data: cs }, { data: subs }] = await Promise.all([
-        api.get("/customers"),
+        api.get("/customers/all-tenants"),
         api.get("/form-submissions"),
       ]);
       setCustomers(cs);
@@ -396,7 +399,14 @@ export default function Forms() {
               ) : visibleCustomers.map((c) => (
                 <tr key={c.id} className="border-t border-firefox-deep/10" data-testid={`customer-row-${c.id}`}>
                   <td className="p-4">
-                    <Link to={`/dashboard/customers/${c.id}`} className="font-semibold text-firefox-deep hover:underline decoration-firefox-orange/60" data-testid={`forms-customer-link-${c.id}`}>{c.name}</Link>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Link to={`/dashboard/customers/${c.id}`} className="font-semibold text-firefox-deep hover:underline decoration-firefox-orange/60" data-testid={`forms-customer-link-${c.id}`}>{c.name}</Link>
+                      {c.tenant_name && (
+                        <span className="text-[10px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded" style={{ background: (c.tenant_brand_color || "#FF6611") + "20", color: c.tenant_brand_color || "#FF6611" }}>
+                          {c.tenant_name}
+                        </span>
+                      )}
+                    </div>
                     <div className="text-xs text-firefox-deep/55">{c.email || c.phone || ""}</div>
                   </td>
                   <td className="p-4">
