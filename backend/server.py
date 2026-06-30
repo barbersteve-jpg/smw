@@ -1728,7 +1728,7 @@ async def convert_estimate_to_invoice(eid: str, background: BackgroundTasks, use
         "customer_email": snap.get("email") or "",
         "customer_phone": snap.get("phone") or "",
         "lead_id": est.get("lead_id") or "",
-        "job_id": "",
+        "job_id": "",  # back-filled below from any work order created off this estimate
         "estimate_id": eid,
         "amount": float(est.get("grand_total") or 0),
         "currency": est.get("currency") or "CAD",
@@ -1739,6 +1739,14 @@ async def convert_estimate_to_invoice(eid: str, background: BackgroundTasks, use
         "notes": f"Converted from estimate {est.get('estimate_no','')}",
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    # If a work order was created off this estimate, link it so the invoice PDF
+    # surfaces the WO# cross-reference automatically.
+    linked_job = await db.jobs.find_one(
+        {"estimate_id": eid, "parent_job_id": None},
+        {"_id": 0, "id": 1},
+    )
+    if linked_job and linked_job.get("id"):
+        invoice["job_id"] = linked_job["id"]
     await db.invoices.insert_one(invoice)
     invoice.pop("_id", None)
     # Stamp linkage + flip estimate to 'converted'
