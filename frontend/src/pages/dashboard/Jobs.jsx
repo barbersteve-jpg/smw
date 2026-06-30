@@ -260,11 +260,11 @@ export default function Jobs() {
                   aria-label="Select all work orders"
                 />
               </th>
-              <th className="p-4">Title</th><th className="p-4">Customer</th><th className="p-4">Scheduled</th><th className="p-4">Staff</th><th className="p-4">Recurrence</th><th className="p-4">Price</th><th className="p-4">Status</th><th className="p-4 w-28"></th>
+              <th className="p-4">WO#</th><th className="p-4">Title</th><th className="p-4">Customer</th><th className="p-4">Scheduled</th><th className="p-4">Staff</th><th className="p-4">Recurrence</th><th className="p-4">Price</th><th className="p-4">Status</th><th className="p-4 w-28"></th>
             </tr>
           </thead>
           <tbody>
-            {visible.length === 0 ? <tr><td colSpan={9} className="p-8 text-center text-firefox-deep/55">No work orders yet.</td></tr> :
+            {visible.length === 0 ? <tr><td colSpan={10} className="p-8 text-center text-firefox-deep/55">No work orders yet.</td></tr> :
               visible.map((j) => {
                 const occ = childrenByParent[j.id] || [];
                 const checked = sel.isSelected(j.id);
@@ -279,6 +279,9 @@ export default function Jobs() {
                         data-testid={`jobs-select-${j.id}`}
                         aria-label={`Select work order ${j.title}`}
                       />
+                    </td>
+                    <td className="p-4 font-mono text-xs text-firefox-deep/75" data-testid={`job-wo-${j.id}`}>
+                      {j.work_order_no || <span className="text-firefox-deep/35">—</span>}
                     </td>
                     <td className="p-4 font-semibold text-firefox-deep">
                       {j.parent_job_id && <span className="text-firefox-deep/40 mr-1">↳</span>}

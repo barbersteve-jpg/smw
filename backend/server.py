@@ -781,6 +781,7 @@ async def create_job(body: JobIn, notify: bool = True, user: dict = Depends(get_
     doc["tenant_id"] = user.get("active_tenant_id") or DEFAULT_TENANT_ID
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
     doc["parent_job_id"] = None
+    doc["work_order_no"] = await _next_work_order_no(doc["tenant_id"])
     await db.jobs.insert_one(doc)
     # Expand recurrence
     children = _expand_recurrence(doc)
@@ -789,6 +790,7 @@ async def create_job(body: JobIn, notify: bool = True, user: dict = Depends(get_
             c["owner_id"] = user["id"]
             c["tenant_id"] = doc["tenant_id"]
             c["created_at"] = datetime.now(timezone.utc).isoformat()
+            c["work_order_no"] = doc["work_order_no"]  # children share parent's WO#
         await db.jobs.insert_many(children)
     doc.pop("_id", None)
     # Notify the customer if this job was created with a scheduled date.
@@ -822,6 +824,7 @@ async def update_job(job_id: str, body: JobIn, notify: bool = True, user: dict =
                 c["owner_id"] = user["id"]
                 c["tenant_id"] = updated.get("tenant_id") or DEFAULT_TENANT_ID
                 c["created_at"] = datetime.now(timezone.utc).isoformat()
+                c["work_order_no"] = updated.get("work_order_no") or ""
             await db.jobs.insert_many(children)
 
     # ---- Customer notifications on key transitions ----
@@ -897,6 +900,7 @@ async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: 
         "parent_job_id": None,
         "created_at": now.isoformat(),
     }
+    job["work_order_no"] = await _next_work_order_no(job["tenant_id"])
     await db.jobs.insert_one(job)
     job.pop("_id", None)
     # Expand recurrence (e.g. "weekly for 6 months" → up to 26 child occurrences)
@@ -906,6 +910,7 @@ async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: 
             c["owner_id"] = owner_id
             c["tenant_id"] = job.get("tenant_id") or DEFAULT_TENANT_ID
             c["created_at"] = datetime.now(timezone.utc).isoformat()
+            c["work_order_no"] = job["work_order_no"]
         await db.jobs.insert_many(children)
         job["children_created"] = len(children)
     # Notify the customer if the lead came in with contact details and a date.
@@ -947,6 +952,7 @@ async def _create_work_order_from_estimate(est: dict) -> Optional[dict]:
         "parent_job_id": None,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    job["work_order_no"] = await _next_work_order_no(job["tenant_id"])
     await db.jobs.insert_one(job)
     job.pop("_id", None)
     return job
@@ -988,20 +994,45 @@ async def list_quotes_deprecated(user: dict = Depends(get_current_user)):
 
 
 # ---------------------------- Invoices ----------------------------
+async def _tenant_starting_floor(tenant_id: str, kind: str, fallback: int) -> int:
+    """Return the admin-configured starting number for (tenant, kind), else fallback.
+    `kind` is one of: estimate | work_order | invoice."""
+    t = await db.tenants.find_one({"id": tenant_id or DEFAULT_TENANT_ID}, {"_id": 0, "starting_numbers": 1})
+    sn = (t or {}).get("starting_numbers") or {}
+    try:
+        v = int(sn.get(kind) or 0)
+        return v if v > 0 else fallback
+    except Exception:
+        return fallback
+
+
+async def _max_trailing_int(collection, field: str, tenant_id: str, prefix_regex: str) -> int:
+    """Return the largest trailing integer of `field` across docs in `collection`
+    that match `prefix_regex` for this tenant. Returns 0 if none."""
+    pipeline = [
+        {"$match": {"tenant_id": tenant_id, field: {"$regex": prefix_regex}}},
+        {"$project": {"n": {"$toInt": {"$arrayElemAt": [{"$split": ["$" + field, "-"]}, -1]}}}},
+        {"$sort": {"n": -1}},
+        {"$limit": 1},
+    ]
+    try:
+        res = await collection.aggregate(pipeline).to_list(1)
+        return int(res[0]["n"]) if res else 0
+    except Exception:
+        return 0
+
+
 async def _next_invoice_no(tenant_id: str = DEFAULT_TENANT_ID) -> str:
     """Generate the next human-friendly invoice number ({TENANT}-YYYY-####).
-    Sequence is per-tenant so each company has its own numbering."""
+    Sequence is per-tenant so each company has its own numbering. Honors the
+    admin-set `starting_numbers.invoice` floor (e.g. starting at 1500 for a
+    company migrating from prior tooling)."""
+    tid = tenant_id or DEFAULT_TENANT_ID
     year = datetime.now(timezone.utc).year
-    prefix = f"{(tenant_id or DEFAULT_TENANT_ID).upper()}-{year}-"
-    last = await db.invoices.find(
-        {"invoice_no": {"$regex": f"^{prefix}"}, "tenant_id": tenant_id}
-    ).sort("invoice_no", -1).limit(1).to_list(1)
-    n = 1
-    if last:
-        try:
-            n = int(last[0]["invoice_no"].split("-")[-1]) + 1
-        except Exception:
-            n = 1
+    prefix = f"{tid.upper()}-{year}-"
+    floor = await _tenant_starting_floor(tid, "invoice", 1)
+    last_n = await _max_trailing_int(db.invoices, "invoice_no", tid, f"^{prefix}")
+    n = max(floor, last_n + 1)
     return f"{prefix}{n:04d}"
 
 
@@ -1247,17 +1278,22 @@ async def request_lead_payment(lead_id: str, body: PaymentRequestIn, background:
 # ---------------------------- Items catalog ----------------------------
 # ---------------------------- Estimates ----------------------------
 async def _next_estimate_no(tenant_id: str = DEFAULT_TENANT_ID) -> str:
-    """Sequential EST-#### per tenant."""
-    last = await db.estimates.find(
-        {"estimate_no": {"$regex": r"^EST-\d+$"}, "tenant_id": tenant_id}
-    ).sort("estimate_no", -1).limit(1).to_list(1)
-    n = 2470  # start in the same range as the user's prior tool for continuity
-    if last:
-        try:
-            n = max(n, int(last[0]["estimate_no"].split("-")[1]) + 1)
-        except Exception:
-            pass
+    """Sequential EST-#### per tenant. Honors `starting_numbers.estimate` floor
+    so a new company can boot at EST-5000 (e.g. continuing prior tool numbering)."""
+    tid = tenant_id or DEFAULT_TENANT_ID
+    floor = await _tenant_starting_floor(tid, "estimate", 2470)
+    last_n = await _max_trailing_int(db.estimates, "estimate_no", tid, r"^EST-\d+$")
+    n = max(floor, last_n + 1)
     return f"EST-{n}"
+
+
+async def _next_work_order_no(tenant_id: str = DEFAULT_TENANT_ID) -> str:
+    """Sequential WO-#### per tenant for job/work-order numbering."""
+    tid = tenant_id or DEFAULT_TENANT_ID
+    floor = await _tenant_starting_floor(tid, "work_order", 1000)
+    last_n = await _max_trailing_int(db.jobs, "work_order_no", tid, r"^WO-\d+$")
+    n = max(floor, last_n + 1)
+    return f"WO-{n}"
 
 
 def _compute_estimate_totals(line_items: List[Dict[str, Any]], adjustment: float, markup_percent: float) -> Dict[str, float]:

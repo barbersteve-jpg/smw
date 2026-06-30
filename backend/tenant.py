@@ -160,6 +160,33 @@ async def render_branding(db, tenant_id: Optional[str] = None) -> dict:
     }
 
 
+async def _starting_number_validation_max(db, tenant_id: str) -> dict:
+    """Return the current highest trailing integer used in each numbered
+    collection for this tenant, used to validate admin-set starting floors.
+
+    Returns: {"estimate": int, "work_order": int, "invoice": int}
+    Each value is 0 if no records exist for that kind.
+    """
+    async def _max(collection, field: str, regex: str) -> int:
+        pipeline = [
+            {"$match": {"tenant_id": tenant_id, field: {"$regex": regex}}},
+            {"$project": {"n": {"$toInt": {"$arrayElemAt": [{"$split": ["$" + field, "-"]}, -1]}}}},
+            {"$sort": {"n": -1}},
+            {"$limit": 1},
+        ]
+        try:
+            res = await collection.aggregate(pipeline).to_list(1)
+            return int(res[0]["n"]) if res else 0
+        except Exception:
+            return 0
+
+    return {
+        "estimate": await _max(db.estimates, "estimate_no", r"^EST-\d+$"),
+        "work_order": await _max(db.jobs, "work_order_no", r"^WO-\d+$"),
+        "invoice": await _max(db.invoices, "invoice_no", r"^[A-Z0-9]+-\d{4}-\d+$"),
+    }
+
+
 # ----------------------------- routes -------------------------------------
 def register_routes(api, get_current_user, require_admin, db, on_tenant_changed=None) -> None:  # noqa: ANN001
     """Mount /api/tenants endpoints. Tenant switching is read-only in Phase 1.
@@ -189,6 +216,19 @@ def register_routes(api, get_current_user, require_admin, db, on_tenant_changed=
         t = await get_active_tenant(db, user)
         return t
 
+    @router.get("/{tenant_id}/number-state")
+    async def number_state(tenant_id: str, user: dict = Depends(require_admin)):
+        """Return current highest issued numbers + configured starting floors
+        so the Settings UI can validate/inform the admin."""
+        t = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "starting_numbers": 1})
+        if t is None:
+            raise HTTPException(status_code=404, detail="Tenant not found")
+        max_state = await _starting_number_validation_max(db, tenant_id)
+        return {
+            "current_max": max_state,
+            "starting_numbers": t.get("starting_numbers") or {},
+        }
+
     @router.post("")
     async def create_tenant(payload: dict, user: dict = Depends(require_admin)):
         slug = (payload.get("slug") or "").strip().lower().replace(" ", "-")
@@ -197,6 +237,20 @@ def register_routes(api, get_current_user, require_admin, db, on_tenant_changed=
             raise HTTPException(status_code=400, detail="slug and name are required")
         if await db.tenants.find_one({"id": slug}):
             raise HTTPException(status_code=409, detail=f"Tenant '{slug}' already exists")
+        # Sanitize starting_numbers — only accept positive ints
+        sn_in = payload.get("starting_numbers") or {}
+        sn_clean: dict = {}
+        for k in ("estimate", "work_order", "invoice"):
+            v = sn_in.get(k)
+            if v in (None, ""):
+                continue
+            try:
+                iv = int(v)
+                if iv > 0:
+                    sn_clean[k] = iv
+            except (TypeError, ValueError):
+                continue
+        payload = {**payload, "starting_numbers": sn_clean}
         doc = {
             **DEFAULT_SMW_TENANT,
             **payload,
@@ -221,10 +275,43 @@ def register_routes(api, get_current_user, require_admin, db, on_tenant_changed=
             "name", "business_name", "tagline", "brand_color", "brand_color_secondary",
             "logo_url", "phone", "phone_e164", "email", "address_l1", "address_l2",
             "website", "serving_since", "hst_number", "currency", "integrations",
+            "starting_numbers",
         }
         update = {k: v for k, v in payload.items() if k in allowed_keys}
         if not update:
             raise HTTPException(status_code=400, detail="No editable fields in payload")
+
+        # Validate starting_numbers: each value must be strictly greater than the
+        # current highest existing number for that (tenant, kind), otherwise the
+        # generator would produce duplicates or go backwards.
+        if "starting_numbers" in update:
+            sn = update["starting_numbers"] or {}
+            if not isinstance(sn, dict):
+                raise HTTPException(status_code=400, detail="starting_numbers must be an object")
+            existing_max = await _starting_number_validation_max(db, tenant_id)
+            cleaned: dict = {}
+            for kind, label, max_key in (
+                ("estimate", "estimate", "estimate"),
+                ("work_order", "work order", "work_order"),
+                ("invoice", "invoice", "invoice"),
+            ):
+                if kind not in sn or sn[kind] in (None, ""):
+                    continue
+                try:
+                    val = int(sn[kind])
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=400, detail=f"Starting {label} number must be a whole number")
+                if val <= 0:
+                    raise HTTPException(status_code=400, detail=f"Starting {label} number must be positive")
+                cur_max = int(existing_max.get(max_key) or 0)
+                if cur_max and val <= cur_max:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Starting {label} number must be greater than the highest existing number ({cur_max}) for this company",
+                    )
+                cleaned[kind] = val
+            update["starting_numbers"] = cleaned
+
         res = await db.tenants.update_one({"id": tenant_id}, {"$set": update})
         if res.matched_count == 0:
             raise HTTPException(status_code=404, detail="Tenant not found")

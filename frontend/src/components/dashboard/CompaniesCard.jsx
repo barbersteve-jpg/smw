@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useTenant } from "@/context/TenantContext";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Building2, Plus, Loader2, Save, X } from "lucide-react";
+import { Building2, Plus, Loader2, Save, X, Hash } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 const EMPTY_TENANT = {
@@ -22,6 +22,7 @@ const EMPTY_TENANT = {
   serving_since: "",
   hst_number: "",
   currency: "CAD",
+  starting_numbers: { estimate: "", work_order: "", invoice: "" },
 };
 
 export default function CompaniesCard() {
@@ -31,6 +32,7 @@ export default function CompaniesCard() {
   const [addOpen, setAddOpen] = useState(false);
   const [newCo, setNewCo] = useState(EMPTY_TENANT);
   const [searchParams, setSearchParams] = useSearchParams();
+  const [numberState, setNumberState] = useState({ current_max: {}, starting_numbers: {} });
 
   // Open add-company modal when sidebar clicks "+ Add new company"
   useEffect(() => {
@@ -43,19 +45,50 @@ export default function CompaniesCard() {
   }, [searchParams, setSearchParams]);
 
   useEffect(() => {
-    if (activeTenant) setEditing({ ...activeTenant });
-  }, [activeTenant?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (activeTenant) {
+      setEditing({
+        ...activeTenant,
+        starting_numbers: {
+          estimate: activeTenant.starting_numbers?.estimate ?? "",
+          work_order: activeTenant.starting_numbers?.work_order ?? "",
+          invoice: activeTenant.starting_numbers?.invoice ?? "",
+        },
+      });
+      // Pull current highest issued numbers for help text + client-side warning
+      api.get(`/tenants/${activeTenant.id}/number-state`)
+        .then((r) => setNumberState(r.data || { current_max: {}, starting_numbers: {} }))
+        .catch(() => setNumberState({ current_max: {}, starting_numbers: {} }));
+    }
+  }, [activeTenant?.id]);
 
   const set = (k, v) => setEditing((s) => ({ ...s, [k]: v }));
+  const setStart = (k, v) =>
+    setEditing((s) => ({
+      ...s,
+      starting_numbers: { ...(s.starting_numbers || {}), [k]: v.replace(/[^0-9]/g, "") },
+    }));
 
   const saveActive = async () => {
     if (!editing) return;
+    // Build starting_numbers payload — only send fields the admin actually typed
+    const sn = {};
+    for (const k of ["estimate", "work_order", "invoice"]) {
+      const v = editing.starting_numbers?.[k];
+      if (v !== "" && v !== null && v !== undefined) sn[k] = Number(v);
+    }
     setSaving(true);
     try {
-      const { logo_url, ...rest } = editing;
-      await api.put(`/tenants/${editing.id}`, { ...rest, logo_url });
+      const { logo_url, starting_numbers: _sn, ...rest } = editing;
+      await api.put(`/tenants/${editing.id}`, {
+        ...rest,
+        logo_url,
+        starting_numbers: sn,
+      });
       toast.success(`Saved ${editing.name}`);
       await reload();
+      // Refresh max state so help text stays accurate
+      const r = await api.get(`/tenants/${editing.id}/number-state`);
+      setNumberState(r.data || { current_max: {}, starting_numbers: {} });
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || "Could not save");
     } finally {
@@ -70,10 +103,16 @@ export default function CompaniesCard() {
     }
     setSaving(true);
     try {
+      const sn = {};
+      for (const k of ["estimate", "work_order", "invoice"]) {
+        const v = newCo.starting_numbers?.[k];
+        if (v !== "" && v !== null && v !== undefined) sn[k] = Number(v);
+      }
       const { data } = await api.post("/tenants", {
         ...newCo,
         slug: newCo.slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-"),
         business_name: newCo.business_name || newCo.name,
+        starting_numbers: sn,
       });
       toast.success(`Created ${data.name}`);
       setAddOpen(false);
@@ -152,6 +191,44 @@ export default function CompaniesCard() {
         <TenantField label="Currency" value={editing.currency} onChange={(v) => set("currency", v.toUpperCase())} testId="t-currency" />
       </div>
 
+      {/* Document numbering — per-company starting floors for EST / WO / INV */}
+      <div className="mt-7 rounded-lg border border-firefox-deep/10 bg-firefox-deep/[0.02] p-4" data-testid="numbering-card">
+        <div className="flex items-center gap-2 mb-1">
+          <Hash size={14} className="text-firefox-orange" />
+          <h4 className="font-display font-bold text-sm text-firefox-deep">Document numbering</h4>
+        </div>
+        <p className="text-xs text-firefox-deep/60 mb-3">
+          Set the starting number for new estimates, work orders and invoices for this company.
+          Numbers increment by 1 after that. New values must be higher than the highest number already issued.
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <StartingNumberField
+            label="Starting estimate #"
+            prefix="EST-"
+            value={editing.starting_numbers?.estimate ?? ""}
+            currentMax={numberState.current_max?.estimate || 0}
+            onChange={(v) => setStart("estimate", v)}
+            testId="t-start-estimate"
+          />
+          <StartingNumberField
+            label="Starting work order #"
+            prefix="WO-"
+            value={editing.starting_numbers?.work_order ?? ""}
+            currentMax={numberState.current_max?.work_order || 0}
+            onChange={(v) => setStart("work_order", v)}
+            testId="t-start-work-order"
+          />
+          <StartingNumberField
+            label="Starting invoice #"
+            prefix={`${(editing.id || "").toUpperCase()}-YYYY-`}
+            value={editing.starting_numbers?.invoice ?? ""}
+            currentMax={numberState.current_max?.invoice || 0}
+            onChange={(v) => setStart("invoice", v)}
+            testId="t-start-invoice"
+          />
+        </div>
+      </div>
+
       <div className="mt-5 flex items-center gap-3">
         <button
           onClick={saveActive}
@@ -184,6 +261,46 @@ export default function CompaniesCard() {
             <TenantField label="Address line 1" value={newCo.address_l1} onChange={(v) => setNewCo((s) => ({ ...s, address_l1: v }))} testId="new-addr1" />
             <TenantField label="Brand color" value={newCo.brand_color} onChange={(v) => setNewCo((s) => ({ ...s, brand_color: v }))} testId="new-color" />
           </div>
+
+          {/* Starting numbers — optional. Defaults: EST-2470, WO-1000, INV-0001 */}
+          <div className="mt-4 rounded-lg border border-firefox-deep/10 bg-firefox-deep/[0.02] p-3">
+            <div className="flex items-center gap-2 mb-1">
+              <Hash size={13} className="text-firefox-orange" />
+              <h5 className="font-display font-bold text-xs text-firefox-deep">Starting numbers (optional)</h5>
+            </div>
+            <p className="text-[11px] text-firefox-deep/55 mb-2">
+              Leave blank to start at the defaults (EST-2470, WO-1000, invoice 0001). Each company has independent counters.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <StartingNumberField
+                label="Estimate"
+                prefix="EST-"
+                value={newCo.starting_numbers?.estimate ?? ""}
+                currentMax={0}
+                onChange={(v) => setNewCo((s) => ({ ...s, starting_numbers: { ...(s.starting_numbers || {}), estimate: v.replace(/[^0-9]/g, "") } }))}
+                testId="new-start-estimate"
+                compact
+              />
+              <StartingNumberField
+                label="Work order"
+                prefix="WO-"
+                value={newCo.starting_numbers?.work_order ?? ""}
+                currentMax={0}
+                onChange={(v) => setNewCo((s) => ({ ...s, starting_numbers: { ...(s.starting_numbers || {}), work_order: v.replace(/[^0-9]/g, "") } }))}
+                testId="new-start-work-order"
+                compact
+              />
+              <StartingNumberField
+                label="Invoice"
+                prefix={`${(newCo.slug || "TENANT").toUpperCase()}-YYYY-`}
+                value={newCo.starting_numbers?.invoice ?? ""}
+                currentMax={0}
+                onChange={(v) => setNewCo((s) => ({ ...s, starting_numbers: { ...(s.starting_numbers || {}), invoice: v.replace(/[^0-9]/g, "") } }))}
+                testId="new-start-invoice"
+                compact
+              />
+            </div>
+          </div>
           <div className="flex justify-end gap-2 mt-4">
             <button onClick={() => setAddOpen(false)} className="px-4 py-2 rounded-md font-bold text-sm bg-firefox-deep/[0.05] text-firefox-deep/75">Cancel</button>
             <button
@@ -213,6 +330,38 @@ function TenantField({ label, value, onChange, placeholder, testId }) {
         placeholder={placeholder || ""}
         className="block mt-1 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 text-firefox-deep font-mono normal-case tracking-normal"
       />
+    </label>
+  );
+}
+
+function StartingNumberField({ label, prefix, value, currentMax, onChange, testId, compact }) {
+  const n = Number(value);
+  const hasValue = value !== "" && value !== null && value !== undefined && !Number.isNaN(n);
+  const tooLow = hasValue && currentMax > 0 && n <= currentMax;
+  return (
+    <label className={`text-xs font-bold uppercase tracking-widest text-firefox-deep/55 block`}>
+      {label}
+      <div className={`mt-1 flex items-stretch rounded-md border ${tooLow ? "border-red-400" : "border-firefox-deep/15"} overflow-hidden bg-white`}>
+        <span className="px-2.5 flex items-center text-[11px] font-mono text-firefox-deep/55 bg-firefox-deep/[0.04] border-r border-firefox-deep/10">{prefix}</span>
+        <input
+          data-testid={testId}
+          inputMode="numeric"
+          pattern="[0-9]*"
+          value={value || ""}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={currentMax > 0 ? `> ${currentMax}` : "—"}
+          className={`flex-1 px-2.5 ${compact ? "py-1.5" : "py-2.5"} text-firefox-deep font-mono normal-case tracking-normal outline-none`}
+        />
+      </div>
+      {tooLow ? (
+        <span className="block mt-1 text-[10px] font-bold tracking-normal normal-case text-red-600">
+          Must be higher than the current highest ({currentMax})
+        </span>
+      ) : currentMax > 0 ? (
+        <span className="block mt-1 text-[10px] font-medium tracking-normal normal-case text-firefox-deep/45">
+          Current highest issued: {prefix}{currentMax}
+        </span>
+      ) : null}
     </label>
   );
 }
