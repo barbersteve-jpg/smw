@@ -3405,6 +3405,6 @@ async def _send_invoice_payment_reminder(invoice: dict, *, stage_days: int) -> N
             + (f"Pay here: {pay_url}" if pay_url else "Please reach out to settle up.")
         )
         try:
-            await asyncio.get_event_loop().run_in_executor(None, send_sms_safe, invoice["customer_phone"], msg)
+            await asyncio.get_running_loop().run_in_executor(None, send_sms_safe, invoice["customer_phone"], msg)
         except Exception as e:
             logging.warning(f"Reminder SMS send failed: {e}")
