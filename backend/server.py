@@ -1692,6 +1692,142 @@ async def get_public_estimate_pdf(eid: str, token: str):
     )
 
 
+# ---------------------------------------------------------------------------
+# Doc view tracking (estimates + invoices) — "did the customer open the link?"
+# ---------------------------------------------------------------------------
+
+_DEVICE_HINTS = (
+    ("iPhone", "iPhone"), ("iPad", "iPad"), ("iPod", "iPod"),
+    ("Android", "Android"), ("Windows", "Windows"), ("Macintosh", "Mac"),
+    ("Linux", "Linux"), ("CrOS", "Chrome OS"),
+)
+_BROWSER_HINTS = (
+    ("Edg/", "Edge"), ("OPR/", "Opera"), ("Chrome/", "Chrome"),
+    ("Firefox/", "Firefox"), ("Safari/", "Safari"),
+)
+
+
+def _parse_ua(ua: str) -> dict:
+    """Lightweight UA parser — returns {device, browser, label}.
+    Avoids pulling in a UA-parsing library; the data is informational only
+    (it's shown verbatim in the admin estimate timeline)."""
+    ua = (ua or "")[:400]
+    device = next((label for needle, label in _DEVICE_HINTS if needle in ua), "Unknown")
+    browser = next((label for needle, label in _BROWSER_HINTS if needle in ua), "Browser")
+    if device == "Macintosh" and "Mobile" in ua:
+        device = "iOS"
+    return {"device": device, "browser": browser, "label": f"{device} · {browser}"}
+
+
+@api.post("/public/views")
+async def record_public_view(req: Request, body: dict, background: BackgroundTasks):
+    """Record a single public view of an estimate or invoice. Called fire-and-forget
+    from the public approval / pay page on mount. Per privacy rules (user choice 5b)
+    we DO NOT store IPs — only a coarse device/browser label and timestamp.
+
+    Body: {doc_type: 'estimate'|'invoice', doc_id: str, token: str}
+    Returns: {ok, first_view, view_count}
+    """
+    doc_type = (body or {}).get("doc_type")
+    doc_id = (body or {}).get("doc_id")
+    token = (body or {}).get("token")
+    if doc_type not in ("estimate", "invoice") or not doc_id or not token:
+        raise HTTPException(status_code=400, detail="Invalid view payload")
+
+    collection = db.estimates if doc_type == "estimate" else db.invoices
+    doc = await collection.find_one({"id": doc_id}, {"_id": 0})
+    if not doc or doc.get("public_token") != token:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    ua_str = req.headers.get("user-agent", "") if req else ""
+    ua = _parse_ua(ua_str)
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+
+    # Treat repeat loads within 10 minutes as a single session (user choice 1b/c
+    # blend — we always record a row, but the *count* is the de-duplicated value).
+    last_view = await db.doc_views.find_one(
+        {"doc_type": doc_type, "doc_id": doc_id, "device": ua["device"], "browser": ua["browser"]},
+        sort=[("viewed_at", -1)],
+    )
+    is_dedup_session = False
+    if last_view:
+        try:
+            last_dt = datetime.fromisoformat(str(last_view["viewed_at"]).replace("Z", "+00:00"))
+            if (now - last_dt).total_seconds() < 600:
+                is_dedup_session = True
+        except Exception:
+            pass
+
+    view_row = {
+        "id": str(uuid.uuid4()),
+        "doc_type": doc_type,
+        "doc_id": doc_id,
+        "tenant_id": doc.get("tenant_id") or DEFAULT_TENANT_ID,
+        "owner_id": doc.get("owner_id"),
+        "device": ua["device"],
+        "browser": ua["browser"],
+        "ua": ua_str[:400],
+        "viewed_at": now_iso,
+        "dedup_session": is_dedup_session,
+    }
+    await db.doc_views.insert_one(view_row)
+
+    inc = 0 if is_dedup_session else 1
+    update: dict = {"$inc": {"view_count": inc}, "$set": {"last_viewed_at": now_iso}}
+    if not doc.get("first_viewed_at"):
+        update["$set"]["first_viewed_at"] = now_iso  # noqa: E501
+    await collection.update_one({"id": doc_id}, update)
+
+    fresh = await collection.find_one({"id": doc_id}, {"_id": 0, "view_count": 1, "first_viewed_at": 1, "estimate_no": 1, "invoice_no": 1, "customer_snapshot": 1, "customer_name": 1, "grand_total": 1, "amount": 1, "tenant_id": 1})
+    is_first_view = (not doc.get("first_viewed_at")) and (not is_dedup_session)
+
+    # Notify the owner (per user choice 3b — email only) on first ever view
+    if is_first_view:
+        no = fresh.get("estimate_no") or fresh.get("invoice_no") or doc_id[:8]
+        amt = fresh.get("grand_total") if doc_type == "estimate" else fresh.get("amount")
+        cust = (fresh.get("customer_snapshot") or {}).get("name") or fresh.get("customer_name") or "Customer"
+        kind = "Estimate" if doc_type == "estimate" else "Invoice"
+        background.add_task(
+            _send_owner_email,
+            f"{kind} {no} viewed by {cust}",
+            (
+                "<div style='font-family:Arial,sans-serif;color:#0A192F'>"
+                f"<h2 style='color:#FF7139;margin:0 0 8px'>{cust} just opened {kind.lower()} {no}</h2>"
+                + (f"<p>Value: <strong>${float(amt or 0):,.2f}</strong></p>" if amt else "")
+                + f"<p style='color:#6B7280;font-size:13px'>Device: {ua['label']} · {now.strftime('%a %b %d, %I:%M %p UTC')}</p>"
+                + "<p style='color:#6B7280;font-size:12px;margin-top:18px'>This is a one-time notice — you won't get another email for repeat views of this document.</p>"
+                + "</div>"
+            ),
+        )
+
+    return {"ok": True, "first_view": is_first_view, "view_count": (fresh.get("view_count") or 0)}
+
+
+@api.get("/estimates/{eid}/views")
+async def list_estimate_views(eid: str, user: dict = Depends(get_current_user)):
+    """Chronological view history for the admin estimate detail UI."""
+    est = await db.estimates.find_one({"id": eid, **_scope(user)}, {"_id": 0, "id": 1})
+    if not est:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    rows = await db.doc_views.find(
+        {"doc_type": "estimate", "doc_id": eid}, {"_id": 0}
+    ).sort("viewed_at", -1).to_list(500)
+    return rows
+
+
+@api.get("/invoices/{iid}/views")
+async def list_invoice_views(iid: str, user: dict = Depends(get_current_user)):
+    """Chronological view history for the admin invoice detail UI."""
+    inv = await db.invoices.find_one({"id": iid, **_scope(user)}, {"_id": 0, "id": 1})
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    rows = await db.doc_views.find(
+        {"doc_type": "invoice", "doc_id": iid}, {"_id": 0}
+    ).sort("viewed_at", -1).to_list(500)
+    return rows
+
+
 @api.post("/public/estimate/{eid}/approve")
 async def approve_public_estimate(eid: str, body: EstimateApproveIn, background: BackgroundTasks):
     est = await db.estimates.find_one({"id": eid})

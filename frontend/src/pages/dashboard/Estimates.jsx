@@ -5,6 +5,7 @@ import { Plus, Trash2, Pencil, FileDown, Send, ArrowLeft, ExternalLink, MapPin, 
 import { toast } from "sonner";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
+import ViewActivity from "@/components/ViewActivity";
 
 const EMPTY_LI = { item_id: "", name: "", description: "", type: "service", qty: 1, price: 0, discount_amount: 0, tax_percent: 13 };
 
@@ -97,7 +98,19 @@ export function EstimatesList() {
                 <td className="p-4 text-firefox-deep/75">{e.job_name || "—"}</td>
                 <td className="p-4 text-firefox-deep/75">{e.estimate_date || "—"}</td>
                 <td className="p-4 text-right font-semibold">${Number(e.grand_total || 0).toFixed(2)}</td>
-                <td className="p-4"><span className={`px-2 py-0.5 rounded-full text-xs font-bold uppercase ${STATUS_BADGE[e.status] || STATUS_BADGE.draft}`}>{e.status}</span></td>
+                <td className="p-4">
+                  <div className="flex flex-col gap-1">
+                    <span className={`self-start px-2 py-0.5 rounded-full text-xs font-bold uppercase ${STATUS_BADGE[e.status] || STATUS_BADGE.draft}`}>{e.status}</span>
+                    <ViewActivity
+                      docType="estimate"
+                      docId={e.id}
+                      viewCount={e.view_count}
+                      lastViewedAt={e.last_viewed_at}
+                      firstViewedAt={e.first_viewed_at}
+                      compact
+                    />
+                  </div>
+                </td>
                 <td className="p-4 flex gap-1 justify-end">
                   <a href={`${process.env.REACT_APP_BACKEND_URL}/api/estimates/${e.id}/pdf`} target="_blank" rel="noreferrer" title="PDF" data-testid={`estimate-pdf-${e.id}`} className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"><FileDown size={14} /></a>
                   <button onClick={() => nav(`/dashboard/estimates/${e.id}`)} title="Edit" className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
@@ -282,6 +295,17 @@ export function EstimateEditor() {
             <span className="label-eyebrow text-firefox-orange">{saved?.estimate_no || "Draft"}</span>
             <h1 className="font-display font-extrabold text-3xl text-firefox-deep mt-1">Submit Standard Estimate</h1>
             <p className="text-firefox-deep/65 text-sm mt-1">Submit your estimate. Include a breakdown of all costs for this job.</p>
+            {saved && (
+              <div className="mt-2">
+                <ViewActivity
+                  docType="estimate"
+                  docId={saved.id}
+                  viewCount={saved.view_count}
+                  lastViewedAt={saved.last_viewed_at}
+                  firstViewedAt={saved.first_viewed_at}
+                />
+              </div>
+            )}
           </div>
           {saved && (
             <div className="flex gap-2">

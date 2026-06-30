@@ -7,6 +7,7 @@ import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
+import ViewActivity from "@/components/ViewActivity";
 
 const EMPTY = { customer_id: "", customer_name: "", customer_email: "", customer_phone: "", job_id: "", amount: 0, status: "unpaid", due_date: "", notes: "" };
 
@@ -166,8 +167,18 @@ export default function Invoices() {
                   <td className="p-4 font-semibold">${(i.amount || 0).toFixed(2)} <span className="text-xs text-firefox-deep/55">{i.currency || "CAD"}</span></td>
                   <td className="p-4 text-firefox-deep/75">{i.due_date || "—"}</td>
                   <td className="p-4">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${i.status === "paid" ? "bg-emerald-500/15 text-emerald-700" : i.status === "overdue" ? "bg-destructive/15 text-destructive" : "bg-firefox-orange/15 text-firefox-orange"}`}>{i.status}</span>
-                    {i.paid_at && <div className="text-[10px] text-firefox-deep/55 mt-1">{new Date(i.paid_at).toLocaleDateString()}</div>}
+                    <div className="flex flex-col gap-1">
+                      <span className={`self-start px-2 py-0.5 rounded-full text-xs font-semibold ${i.status === "paid" ? "bg-emerald-500/15 text-emerald-700" : i.status === "overdue" ? "bg-destructive/15 text-destructive" : "bg-firefox-orange/15 text-firefox-orange"}`}>{i.status}</span>
+                      {i.paid_at && <div className="text-[10px] text-firefox-deep/55">{new Date(i.paid_at).toLocaleDateString()}</div>}
+                      <ViewActivity
+                        docType="invoice"
+                        docId={i.id}
+                        viewCount={i.view_count}
+                        lastViewedAt={i.last_viewed_at}
+                        firstViewedAt={i.first_viewed_at}
+                        compact
+                      />
+                    </div>
                   </td>
                   <td className="p-4 flex gap-1 items-center">
                     {i.status !== "paid" && (i.customer_email || i.customer_phone) && (

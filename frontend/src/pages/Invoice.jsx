@@ -44,6 +44,12 @@ export default function Invoice() {
 
   useEffect(() => { fetchInvoice(); }, [fetchInvoice]);
 
+  // Fire-and-forget view ping (per privacy choice, no IP stored — only device).
+  useEffect(() => {
+    if (!id || !token) return;
+    api.post("/public/views", { doc_type: "invoice", doc_id: id, token }).catch(() => {});
+  }, [id, token]);
+
   const startPayment = async () => {
     setPaying(true);
     try {

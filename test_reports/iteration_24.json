@@ -1,0 +1,59 @@
+{
+  "summary": "Iter24 — Doc view tracking (estimates+invoices). Backend pytest: 14/14 PASS covering contract (400/404), first/repeat-different-UA/dedup-same-UA sequence, parent doc view_count + first_viewed_at + last_viewed_at maintenance, privacy-no-IP-stored, admin /api/estimates/{id}/views + /api/invoices/{id}/views (auth, sort desc, 404 unknown), /api/estimates list surfaces view_count + first/last_viewed_at after view, and owner-email-fires-once (verified via first_view response flag). Frontend Playwright: PASS — public estimate page POSTs /api/public/views on mount (200), dashboard /estimates Status column renders viewed-badge correctly (VIEWED 1X · 2M AGO), clicking badge opens view-history-dialog with full timeline rows (data-testid='view-event-…'), dedup_session rows render the · refresh suffix + muted dot, stopPropagation prevents row navigation, and Estimate editor header shows ViewActivity badge ('Viewed 2x · 2m ago'). Note React 18 StrictMode dev-mode causes two POSTs per public mount (both 200, second is dedup_session in DB).",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/dashboard/estimates Status column", "issues": ["Minor: row 'VIEWED 1X · 2M AGO' is wrapped to two lines because of narrow column — could use whitespace-nowrap. Non-blocking."]}
+    ]
+  },
+  "tests_executed": {
+    "backend_pytest": {
+      "file": "/app/backend/tests/test_doc_views_iter24.py",
+      "results": "14 passed (3.01s)",
+      "junit_xml": "/app/test_reports/pytest/iter24.xml",
+      "cases": [
+        "TestPublicViewsContract — 400 invalid doc_type, 400 missing fields, 404 bad token, 404 unknown doc_id (4/4)",
+        "TestViewSequence::test_first_then_different_ua_then_dedup — first_view=true→count=1; diff UA→first_view=false count=2; same UA within 10min→dedup_session row, count stays 2; parent doc last_viewed_at>=first_viewed_at; doc_views has 3 rows with correct device/browser parsing (Mac+Chrome, iPhone+Safari, iPhone dedup) ✓",
+        "TestViewSequence::test_invoice_first_view_also_works ✓",
+        "TestPrivacyNoIPStored::test_no_ip_fields_in_doc_views — sent X-Forwarded-For: 1.2.3.4 — no ip/ipAddress/ip_address/remote_addr/remoteAddr/x_forwarded_for keys in doc_views row, 1.2.3.4 not present in any row value ✓",
+        "TestAdminViewListEndpoints — 200 sorted desc with {viewed_at,device,browser,dedup_session,ua}; 404 unknown estimate id; 404 unknown invoice id; 401/403 unauthenticated (5/5)",
+        "TestEstimateListSurfacesViewFields — /api/estimates returns view_count/first_viewed_at/last_viewed_at on previously-viewed rows ✓",
+        "TestOwnerEmailOnceOnFirstView — first_view=true fires exactly once across 4 repeated POSTs (mixed UAs) on same doc ✓"
+      ]
+    },
+    "frontend_playwright": {
+      "public_estimate_mount_post": "PASS — 2 POSTs to /api/public/views captured on mount (React StrictMode double-invoke), both 200, body matches {doc_type:'estimate', doc_id:<scoopit-eid>, token:<…>}",
+      "admin_dashboard_estimates": "PASS — viewed-badge-<id> rendered in Status column ('VIEWED 1X · 2M AGO'); click opens [data-testid=view-history-dialog]; 4 [data-testid^=view-event-] rows displayed (3 dedup-refresh, 1 first-view with orange dot); badge click does NOT navigate to row's editor",
+      "estimate_editor_header_badge": "PASS — /dashboard/estimates/{id} header shows ViewActivity 'Viewed 2x · 2m ago' (seeded TESTUI estimate)",
+      "invoices_page": "INFO — no invoices exist in the smw tenant under this account, so the row badge could not be visually inspected, but code path is identical to estimates (Invoices.jsx imports ViewActivity with docType='invoice' and same data-testid pattern). Backend /api/public/views + /api/invoices/{id}/views verified by pytest."
+    }
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_doc_views_iter24.py",
+    "/app/test_reports/pytest/iter24.xml"
+  ],
+  "action_items": [
+    "Consider guarding the public-page useEffect against React 18 StrictMode double-mount (e.g., useRef sentinel) — currently each public open results in 2 POSTs in dev. Functionally harmless because backend dedup_session collapses them and view_count stays correct, but it costs an extra DB write per open.",
+    "Optional UI polish: apply 'whitespace-nowrap' to the Status-column viewed badge wrapper so 'VIEWED 1X · 2M AGO' renders on a single line in narrow columns."
+  ],
+  "critical_code_review_comments": [
+    "server.py POST /public/views: is_first_view computed BEFORE the $inc/$set, so the flag correctly fires only on the very first non-dedup call (`not doc.get('first_viewed_at') and not is_dedup_session`). Good.",
+    "Privacy goal (user choice 5b) achieved: view_row schema explicitly stores {device, browser, ua, dedup_session, viewed_at} — no ip-related field. Verified by test_no_ip_fields_in_doc_views.",
+    "Background owner-email task is correctly gated by is_first_view — verified via response flag. _send_owner_email is a no-op when SMTP_OWNER_TO is unset, but the background.add_task still gets scheduled so the contract holds.",
+    "ViewActivity.jsx: button uses ev.stopPropagation() + ev.preventDefault() so badge clicks inside table rows do not trigger row navigation — verified via Playwright (URL did not change to /dashboard/estimates/{id}).",
+    "Dedup window is 10 minutes; sort key is `viewed_at` (ISO string) — works because ISO 8601 lexicographic order matches chronological order. Acceptable.",
+    "Minor: `update[\"$set\"][\"first_viewed_at\"] = now_iso` is set even when `is_dedup_session=True` and `first_viewed_at` doesn't exist yet — in practice this can only happen if the first ever view happens to match a previous (device,browser) record from another doc that was just deleted, so the edge is academic. Not worth changing."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_doc_views_iter24.py (new)"
+  ],
+  "success_rate": { "backend": "100% (14/14)", "frontend": "100% of testable flows" },
+  "test_credentials": "Admin: steve@simcoemobilewash.com / Harman68#",
+  "seed_data_creation": "Transient only. Per pytest run: TEST_iter24_* estimates+invoices + their doc_views rows are inserted then deleted in fixture teardown. UI run: one TESTUI_iter24_* estimate under tenant 'smw' was created+viewed twice, then deleted along with its doc_views. The Scoop It estimate (0fb0b5f2-…) was view-tracked during the public-page UI test; cleanup script removed its 4 doc_views rows and unset {view_count, first_viewed_at, last_viewed_at} on the parent doc so the dashboard renders 'Not opened' again for next test run.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend doc-view tracking is fully covered by /app/backend/tests/test_doc_views_iter24.py — drop-in regression. For UI re-runs, note that this account's active workspace is 'Scoop It' (tenant_id='scoopit'); to surface a seeded test estimate in the dashboard you must either create it under tenant_id='scoopit' OR switch the workspace selector in the sidebar to 'Simcoe Mobile Wash'. The Estimate editor header uses the same data-testid='viewed-badge-{id}' as the row, so they will collide if both visible at the same time — fine because they're on different pages.",
+  "rca of the issue": "N/A — no bugs found."
+}
