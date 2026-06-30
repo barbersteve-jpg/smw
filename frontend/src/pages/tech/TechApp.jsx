@@ -417,8 +417,10 @@ export function TechJobDetail() {
       await api.post(`/tech/jobs/${id}/complete`);
       toast.success("Job completed");
       nav("/tech/today");
-    } catch {
-      toast.error("Could not complete job");
+    } catch (err) {
+      // Surface the photo-requirement gate ("Upload required before/after photo(s)…") so the tech knows what to do.
+      const msg = err?.response?.data?.detail || "Could not complete job";
+      toast.error(msg);
     } finally {
       setBusy(false);
     }

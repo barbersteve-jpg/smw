@@ -328,11 +328,31 @@ async def tech_submit_checklist(jid: str, body: dict, user: dict = Depends(get_c
 
 @router.post("/tech/jobs/{jid}/complete")
 async def tech_complete_job(jid: str, user: dict = Depends(get_current_user)):
-    """Mark the job done. Auto-closes any open clock-in for this tech."""
+    """Mark the job done. Auto-closes any open clock-in for this tech.
+    If the tenant has `require_completion_photos=True`, blocks completion until
+    at least one 'before' and one 'after' photo exist (Stage 3 — Best Practices)."""
     staff_id = await _resolve_staff_id(user)
     job = await db.jobs.find_one({"id": jid, "staff_ids": staff_id}, {"_id": 0})
     if not job:
         raise HTTPException(status_code=404, detail="Job not found or not assigned")
+
+    # Photo-requirement gate (per-tenant toggle, OFF by default)
+    tenant_id = job.get("tenant_id") or DEFAULT_TENANT_ID
+    tenant = await db.tenants.find_one({"id": tenant_id}, {"_id": 0, "require_completion_photos": 1}) or {}
+    if tenant.get("require_completion_photos"):
+        before_n = await db.tech_photos.count_documents({"job_id": jid, "kind": "before"})
+        after_n = await db.tech_photos.count_documents({"job_id": jid, "kind": "after"})
+        missing = []
+        if before_n == 0:
+            missing.append("before")
+        if after_n == 0:
+            missing.append("after")
+        if missing:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Upload required {'/'.join(missing)} photo(s) before completing this job.",
+            )
+
     now = datetime.now(timezone.utc).isoformat()
     # Close any open clock-in
     await db.tech_time_entries.update_many(
@@ -340,4 +360,16 @@ async def tech_complete_job(jid: str, user: dict = Depends(get_current_user)):
         {"$set": {"ended_at": now, "auto_closed": True}},
     )
     await db.jobs.update_one({"id": jid}, {"$set": {"status": "completed", "completed_at": now}})
-    return {"ok": True}
+
+    # Auto-create Draft Invoice from the completed job (Stage 4 — billing
+    # carries over from the WO with zero manual entry). Lazy import avoids
+    # circular dependency between server.py and routes/tech.py.
+    try:
+        from server import _create_draft_invoice_from_job  # type: ignore
+        fresh_job = await db.jobs.find_one({"id": jid}, {"_id": 0})
+        invoice = await _create_draft_invoice_from_job(fresh_job, source="tech_complete")
+    except Exception as e:  # noqa: BLE001
+        import logging as _l
+        _l.warning(f"Auto-draft invoice from tech_complete failed for {jid}: {e}")
+        invoice = None
+    return {"ok": True, "invoice_id": (invoice or {}).get("id")}

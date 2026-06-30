@@ -275,7 +275,7 @@ def register_routes(api, get_current_user, require_admin, db, on_tenant_changed=
             "name", "business_name", "tagline", "brand_color", "brand_color_secondary",
             "logo_url", "phone", "phone_e164", "email", "address_l1", "address_l2",
             "website", "serving_since", "hst_number", "currency", "integrations",
-            "starting_numbers",
+            "starting_numbers", "require_completion_photos",
         }
         update = {k: v for k, v in payload.items() if k in allowed_keys}
         if not update:

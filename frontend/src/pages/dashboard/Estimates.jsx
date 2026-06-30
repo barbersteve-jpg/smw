@@ -189,6 +189,7 @@ export function EstimateEditor() {
     purchase_order: "", status: "draft",
     line_items: [{ ...EMPTY_LI }],
     adjustment: 0, markup_percent: 0, notes: "",
+    tiers: null,
   });
   const [saved, setSaved] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -216,6 +217,7 @@ export function EstimateEditor() {
       adjustment: data.adjustment || 0,
       markup_percent: data.markup_percent || 0,
       notes: data.notes || "",
+      tiers: data.tiers || null,
     });
   }, [id, isNew]);
   useEffect(() => { loadEst(); }, [loadEst]);
@@ -272,6 +274,17 @@ export function EstimateEditor() {
     payload.line_items = payload.line_items
       .filter((li) => (li.name || "").trim() || li.item_id)
       .map((li) => ({ ...li, qty: parseFloat(li.qty) || 0, price: parseFloat(li.price) || 0, discount_amount: parseFloat(li.discount_amount) || 0, tax_percent: parseFloat(li.tax_percent) || 0 }));
+    // Tiers (Good/Better/Best) — only send if the admin actually enabled them.
+    if (Array.isArray(form.tiers) && form.tiers.length > 0) {
+      payload.tiers = form.tiers.map((t) => ({
+        ...t,
+        line_items: (t.line_items || [])
+          .filter((li) => (li.name || "").trim() || li.item_id)
+          .map((li) => ({ ...li, qty: parseFloat(li.qty) || 0, price: parseFloat(li.price) || 0, discount_amount: parseFloat(li.discount_amount) || 0, tax_percent: parseFloat(li.tax_percent) || 0 })),
+      }));
+    } else {
+      payload.tiers = null;
+    }
     try {
       const { data } = isNew ? await api.post("/estimates", payload) : await api.put(`/estimates/${id}`, payload);
       setSaved(data);
@@ -423,6 +436,16 @@ export function EstimateEditor() {
         </div>
       </section>
 
+      {/* Good / Better / Best — optional tiered pricing. Customer picks one
+          on the public approval page; that tier's line items become the
+          locked-in scope of work for the resulting work order + invoice. */}
+      <TierEditor
+        tiers={form.tiers}
+        currency={"CAD"}
+        seedFromLineItems={form.line_items}
+        onChange={(tiers) => setForm((s) => ({ ...s, tiers }))}
+      />
+
       <section className="rounded-2xl border border-firefox-deep/10 bg-white p-6">
         <label className="block">
           <span className="text-sm font-bold text-firefox-deep">Message / notes for the customer</span>
@@ -440,3 +463,78 @@ export function EstimateEditor() {
 }
 
 export default function Estimates() { return <EstimatesList />; }
+
+
+/**
+ * Tier editor — lets the office offer Good / Better / Best alternatives on a
+ * single estimate. Kept intentionally minimal: each tier is a label + badge +
+ * description + a single synthesized line item (qty 1, your price, your tax %).
+ * Customers pick one on the public page; backend swaps in the chosen tier's
+ * line items on approve.
+ */
+function TierEditor({ tiers, seedFromLineItems, onChange }) {
+  const enabled = Array.isArray(tiers) && tiers.length > 0;
+  const seedFrom = (items) => {
+    const total = (items || []).reduce(
+      (s, li) => s + ((Number(li.qty) || 1) * (Number(li.price) || 0) - (Number(li.discount_amount) || 0)),
+      0
+    );
+    return Math.round(total * 100) / 100;
+  };
+  const enable = () => {
+    const base = seedFrom(seedFromLineItems);
+    onChange([
+      { label: "Good", badge: "", description: "Standard service", line_items: [{ name: "Good package", qty: 1, price: base, tax_percent: 13, discount_amount: 0 }] },
+      { label: "Better", badge: "Most popular", description: "Recommended", line_items: [{ name: "Better package", qty: 1, price: Math.round(base * 1.35 * 100) / 100, tax_percent: 13, discount_amount: 0 }] },
+      { label: "Best", badge: "Premium", description: "Full white-glove service", line_items: [{ name: "Best package", qty: 1, price: Math.round(base * 1.75 * 100) / 100, tax_percent: 13, discount_amount: 0 }] },
+    ]);
+  };
+  const disable = () => onChange(null);
+  const updateTier = (i, patch) => onChange(tiers.map((t, idx) => (idx === i ? { ...t, ...patch } : t)));
+  const updatePrice = (i, p) => onChange(tiers.map((t, idx) => (idx === i ? { ...t, line_items: [{ ...(t.line_items?.[0] || { name: t.label, qty: 1, tax_percent: 13, discount_amount: 0 }), price: parseFloat(p) || 0 }] } : t)));
+
+  return (
+    <section className="rounded-2xl border border-firefox-deep/10 bg-white p-6" data-testid="tier-editor">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <div>
+          <h3 className="font-display font-extrabold text-firefox-deep">Offer Good / Better / Best</h3>
+          <p className="text-xs text-firefox-deep/60 mt-1">Give the customer 3 priced options to choose from on the approval page. Their choice locks in the scope of work.</p>
+        </div>
+        {!enabled ? (
+          <button type="button" onClick={enable} className="px-4 py-2 rounded-md border-2 border-firefox-orange text-firefox-orange font-bold text-sm hover:bg-firefox-orange hover:text-white transition-colors" data-testid="enable-tiers-btn">
+            Enable tiers
+          </button>
+        ) : (
+          <button type="button" onClick={disable} className="text-xs font-bold uppercase tracking-widest text-firefox-deep/55 hover:text-destructive" data-testid="disable-tiers-btn">
+            Remove tiers
+          </button>
+        )}
+      </div>
+
+      {enabled && (
+        <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-3" data-testid="tier-editor-grid">
+          {tiers.map((t, i) => (
+            <div key={i} className="rounded-xl border border-firefox-deep/15 p-4 space-y-2.5">
+              <label className="text-[10px] font-bold uppercase tracking-widest text-firefox-deep/55 block">
+                Label
+                <input value={t.label || ""} onChange={(e) => updateTier(i, { label: e.target.value })} className="block mt-1 w-full px-2.5 py-1.5 rounded border border-firefox-deep/15 text-firefox-deep font-bold text-sm" data-testid={`tier-${i}-label`} />
+              </label>
+              <label className="text-[10px] font-bold uppercase tracking-widest text-firefox-deep/55 block">
+                Badge <span className="text-firefox-deep/35 normal-case">(optional)</span>
+                <input value={t.badge || ""} onChange={(e) => updateTier(i, { badge: e.target.value })} placeholder="Most popular" className="block mt-1 w-full px-2.5 py-1.5 rounded border border-firefox-deep/15 text-firefox-deep text-sm" data-testid={`tier-${i}-badge`} />
+              </label>
+              <label className="text-[10px] font-bold uppercase tracking-widest text-firefox-deep/55 block">
+                Description
+                <textarea value={t.description || ""} onChange={(e) => updateTier(i, { description: e.target.value })} rows={2} className="block mt-1 w-full px-2.5 py-1.5 rounded border border-firefox-deep/15 text-firefox-deep text-sm" data-testid={`tier-${i}-desc`} />
+              </label>
+              <label className="text-[10px] font-bold uppercase tracking-widest text-firefox-deep/55 block">
+                Price ($)
+                <input type="number" step="0.01" value={t.line_items?.[0]?.price ?? 0} onChange={(e) => updatePrice(i, e.target.value)} className="block mt-1 w-full px-2.5 py-1.5 rounded border border-firefox-deep/15 text-firefox-deep font-bold text-lg text-firefox-orange" data-testid={`tier-${i}-price`} />
+              </label>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

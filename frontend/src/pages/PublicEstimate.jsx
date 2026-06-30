@@ -15,6 +15,7 @@ export default function PublicEstimate() {
   const [error, setError] = useState("");
   const [sigName, setSigName] = useState("");
   const [approving, setApproving] = useState(false);
+  const [selectedTier, setSelectedTier] = useState(null);
 
   const fetchEst = useCallback(async () => {
     try {
@@ -39,14 +40,36 @@ export default function PublicEstimate() {
 
   const approve = async () => {
     if (!sigName.trim()) { toast.error("Please type your name to sign."); return; }
+    const tiers = est?.tiers || [];
+    if (tiers.length > 0 && selectedTier === null) {
+      toast.error("Please choose an option first.");
+      return;
+    }
     setApproving(true);
     try {
-      await api.post(`/public/estimate/${id}/approve`, { token, signature_name: sigName.trim() });
+      const body = { token, signature_name: sigName.trim() };
+      if (tiers.length > 0) body.selected_tier_index = selectedTier;
+      await api.post(`/public/estimate/${id}/approve`, body);
       setEst((s) => ({ ...s, status: "approved", signature_name: sigName.trim() }));
       toast.success("Approved — thank you!");
     } catch (e) {
       toast.error(formatApiError(e.response?.data?.detail) || "Could not approve");
     } finally { setApproving(false); }
+  };
+
+  // Server-equivalent tier total calc so each option in the picker shows a
+  // realistic number even before approve. Mirrors approve_public_estimate.
+  const tierTotal = (tier) => {
+    const items = tier?.line_items || [];
+    let sub = 0, tax = 0;
+    items.forEach((li) => {
+      const lineSub = (Number(li.qty || 1) * Number(li.price || 0)) - Number(li.discount_amount || 0);
+      sub += lineSub;
+      tax += lineSub * (Number(li.tax_percent || 0) / 100);
+    });
+    const markup = Number(est?.markup_percent || 0);
+    const adj = Number(est?.adjustment || 0);
+    return Math.round((sub * (1 + markup / 100) + adj + tax) * 100) / 100;
   };
 
   const approved = est?.status === "approved";
@@ -116,6 +139,43 @@ export default function PublicEstimate() {
                 <span className="font-display font-black text-3xl text-firefox-orange" data-testid="estimate-public-total">${Number(est.grand_total || 0).toFixed(2)} <span className="text-sm text-firefox-deep/55 font-normal">{est.currency || "CAD"}</span></span>
               </div>
             </div>
+
+            {/* Good / Better / Best — when the office offered tiered options. */}
+            {(est.tiers || []).length > 0 && !approved && (
+              <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-3" data-testid="tiers-picker">
+                {est.tiers.map((tier, idx) => {
+                  const total = tierTotal(tier);
+                  const isSel = selectedTier === idx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setSelectedTier(idx)}
+                      data-testid={`tier-option-${idx}`}
+                      className={`text-left rounded-2xl border-2 p-5 transition-all ${isSel ? "border-firefox-orange shadow-lg ring-2 ring-firefox-orange/20" : "border-firefox-deep/10 hover:border-firefox-deep/30"}`}
+                    >
+                      {tier.badge && (
+                        <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-firefox-orange bg-firefox-orange/10 px-2 py-0.5 rounded-full">{tier.badge}</span>
+                      )}
+                      <div className="font-display font-extrabold text-2xl text-firefox-deep mt-2">{tier.label}</div>
+                      {tier.description && <p className="text-xs text-firefox-deep/65 mt-1">{tier.description}</p>}
+                      <div className="font-display font-black text-3xl text-firefox-orange mt-3">${total.toFixed(2)}</div>
+                      <ul className="mt-3 space-y-1">
+                        {(tier.line_items || []).map((li, li_idx) => (
+                          <li key={li_idx} className="text-xs text-firefox-deep/75 flex items-baseline gap-1.5">
+                            <Check size={11} className="text-firefox-blue mt-0.5 flex-shrink-0" />
+                            <span>{li.name}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className={`mt-4 text-center text-xs font-bold uppercase tracking-widest ${isSel ? "text-firefox-orange" : "text-firefox-deep/40"}`}>
+                        {isSel ? "✓ Selected" : "Choose this option"}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {!approved && (
               <div className="mt-8 pt-6 border-t border-firefox-deep/10 max-w-md">

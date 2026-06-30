@@ -110,6 +110,16 @@ class EstimateLineItem(BaseModel):
     tax_percent: float = 13.0
 
 
+class EstimateTier(BaseModel):
+    """Optional Good / Better / Best alternative. When tiers are present on an
+    estimate, the customer picks one on the public approval page and only that
+    tier's line items flow into the resulting work order + invoice."""
+    label: str  # e.g. "Good", "Better", "Best"
+    badge: Optional[str] = ""  # short freeform like "Most popular"
+    description: Optional[str] = ""
+    line_items: List[EstimateLineItem] = []
+
+
 class EstimateIn(BaseModel):
     customer_id: Optional[str] = ""
     customer_name: Optional[str] = ""
@@ -125,11 +135,13 @@ class EstimateIn(BaseModel):
     adjustment: float = 0.0
     markup_percent: float = 0.0
     notes: Optional[str] = ""
+    tiers: Optional[List[EstimateTier]] = None  # if set, public page renders picker
 
 
 class EstimateApproveIn(BaseModel):
     token: str
     signature_name: Optional[str] = ""
+    selected_tier_index: Optional[int] = None  # picks which tier the customer chose
 
 
 # ---------------------------- Jobs / Staff ----------------------------
@@ -253,6 +265,7 @@ class CommercialQuoteIn(BaseModel):
     postal_code: str
     notes: Optional[str] = ""
     referral_slug: Optional[str] = ""
+    email_ok: bool = True
 
 
 class ApproveQuoteIn(BaseModel):

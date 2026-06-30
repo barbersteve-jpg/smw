@@ -192,8 +192,7 @@ export default function CompaniesCard() {
       </div>
 
       {/* Document numbering — per-company starting floors for EST / WO / INV */}
-      <div className="mt-7 rounded-lg border border-firefox-deep/10 bg-firefox-deep/[0.02] p-4" data-testid="numbering-card">
-        <div className="flex items-center gap-2 mb-1">
+      <div className="mt-7 rounded-lg border border-firefox-deep/10 bg-firefox-deep/[0.02] p-4" data-testid="numbering-card">        <div className="flex items-center gap-2 mb-1">
           <Hash size={14} className="text-firefox-orange" />
           <h4 className="font-display font-bold text-sm text-firefox-deep">Document numbering</h4>
         </div>
@@ -227,6 +226,29 @@ export default function CompaniesCard() {
             testId="t-start-invoice"
           />
         </div>
+      </div>
+
+      {/* Field operations — per-company workflow gates */}
+      <div className="mt-5 rounded-lg border border-firefox-deep/10 bg-firefox-deep/[0.02] p-4" data-testid="ops-rules-card">
+        <h4 className="font-display font-bold text-sm text-firefox-deep mb-1">Field operations</h4>
+        <p className="text-xs text-firefox-deep/60 mb-3">
+          Workflow rules that affect what techs must do in the field before they can close a job.
+        </p>
+        <label className="flex items-start gap-3 cursor-pointer" data-testid="t-require-photos-label">
+          <input
+            type="checkbox"
+            checked={!!editing.require_completion_photos}
+            onChange={(e) => set("require_completion_photos", e.target.checked)}
+            className="mt-1 accent-firefox-orange w-4 h-4 cursor-pointer"
+            data-testid="t-require-photos"
+          />
+          <span className="flex-1">
+            <span className="block font-display font-bold text-firefox-deep text-sm">Require before & after photos to complete jobs</span>
+            <span className="block text-xs text-firefox-deep/55 mt-0.5">
+              Techs won&apos;t be able to tap &quot;Complete job&quot; in the field app until they&apos;ve uploaded at least one &quot;before&quot; and one &quot;after&quot; photo to the work order.
+            </span>
+          </span>
+        </label>
       </div>
 
       <div className="mt-5 flex items-center gap-3">

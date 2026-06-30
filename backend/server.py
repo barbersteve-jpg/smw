@@ -9,7 +9,7 @@ import uuid
 import logging
 import secrets
 import httpx
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, date
 import asyncio
 from typing import List, Optional, Dict, Any
 
@@ -838,8 +838,13 @@ async def update_job(job_id: str, body: JobIn, notify: bool = True, user: dict =
         if new_when and old_when != new_when and new_status in (None, "scheduled"):
             await _notify_customer_job_scheduled(updated, background, customer)
 
-        # 2) Status moved to completed → thank-you SMS (legacy behavior, kept)
+        # 2) Status moved to completed → auto-create Draft Invoice + thank-you SMS
         if existing.get("status") != "completed" and new_status == "completed":
+            # Auto-create Draft Invoice (Stage 4 best practice — no manual re-entry)
+            try:
+                await _create_draft_invoice_from_job(updated, source="admin_complete")
+            except Exception as e:
+                logging.warning(f"Auto-draft invoice failed for job {job_id}: {e}")
             phone = (customer or {}).get("phone") or ""
             first_name = ""
             if customer:
@@ -1124,6 +1129,62 @@ async def update_invoice(iid: str, body: InvoiceIn, background: BackgroundTasks,
         raise HTTPException(status_code=404, detail="Not found")
     schedule_invoice_sync(background, db, user["id"], iid)
     return await db.invoices.find_one({"id": iid}, {"_id": 0})
+
+async def _create_draft_invoice_from_job(job: dict, *, source: str = "tech_complete") -> Optional[dict]:
+    """When a job is marked completed, auto-generate a DRAFT invoice the owner
+    can review and send. Idempotent: if an invoice already references this job
+    (job_id link OR via the source estimate's `invoice_id`), do nothing and
+    return None. Per Best Practices doc Stage 4 — billing data carries over
+    automatically so no manual re-entry is needed."""
+    if not job:
+        return None
+    if (job.get("status") or "").lower() != "completed":
+        return None
+    jid = job.get("id")
+    # Idempotency check 1: any invoice already linked to this job
+    existing = await db.invoices.find_one({"job_id": jid}, {"_id": 0, "id": 1})
+    if existing:
+        return None
+    # Idempotency check 2: estimate→invoice already converted
+    eid = job.get("estimate_id")
+    if eid:
+        est = await db.estimates.find_one({"id": eid}, {"_id": 0, "invoice_id": 1})
+        if est and est.get("invoice_id"):
+            return None
+
+    tenant_id = job.get("tenant_id") or DEFAULT_TENANT_ID
+    line_items = list(job.get("line_items") or [])
+    amount = float(job.get("price") or sum(float(li.get("line_total") or (float(li.get("qty") or 1) * float(li.get("price") or 0))) for li in line_items))
+    invoice_no = await _next_invoice_no(tenant_id)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    invoice = {
+        "id": str(uuid.uuid4()),
+        "owner_id": job.get("owner_id"),
+        "tenant_id": tenant_id,
+        "invoice_no": invoice_no,
+        "public_token": secrets.token_urlsafe(24),
+        "kind": "standard",
+        "status": "draft",
+        "customer_id": job.get("customer_id") or "",
+        "customer_name": job.get("customer_name") or "",
+        "customer_email": job.get("customer_email") or "",
+        "customer_phone": job.get("customer_phone") or "",
+        "lead_id": job.get("lead_id") or "",
+        "job_id": jid,
+        "estimate_id": eid or "",
+        "line_items": line_items,
+        "amount": round(amount, 2),
+        "currency": "CAD",
+        "due_date": None,
+        "notes": f"Auto-created from completed work order {job.get('work_order_no','')}",
+        "created_at": now_iso,
+        "auto_created_at": now_iso,
+        "auto_created_source": source,
+    }
+    await db.invoices.insert_one(invoice)
+    invoice.pop("_id", None)
+    return invoice
+
 
 @api.delete("/invoices/{iid}")
 async def delete_invoice(iid: str, user: dict = Depends(get_current_user)):
@@ -1836,14 +1897,43 @@ async def approve_public_estimate(eid: str, body: EstimateApproveIn, background:
     if est.get("status") == "approved":
         return {"ok": True, "status": "approved"}
     now_iso = datetime.now(timezone.utc).isoformat()
-    await db.estimates.update_one(
-        {"id": eid},
-        {"$set": {
-            "status": "approved",
-            "approved_at": now_iso,
-            "signature_name": (body.signature_name or "").strip(),
-        }},
-    )
+
+    # Good/Better/Best — if the estimate has tiers and the customer picked one,
+    # lock that tier's line items into the main estimate so all downstream
+    # documents (WO, invoice, PDFs) carry the chosen scope of work.
+    tiers = est.get("tiers") or []
+    sel_idx = body.selected_tier_index
+    update_set: dict = {
+        "status": "approved",
+        "approved_at": now_iso,
+        "signature_name": (body.signature_name or "").strip(),
+    }
+    if tiers and isinstance(sel_idx, int) and 0 <= sel_idx < len(tiers):
+        tier = tiers[sel_idx]
+        tier_items = list(tier.get("line_items") or [])
+        # Recompute totals on the server (never trust client math)
+        subtotal = sum(
+            float(li.get("qty") or 1) * float(li.get("price") or 0) - float(li.get("discount_amount") or 0)
+            for li in tier_items
+        )
+        markup_pct = float(est.get("markup_percent") or 0)
+        adjustment = float(est.get("adjustment") or 0)
+        tax_subtotal = sum(
+            ((float(li.get("qty") or 1) * float(li.get("price") or 0) - float(li.get("discount_amount") or 0)) * float(li.get("tax_percent") or 0) / 100.0)
+            for li in tier_items
+        )
+        grand_total = round(subtotal * (1 + markup_pct / 100.0) + adjustment + tax_subtotal, 2)
+        update_set.update({
+            "line_items": tier_items,
+            "subtotal": round(subtotal, 2),
+            "grand_total": grand_total,
+            "selected_tier_index": sel_idx,
+            "selected_tier_label": tier.get("label") or "",
+        })
+    elif tiers and sel_idx is None:
+        raise HTTPException(status_code=400, detail="Please select an option before approving.")
+
+    await db.estimates.update_one({"id": eid}, {"$set": update_set})
     # Re-fetch with the updated fields so the work order carries them
     est = await db.estimates.find_one({"id": eid}, {"_id": 0})
     work_order = await _create_work_order_from_estimate(est)
@@ -2768,6 +2858,31 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
         _quote_html("Commercial quote request", fields),
     )
 
+    # Auto-responder: confirm receipt to the customer immediately so they know
+    # we got it (per Best Practices doc, Stage 1 — Capture & Qualify).
+    if req.email and req.email_ok:
+        background.add_task(
+            _send_customer_email,
+            req.email,
+            f"We received your quote request — {req.company_name}",
+            (
+                "<div style='font-family:Arial,sans-serif;color:#0A192F;max-width:560px;margin:auto'>"
+                f"<h2 style='color:#FF7139;margin:0 0 12px'>Thanks {req.first_name} — we&apos;ve got your request</h2>"
+                f"<p>We received your commercial quote request for <strong>{req.company_name}</strong> and will be in touch within 24 business hours with your estimate.</p>"
+                "<p style='color:#6B7280;font-size:13px'>Need to update anything? Just reply to this email.</p>"
+                f"<p style='margin-top:24px;color:#6B7280;font-size:12px'>— Simcoe Mobile Wash · 705-431-6653</p>"
+                "</div>"
+            ),
+            None,
+            None,
+        )
+    if req.phone:
+        background.add_task(
+            _sms_safe_for_lead,
+            lead_doc,
+            f"Simcoe Mobile Wash: Hi {req.first_name}, we received your quote request for {req.company_name}. We'll be in touch within 24h with your estimate.",
+        )
+
     return {"ok": True, "id": lead_doc["id"]}
 
 # ---------------------------- Public: View & Approve quote ----------------------------
@@ -3193,6 +3308,103 @@ async def _reminder_loop():
                 logging.info(f"24h reminder loop dispatched {sent} SMS")
         except Exception as e:
             logging.warning(f"Reminder loop iteration failed: {e}")
+        try:
+            await _process_invoice_payment_reminders()
+        except Exception as e:
+            logging.warning(f"Invoice reminder loop failed: {e}")
         # Poll every 15 minutes. The 30-min window above means each job has 2
         # passes worth of catch-up if the worker hiccups.
         await asyncio.sleep(15 * 60)
+
+
+async def _process_invoice_payment_reminders():
+    """Stage 4 — Best Practices: automated dunning. For each unpaid/overdue
+    invoice with a `due_date`, send an email + SMS reminder once at +3 days
+    overdue and again at +7 days overdue. Each step is idempotent via
+    `reminder_3d_sent_at` / `reminder_7d_sent_at` flags on the invoice."""
+    now = datetime.now(timezone.utc)
+    today = now.date()
+
+    async def _due_date(inv) -> Optional[date]:
+        dd = inv.get("due_date")
+        if not dd:
+            return None
+        try:
+            return datetime.fromisoformat(str(dd).replace("Z", "+00:00")).date()
+        except Exception:
+            try:
+                return datetime.strptime(str(dd)[:10], "%Y-%m-%d").date()
+            except Exception:
+                return None
+
+    cursor = db.invoices.find(
+        {"status": {"$in": ["unpaid", "overdue", "sent"]}, "due_date": {"$nin": [None, ""]}},
+        {"_id": 0},
+    )
+    sent = 0
+    async for inv in cursor:
+        due = await _due_date(inv)
+        if not due:
+            continue
+        days_overdue = (today - due).days
+        flag_key = None
+        if days_overdue >= 7 and not inv.get("reminder_7d_sent_at"):
+            flag_key = "reminder_7d_sent_at"
+            stage = 7
+        elif days_overdue >= 3 and not inv.get("reminder_3d_sent_at"):
+            flag_key = "reminder_3d_sent_at"
+            stage = 3
+        if not flag_key:
+            continue
+        try:
+            await _send_invoice_payment_reminder(inv, stage_days=stage)
+            await db.invoices.update_one({"id": inv["id"]}, {"$set": {flag_key: now.isoformat()}})
+            sent += 1
+        except Exception as e:
+            logging.warning(f"Payment reminder failed for invoice {inv.get('id')}: {e}")
+    if sent:
+        logging.info(f"Invoice reminder loop dispatched {sent} reminder(s)")
+
+
+async def _send_invoice_payment_reminder(invoice: dict, *, stage_days: int) -> None:
+    """Email + SMS one payment-reminder nudge. Honors tenant branding."""
+    iid = invoice["id"]
+    token = invoice.get("public_token") or ""
+    frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
+    pay_url = f"{frontend}/invoice/{iid}?token={token}" if (frontend and token) else ""
+    branding = await _branding_for(invoice)
+    biz_name = (branding.get("name") or "Simcoe Mobile Wash").strip()
+    biz_phone = (branding.get("phone") or "").strip()
+    no = invoice.get("invoice_no") or iid[:8]
+    amt = float(invoice.get("amount") or 0)
+    cust_first = (invoice.get("customer_name") or "").split(" ")[0] if invoice.get("customer_name") else ""
+    headline = (
+        f"Just a friendly reminder — invoice {no} is {stage_days} days overdue."
+        if stage_days == 3 else
+        f"Second notice — invoice {no} is now {stage_days}+ days overdue."
+    )
+    if invoice.get("customer_email"):
+        html = (
+            "<div style='font-family:Arial,sans-serif;color:#0A192F;max-width:560px;margin:auto'>"
+            f"<h2 style='color:#FF7139;margin:0 0 10px'>Hi {cust_first or 'there'},</h2>"
+            f"<p>{headline}</p>"
+            f"<p>Balance due: <strong>${amt:,.2f} {invoice.get('currency') or 'CAD'}</strong></p>"
+            + (f"<p style='margin:18px 0'><a href='{pay_url}' style='background:#FF7139;color:#fff;padding:11px 22px;border-radius:8px;text-decoration:none;font-weight:700'>Pay invoice now</a></p>" if pay_url else "")
+            + (f"<p style='color:#6B7280;font-size:13px'>Questions? Call <a href='tel:{biz_phone.replace(' ','')}'>{biz_phone}</a>.</p>" if biz_phone else "")
+            + f"<p style='color:#9CA3AF;font-size:11px;margin-top:24px'>— {biz_name}</p>"
+            "</div>"
+        )
+        # Fire-and-forget — _send_customer_email returns coroutine; we await directly.
+        try:
+            await _send_customer_email(invoice["customer_email"], f"Reminder: invoice {no} — ${amt:,.2f}", html, None, None)
+        except Exception as e:
+            logging.warning(f"Reminder email send failed: {e}")
+    if invoice.get("customer_phone"):
+        msg = (
+            f"{biz_name}: Hi {cust_first or ''}, friendly reminder — invoice {no} (${amt:,.2f}) is overdue. "
+            + (f"Pay here: {pay_url}" if pay_url else "Please reach out to settle up.")
+        )
+        try:
+            await asyncio.get_event_loop().run_in_executor(None, send_sms_safe, invoice["customer_phone"], msg)
+        except Exception as e:
+            logging.warning(f"Reminder SMS send failed: {e}")

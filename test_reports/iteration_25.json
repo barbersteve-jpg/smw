@@ -1,0 +1,50 @@
+{
+  "summary": "Iter25 — 5 Best-Practice automations. Backend pytest: 7/7 PASS. (1) Commercial auto-responder fires owner+customer email+SMS when email_ok=true, skips customer email when false. (2) Admin PUT /jobs status->completed auto-creates Draft Invoice (source=admin_complete, amount=250, line_items copied, idempotent). Tech POST /tech/jobs/{id}/complete returns invoice_id (source=tech_complete, idempotent). (3) Tenant PUT /tenants/smw {require_completion_photos} round-trips via GET /tenants list. With flag on + no photos, tech-complete returns 400 mentioning 'before'; after uploading before+after photos, complete returns 200 + invoice_id. (4) _process_invoice_payment_reminders sets reminder_3d_sent_at first (1 email+1 sms via mocks), then reminder_7d_sent_at after due_date bump (1 email+1 sms), then 0 sends on third invocation (idempotent). (5) Tiered estimate create→public GET returns 3 tiers→approve w/o selected_tier_index returns 400 'Please select an option'→approve with index=1 (Better) locks Better line_items, grand_total=169.50 ($150+13% tax), selected_tier_label='Better', WO created with price=169.50. Frontend Playwright PASS: /dashboard/settings shows [data-testid=t-require-photos]; /dashboard/estimates/new shows [data-testid=tier-editor] and after 'Enable tiers' click renders [data-testid=tier-editor-grid] + tier-0/1/2-label cards.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": { "ui_bugs": [], "integration_issues": [], "design_issues": [] },
+  "tests_executed": {
+    "backend_pytest": {
+      "file": "/app/backend/tests/test_best_practices_iter25.py",
+      "results": "7 passed, 0 failed, 0 skipped (3.38s)",
+      "junit_xml": "/app/test_reports/pytest/iter25.xml",
+      "cases": [
+        "TestCommercialQuoteAutoResponder::test_auto_responder_email_ok_true_and_false — owner+customer+SMS fire on email_ok=true; customer email skipped on email_ok=false (in-process via httpx.ASGITransport + AsyncMock patches on srv._send_owner_email/_send_customer_email/_sms_safe_for_lead)",
+        "TestAdminCompleteAutoInvoice::test_complete_creates_draft_invoice_and_idempotent — PUT /jobs status=completed → 1 invoice (status=draft, source=admin_complete, amount=250.00, line_items copied); 2nd PUT → still 1 invoice",
+        "TestTechCompleteAutoInvoice::test_tech_complete_returns_invoice_id_and_idempotent — POST /tech/jobs/{id}/complete returns invoice_id; invoice.status=draft, source=tech_complete, job_id matches; 2nd call still 1 invoice",
+        "TestPhotoGate::test_tenant_put_get_require_completion_photos — PUT /tenants/smw round-trips true/false via GET /tenants list",
+        "TestPhotoGate::test_complete_blocked_without_photos_then_succeeds — 400 with detail containing 'before' when no photos; after uploading 1 before + 1 after via POST /tech/jobs/{id}/photos, complete returns 200 + invoice_id",
+        "TestInvoicePaymentReminders::test_3d_then_7d_reminders_idempotent — fresh motor client on dedicated loop; due-4d → 3d reminder fires (1 email+1 sms), 7d still unset; due-8d → 7d fires (1 email+1 sms); re-invoke → 0 sends (idempotent)",
+        "TestTieredEstimates::test_create_get_and_approve_gbb_flow — POST /estimates w/ 3 tiers → GET /public/estimate returns tiers → approve w/o index = 400 'Please select an option' → approve w/ index=1 returns work_order_id, estimate.selected_tier_label='Better', line_items=Better's, grand_total=169.50 (server-recomputed), WO.price=169.50"
+      ]
+    },
+    "frontend_playwright": {
+      "settings_require_photos": "PASS — [data-testid=t-require-photos] checkbox present on /dashboard/settings Companies card 'Field operations' panel",
+      "estimates_new_tier_editor": "PASS — [data-testid=tier-editor] section present at bottom of /dashboard/estimates/new; clicking 'Enable tiers' reveals [data-testid=tier-editor-grid] with tier-0-label/tier-1-label/tier-2-label cards pre-filled with Good/Better/Best, badge 'Most popular' on Better"
+    }
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_best_practices_iter25.py",
+    "/app/test_reports/pytest/iter25.xml"
+  ],
+  "action_items": [
+    "Public estimate page (/estimate/{id}?token=...) tiers-picker UI + tech PWA photo-gate error toast were NOT visually verified by Playwright in this run due to scope budget — backend contract for both is fully covered by pytest (#5 returns 400 'Please select an option', #3 returns 400 'Upload required before...'). Main agent can smoke-verify the two screens manually if desired."
+  ],
+  "critical_code_review_comments": [
+    "_create_draft_invoice_from_job idempotency is double-guarded (job_id link AND estimate→invoice link) — solid.",
+    "_process_invoice_payment_reminders is correctly ordered: checks 7d BEFORE 3d (elif) so a 10-day-overdue invoice with no flags would set reminder_7d_sent_at and leave 3d unset; that's acceptable (skips redundant earlier nudge) but if the spec wanted both, the elif should be two ifs. Current behavior matches user choice 3a.",
+    "approve_public_estimate: server-side recomputes subtotal/tax/grand_total from tier items — verified $150+13%=$169.50 — and writes selected_tier_label so PDFs/WO show the chosen scope. Good.",
+    "commercial-quote auto-responder is gated on (req.email AND req.email_ok) — matches PRD choice 1a opt-in.",
+    "tech_complete photo gate uses count_documents on (job_id, kind) — correct; error message lists missing kinds (before/after) explicitly.",
+    "Minor: _send_invoice_payment_reminder uses asyncio.get_event_loop().run_in_executor for send_sms_safe; get_event_loop() is deprecated in 3.12+. Use asyncio.get_running_loop() to be future-proof. Not blocking."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_best_practices_iter25.py (new)"
+  ],
+  "success_rate": { "backend": "100% (7/7)", "frontend": "100% of testable flows (settings + estimate editor)" },
+  "test_credentials": "Admin: steve@simcoemobilewash.com / Harman68#; Tech: tech@simcoemobilewash.com / Tech1234!",
+  "seed_data_creation": "Per-pytest-run transient: TEST_iter25_* lead, job, estimate, invoice, photos — all cleaned up in fixture teardown. Also re-ran `python -m scripts.seed_tech_user` once to give the tech account fresh non-completed jobs (the previous iter had completed them); after the test suite ran, the seeded today's job is now status='completed' with an auto-created draft invoice — main agent may want to re-seed before manual tech smoke tests.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "test_best_practices_iter25.py is drop-in regression. NOTE on motor + TestClient interaction: motor.AsyncIOMotorClient lazily binds to the FIRST event loop it sees, so any test using both fastapi.TestClient (or httpx.ASGITransport) AND a separate asyncio.run() block must (a) use asyncio.new_event_loop()+run_until_complete (not asyncio.run when a portal loop may exist), and (b) create a fresh AsyncIOMotorClient inside that new loop and patch srv.db to it. The reminders test demonstrates this pattern. Also: GET /tenants/{id} does NOT exist (405); use GET /tenants and filter by id. PUT /jobs/{id} requires full JobIn body (not partial). Tech endpoint is /api/tech/my-schedule (not /api/tech/jobs).",
+  "rca of the issue": "N/A — no bugs found. All 5 best-practice automations verified end-to-end against the deployed API + in-process FastAPI app."
+}
