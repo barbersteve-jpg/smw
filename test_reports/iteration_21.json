@@ -1,0 +1,54 @@
+{
+  "summary": "Iteration 21 — Verified WO# surfacing on Jobs/Schedule UI and across PDFs (Work Order PDF, Invoice PDF, Estimate PDF, plus token-gated public variants). 10/10 backend pytest assertions pass; all 4 UI targets verified.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "tests_executed": {
+    "backend_pytest": {
+      "file": "/app/backend/tests/test_wo_pdfs_iter21.py",
+      "results": "10 passed, 0 failed (3.5s)",
+      "junit_xml": "/app/test_reports/pytest/iter21.xml",
+      "cases": [
+        "TestWorkOrderPDF::test_unauth_returns_401 — PASS (401)",
+        "TestWorkOrderPDF::test_unknown_job_returns_404 — PASS",
+        "TestWorkOrderPDF::test_admin_renders_pdf — PASS (Content-Disposition includes Work-Order-WO-####.pdf, body starts %PDF-)",
+        "TestWorkOrderPDF::test_pdf_contains_required_strings — PASS (WORK ORDER, WO-####, CUSTOMER, SITE / ADDRESS, JOB, ASSIGNED STAFF, SERVICES / LINE ITEMS, ON-SITE COMPLETION, Customer signature)",
+        "TestInvoicePDFCrossRefs::test_admin_invoice_pdf_includes_wo_and_est — PASS",
+        "TestInvoicePDFCrossRefs::test_public_invoice_pdf_includes_cross_refs — PASS (token-gated, no auth)",
+        "TestEstimatePDFCrossRefs::test_admin_estimate_pdf_includes_wo — PASS (estimate with linked job shows Work order: WO-####)",
+        "TestEstimatePDFCrossRefs::test_public_estimate_pdf_includes_wo — PASS (token-gated)",
+        "TestStandaloneDocsRenderOK::test_invoice_without_estimate_or_job — PASS (no WO-#### in body)",
+        "TestStandaloneDocsRenderOK::test_estimate_without_job — PASS (no WO-#### in body)"
+      ]
+    },
+    "frontend_playwright": {
+      "results": [
+        "Jobs page (SMW workspace): created job 'WO surface test' got WO-1001; data-testid='job-wo-<id>' cell rendered with WO# text.",
+        "Jobs page: printer anchor data-testid='jobs-print-<id>' has href ending with /api/jobs/<id>/pdf — PASS.",
+        "Schedule Day view: data-testid='schedule-job-<id>-wo' badge visible with text 'WO-1000'.",
+        "Schedule Week view: data-testid='schedule-week-job-<id>-wo' faint mono line visible with text 'WO-1000'.",
+        "Schedule Month view: selecting day with jobs shows data-testid='schedule-job-<id>-wo' badge ('WO-1000')."
+      ]
+    }
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_wo_pdfs_iter21.py",
+    "/app/test_reports/pytest/iter21.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "convert-to-invoice does not auto-populate invoice.job_id, so the 'Work order' cross-ref on invoice PDF only renders if the invoice was created directly from a job OR the job_id was set on the invoice after conversion. If the product spec expects WO# cross-ref to flow automatically through estimate→invoice conversions, server.py convert-to-invoice should backfill invoice.job_id from the estimate's linked job (db.jobs where estimate_id matches). Currently this works only when an invoice is created with explicit job_id or updated afterwards.",
+    "Schedule month-view day cells use generic <button> elements without testids (data-testid='schedule-month-day-<date>' would help future tests). Not blocking — current tests use a click-all-buttons fallback that worked."
+  ],
+  "updated_files": [],
+  "success_rate": { "backend": "100%", "frontend": "100%" },
+  "test_credentials": "Admin: steve@simcoemobilewash.com / Harman68# (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Pytest fixtures self-clean (staff, jobs, estimates, invoices prefixed ZZZ/TEST_). UI-created job 'WO surface test' (WO-1001 in SMW) was DELETED via DELETE /api/jobs/<id> after the Playwright run.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iteration 21 confirms WO# surface fully works: backend Work Order PDF endpoint, invoice/estimate cross-refs (admin + public token routes), and Schedule/Jobs UI testids ('job-wo-<id>', 'jobs-print-<id>', 'schedule-job-<id>-wo', 'schedule-week-job-<id>-wo'). Per-tenant numbering (iter 20) holds: SMW jobs start at WO-1000. Reusable pytest file at /app/backend/tests/test_wo_pdfs_iter21.py.",
+  "rca of the issue": "N/A — no bugs found."
+}

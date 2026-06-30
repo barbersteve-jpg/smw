@@ -120,6 +120,11 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
         Paragraph(f"# {inv.get('invoice_no','')}", ParagraphStyle("er2", parent=styles["Normal"], textColor=INK, fontSize=10, leading=12, alignment=2)),
         Paragraph(f"Issued: <b>{_fmt_date(inv.get('created_at'))}</b>", ParagraphStyle("er3", parent=styles["Normal"], textColor=INK, fontSize=10, leading=12, alignment=2)),
     ]
+    ref_style = ParagraphStyle("er_ref", parent=styles["Normal"], textColor=MUTED, fontSize=8, leading=10, alignment=2)
+    if inv.get("work_order_no"):
+        right_lines.append(Paragraph(f"Work order: <b>{inv.get('work_order_no')}</b>", ref_style))
+    if inv.get("ref_estimate_no"):
+        right_lines.append(Paragraph(f"Estimate: <b>{inv.get('ref_estimate_no')}</b>", ref_style))
     if inv.get("due_date"):
         right_lines.append(Paragraph(f"Due: <b>{_fmt_date(inv.get('due_date'))}</b>", ParagraphStyle("er4", parent=styles["Normal"], textColor=INK, fontSize=10, leading=12, alignment=2)))
     if (inv.get("status") or "").lower() == "paid":

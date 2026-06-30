@@ -324,6 +324,14 @@ function WeekView({ date, jobsByDay, loading, showAll, multiTenant, setDate, set
                     <div className="text-[11px] font-bold text-firefox-blue">{fmtTime(j.scheduled_at) || "—"}</div>
                     <div className="text-xs font-semibold text-firefox-deep truncate pr-5">{j.title}</div>
                     <div className="text-[11px] text-firefox-deep/60 truncate">{j.customer_name}</div>
+                    {j.work_order_no && (
+                      <div
+                        className="mt-0.5 font-mono text-[10px] text-firefox-deep/50 truncate"
+                        data-testid={`schedule-week-job-${j.id}-wo`}
+                      >
+                        {j.work_order_no}
+                      </div>
+                    )}
                     {(j.staff_ids || []).length === 0 && (
                       <div className="text-[10px] font-bold uppercase tracking-widest mt-0.5 text-amber-600">Unassigned</div>
                     )}
@@ -441,7 +449,17 @@ function JobRow({ job, showAll, multiTenant, dense = false, onEdit, staffById = 
     >
       <div className="w-2 self-stretch min-h-[2.5rem] rounded-full" style={{ background: job.tenant_brand_color || "#FF6611" }} />
       <div className="flex-1 min-w-0">
-        <div className="font-display font-bold text-firefox-deep truncate">{job.title}</div>
+        <div className="flex items-center gap-2">
+          <div className="font-display font-bold text-firefox-deep truncate">{job.title}</div>
+          {job.work_order_no && (
+            <span
+              className="font-mono text-[10px] font-bold tracking-tight text-firefox-deep/55 bg-firefox-deep/[0.06] border border-firefox-deep/10 rounded px-1.5 py-0.5 whitespace-nowrap shrink-0"
+              data-testid={`schedule-job-${job.id}-wo`}
+            >
+              {job.work_order_no}
+            </span>
+          )}
+        </div>
         <div className="text-sm text-firefox-deep/65 truncate">
           {job.customer_id ? (
             <Link to={`/dashboard/customers/${job.customer_id}`} onClick={(e) => e.stopPropagation()} className="hover:underline decoration-firefox-orange/60 font-medium" data-testid={`schedule-job-${job.id}-customer`}>

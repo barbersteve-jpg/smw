@@ -121,14 +121,19 @@ def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "",
         Paragraph(f"Estimate Date: <b>{_fmt_date(est.get('estimate_date'))}</b>", ParagraphStyle("er3", parent=styles["Normal"], textColor=INK, fontSize=10, leading=12, alignment=2)),
         Paragraph(f"Expiry Date: <b>{_fmt_date(est.get('expiry_date'))}</b>", ParagraphStyle("er4", parent=styles["Normal"], textColor=INK, fontSize=10, leading=12, alignment=2)),
     ]
-    header = Table([
-        [header_left, header_right_lines[0]],
-        ["", header_right_lines[1]],
-        ["", header_right_lines[2]],
-        ["", header_right_lines[3]],
-    ], colWidths=[3.6 * inch, 3.6 * inch])
+    if est.get("ref_work_order_no"):
+        header_right_lines.append(
+            Paragraph(
+                f"Work order: <b>{est.get('ref_work_order_no')}</b>",
+                ParagraphStyle("er5", parent=styles["Normal"], textColor=MUTED, fontSize=8, leading=10, alignment=2),
+            )
+        )
+    header_rows = [[header_left, header_right_lines[0]]]
+    for ln in header_right_lines[1:]:
+        header_rows.append(["", ln])
+    header = Table(header_rows, colWidths=[3.6 * inch, 3.6 * inch])
     header.setStyle(TableStyle([
-        ("SPAN", (0, 0), (0, 3)),
+        ("SPAN", (0, 0), (0, len(header_rows) - 1)),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
     ]))
     story.append(header)

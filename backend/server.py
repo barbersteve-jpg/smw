@@ -29,6 +29,7 @@ from quote_pdf import build_quote_pdf
 from estimate_pdf import build_estimate_pdf
 from form_pdf import build_form_submission_pdf
 from invoice_pdf import build_invoice_pdf
+from work_order_pdf import build_work_order_pdf
 from notifications import send_sms_safe, send_email_with_attachment
 from zoho_integration import (
     register_routes as register_zoho_routes,
@@ -866,6 +867,45 @@ async def delete_job(job_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
 
+
+@api.get("/jobs/{job_id}/pdf")
+async def admin_work_order_pdf(job_id: str, user: dict = Depends(get_current_user)):
+    """Printable work-order sheet for a single job. Includes WO#, scheduled
+    time, customer/site, assigned staff and the line-items. Cross-tenant lookup
+    so cross-tenant assignments (Scoop It tech on a SMW job) can also print."""
+    job = await db.jobs.find_one({"id": job_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    # Authorize: owner of the job OR the active workspace admin
+    is_owner = job.get("owner_id") == user["id"]
+    is_active_tenant = job.get("tenant_id") == (user.get("active_tenant_id") or DEFAULT_TENANT_ID)
+    if not (is_owner or is_active_tenant):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    # Hydrate cross-doc refs (EST# of the originating estimate, if any)
+    if job.get("estimate_id"):
+        est = await db.estimates.find_one({"id": job["estimate_id"]}, {"_id": 0, "estimate_no": 1})
+        if est and est.get("estimate_no"):
+            job["estimate_no"] = est["estimate_no"]
+    # Resolve assigned staff
+    staff_docs: List[dict] = []
+    for sid in (job.get("staff_ids") or []):
+        s = await db.staff.find_one({"id": sid}, {"_id": 0, "name": 1, "phone": 1, "role": 1})
+        if s:
+            staff_docs.append(s)
+    branding = await _branding_for(job)
+    try:
+        pdf_bytes = build_work_order_pdf(job, staff=staff_docs, branding=branding)
+    except Exception as e:
+        logging.exception(f"Work order PDF build failed for {job_id}: {e}")
+        raise HTTPException(status_code=500, detail="Could not build PDF")
+    wo_no = job.get("work_order_no") or job_id[:8]
+    return FastAPIResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="Work-Order-{wo_no}.pdf"'},
+    )
+
+
 async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: Optional[str] = None, staff_ids: Optional[List[str]] = None, notify: bool = True, background: Optional[BackgroundTasks] = None, recurrence: Optional[str] = None, recurrence_until: Optional[str] = None) -> Optional[dict]:
     """Idempotently create a scheduled work order from an approved lead.
 
@@ -1150,6 +1190,37 @@ def _customer_invoice_html(*, invoice: dict, pay_url: str) -> str:
     """
 
 
+async def _attach_doc_refs(doc: dict, kind: str) -> dict:
+    """Mutate doc in-place to add cross-document reference numbers for PDFs:
+    WO# (from linked job) and EST# (from linked estimate). Safe to call on any
+    dict; missing/invalid refs are silently skipped. `kind` ∈ {'invoice','estimate'}."""
+    if not isinstance(doc, dict):
+        return doc
+    try:
+        if kind == "invoice":
+            jid = doc.get("job_id")
+            if jid and not doc.get("work_order_no"):
+                job = await db.jobs.find_one({"id": jid}, {"_id": 0, "work_order_no": 1})
+                if job and job.get("work_order_no"):
+                    doc["work_order_no"] = job["work_order_no"]
+            eid = doc.get("estimate_id")
+            if eid and not doc.get("ref_estimate_no"):
+                est = await db.estimates.find_one({"id": eid}, {"_id": 0, "estimate_no": 1})
+                if est and est.get("estimate_no"):
+                    doc["ref_estimate_no"] = est["estimate_no"]
+        elif kind == "estimate":
+            if not doc.get("ref_work_order_no"):
+                job = await db.jobs.find_one(
+                    {"estimate_id": doc.get("id"), "parent_job_id": None},
+                    {"_id": 0, "work_order_no": 1},
+                )
+                if job and job.get("work_order_no"):
+                    doc["ref_work_order_no"] = job["work_order_no"]
+    except Exception as _e:
+        logging.warning(f"_attach_doc_refs({kind}) failed: {_e}")
+    return doc
+
+
 async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
     """Email + SMS the customer with the public Pay-now link. Best-effort."""
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
@@ -1158,6 +1229,7 @@ async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
     pricing = await get_pricing_doc()
     hst_no = (pricing.get("hst_number") or "").strip()
     branding = await _branding_for(invoice)
+    await _attach_doc_refs(invoice, "invoice")
     try:
         pdf_bytes = build_invoice_pdf(invoice, pay_url=pay_url, hst_number=hst_no, branding=branding)
     except Exception as e:
@@ -1189,6 +1261,7 @@ async def admin_invoice_pdf(iid: str, user: dict = Depends(get_current_user)):
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{iid}?token={inv.get('public_token','')}" if (frontend and inv.get("public_token")) else ""
     pricing = await get_pricing_doc()
+    await _attach_doc_refs(inv, "invoice")
     pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
                                   branding=await _branding_for(inv))
     return FastAPIResponse(
@@ -1206,6 +1279,7 @@ async def public_invoice_pdf(iid: str, token: str):
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{iid}?token={token}" if frontend else ""
     pricing = await get_pricing_doc()
+    await _attach_doc_refs(inv, "invoice")
     pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
                                   branding=await _branding_for(inv))
     return FastAPIResponse(
@@ -1488,6 +1562,7 @@ async def send_estimate(eid: str, background: BackgroundTasks, user: dict = Depe
     if email:
         try:
             pricing = await get_pricing_doc()
+            await _attach_doc_refs(est, "estimate")
             pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip(),
                                            branding=await _branding_for(est))
         except Exception as e:
@@ -1514,6 +1589,7 @@ async def admin_estimate_pdf(eid: str, user: dict = Depends(get_current_user)):
     if not doc:
         raise HTTPException(status_code=404, detail="Estimate not found")
     pricing = await get_pricing_doc()
+    await _attach_doc_refs(doc, "estimate")
     pdf_bytes = build_estimate_pdf(doc, hst_number=(pricing.get("hst_number") or "").strip(),
                                    branding=await _branding_for(doc))
     return FastAPIResponse(
@@ -1573,6 +1649,7 @@ async def get_public_estimate_pdf(eid: str, token: str):
     if not est or est.get("public_token") != token:
         raise HTTPException(status_code=404, detail="Estimate not found")
     pricing = await get_pricing_doc()
+    await _attach_doc_refs(est, "estimate")
     pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip(),
                                    branding=await _branding_for(est))
     return FastAPIResponse(

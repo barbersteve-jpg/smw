@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Plus, Trash2, Pencil, RepeatIcon, Users, MapPin, KeyRound } from "lucide-react";
+import { Plus, Trash2, Pencil, RepeatIcon, Users, MapPin, KeyRound, Printer } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
@@ -311,6 +311,16 @@ export default function Jobs() {
                     <td className="p-4 font-semibold text-firefox-deep">${(j.price || 0).toFixed(2)}</td>
                     <td className="p-4">{statusBadge(j.status)}</td>
                     <td className="p-4 flex gap-2">
+                      <a
+                        href={`${process.env.REACT_APP_BACKEND_URL}/api/jobs/${j.id}/pdf`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={j.work_order_no ? `Print ${j.work_order_no}` : "Print work order"}
+                        className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"
+                        data-testid={`jobs-print-${j.id}`}
+                      >
+                        <Printer size={14} />
+                      </a>
                       <button onClick={() => startEdit(j)} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
                       <button onClick={() => remove(j.id)} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
                     </td>
