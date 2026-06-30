@@ -21,7 +21,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from pdf_assets import smw_logo
+from pdf_assets import smw_logo, brand_logo
 
 NAVY = colors.HexColor("#0A192F")
 ORANGE = colors.HexColor("#FF7139")
@@ -107,7 +107,7 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
     # ---- Header ----
     kind = (inv.get("kind") or "standard").lower()
     header_title = KIND_LABEL.get(kind, "INVOICE")
-    logo = smw_logo(height_inches=0.75)
+    logo = brand_logo(branding=branding, height_inches=0.75)
     brand_para = Paragraph(f"<b>{SMW_LOCAL['name'].upper()}</b>", ParagraphStyle("hl", parent=styles["Normal"], textColor=ORANGE, fontSize=12, leading=15, fontName="Helvetica-Bold"))
     left_cell = Table([[logo, brand_para]], colWidths=[0.75 * inch, 2.85 * inch], style=TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),

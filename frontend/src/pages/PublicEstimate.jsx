@@ -41,18 +41,35 @@ export default function PublicEstimate() {
 
   const approved = est?.status === "approved";
 
+  // Tenant branding shipped on the estimate response so the page renders the
+  // right logo / company name / phone (e.g. Scoop It for scoopit.dog estimates).
+  // When branding is present but a field is blank, prefer empty over the SMW
+  // fallback so we never show the wrong company's phone on a Scoop It estimate.
+  const brand = est?.branding || null;
+  const brandName = brand?.name?.trim() || BIZ.name;
+  const brandLogo = (brand?.logo_url || "").trim();
+  const brandPhone = brand ? (brand.phone || "").trim() : BIZ.phone;
+  const brandPhoneRaw = brand ? (brand.phone_e164 || "").trim() : BIZ.phoneHref.replace("tel:", "");
+  const brandPhoneHref = brandPhoneRaw ? `tel:${brandPhoneRaw}` : "";
+
   return (
     <div className="min-h-screen bg-background">
       <header className="glass-nav">
         <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-3">
-            <BrandMark size={44} />
+          <Link to="/" className="flex items-center gap-3" data-testid="public-estimate-brand">
+            {brandLogo ? (
+              <img src={brandLogo} alt={brandName} className="w-11 h-11 rounded-md object-cover" />
+            ) : (
+              <BrandMark size={44} />
+            )}
             <div className="leading-tight">
-              <div className="font-display font-extrabold text-lg text-firefox-deep">{BIZ.name}</div>
+              <div className="font-display font-extrabold text-lg text-firefox-deep">{brandName}</div>
               <div className="text-[10px] uppercase tracking-[0.18em] text-firefox-blue font-semibold">Estimate</div>
             </div>
           </Link>
-          <a href={BIZ.phoneHref} className="hidden sm:inline-flex items-center gap-2 text-sm font-bold text-firefox-deep"><Phone size={16} className="text-firefox-orange" /> {BIZ.phone}</a>
+          {brandPhone && (
+            <a href={brandPhoneHref || undefined} className="hidden sm:inline-flex items-center gap-2 text-sm font-bold text-firefox-deep"><Phone size={16} className="text-firefox-orange" /> {brandPhone}</a>
+          )}
         </div>
       </header>
       <main className="max-w-3xl mx-auto px-6 py-10">
@@ -61,7 +78,7 @@ export default function PublicEstimate() {
           <div className="rounded-2xl border border-firefox-deep/10 bg-white p-10 text-center">
             <div className="w-16 h-16 rounded-full bg-destructive/15 text-destructive flex items-center justify-center mx-auto"><AlertCircle size={28} /></div>
             <h1 className="font-display font-black text-2xl text-firefox-deep mt-5">{error}</h1>
-            <p className="text-firefox-deep/65 mt-2">Please open the latest link from your email or call us at <a href={BIZ.phoneHref} className="text-firefox-orange font-semibold">{BIZ.phone}</a>.</p>
+            <p className="text-firefox-deep/65 mt-2">Please open the latest link from your email{brandPhone ? <> or call us at <a href={brandPhoneHref || undefined} className="text-firefox-orange font-semibold">{brandPhone}</a></> : null}.</p>
           </div>
         )}
         {!loading && !error && est && (
@@ -104,7 +121,7 @@ export default function PublicEstimate() {
                 <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto"><Check size={28} /></div>
                 <h1 className="font-display font-extrabold text-3xl text-firefox-deep mt-5" data-testid="paid-headline">Approved — work order created</h1>
                 <p className="text-firefox-deep mt-4 font-semibold">Signed by {est.signature_name || "you"}{est.approved_at ? ` on ${new Date(est.approved_at).toLocaleDateString()}` : ""}.</p>
-                <p className="text-firefox-deep/65 text-sm mt-1">Thanks! A work order is now in the queue — we&apos;ll be in touch to schedule. Questions? Call <a href={BIZ.phoneHref} className="text-firefox-orange font-bold">{BIZ.phone}</a>.</p>
+                <p className="text-firefox-deep/65 text-sm mt-1">Thanks! A work order is now in the queue — we&apos;ll be in touch to schedule.{brandPhone ? <> Questions? Call <a href={brandPhoneHref || undefined} className="text-firefox-orange font-bold">{brandPhone}</a>.</> : ""}</p>
               </div>
             )}
           </section>

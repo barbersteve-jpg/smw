@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="9" time="3.384" timestamp="2026-06-30T17:01:01.165882+00:00" hostname="agent-env-7a159398-7b42-4533-9e1d-8e141878bc79"><testcase classname="tests.test_scoopit_branding_iter22.TestPublicEstimateBranding" name="test_public_estimate_returns_scoopit_branding" time="0.322" /><testcase classname="tests.test_scoopit_branding_iter22.TestPublicEstimatePDF" name="test_filename_brand_prefix" time="0.430" /><testcase classname="tests.test_scoopit_branding_iter22.TestPublicEstimatePDF" name="test_pdf_text_says_scoop_it" time="0.321"><failure message="AssertionError: assert '705-431-6653' not in 'SCOOP IT\n ...LEWASH.COM\n'&#10;  &#10;  '705-431-6653' is contained here:&#10;    SCOOP IT&#10;     ESTIMATE&#10;     # EST-2470&#10;     ESTIMATE DATE: 2026-06-23&#10;     EXPIRY DATE: 2026-07-21...&#10;  &#10;  ...Full output truncated (49 lines hidden), use '-vv' to show">tests/test_scoopit_branding_iter22.py:139: in test_pdf_text_says_scoop_it
+    assert "705-431-6653" not in text
+E   AssertionError: assert '705-431-6653' not in 'SCOOP IT\n ...LEWASH.COM\n'
+E     
+E     '705-431-6653' is contained here:
+E       SCOOP IT
+E        ESTIMATE
+E        # EST-2470
+E        ESTIMATE DATE: 2026-06-23
+E        EXPIRY DATE: 2026-07-21...
+E     
+E     ...Full output truncated (49 lines hidden), use '-vv' to show</failure></testcase><testcase classname="tests.test_scoopit_branding_iter22.TestPublicEstimatePDF" name="test_pdf_embeds_scoopit_logo_not_smw_png" time="0.396" /><testcase classname="tests.test_scoopit_branding_iter22.TestAdminEstimatePDF" name="test_scoopit_admin_pdf" time="0.695" /><testcase classname="tests.test_scoopit_branding_iter22.TestAdminEstimatePDF" name="test_smw_admin_pdf" time="0.211" /><testcase classname="tests.test_scoopit_branding_iter22.TestWorkOrderPDF" name="test_scoopit_work_order" time="0.279" /><testcase classname="tests.test_scoopit_branding_iter22.TestInvoicePDFFilenames" name="test_smw_invoice_filename" time="0.305" /><testcase classname="tests.test_scoopit_branding_iter22.TestApproveStillWorks" name="test_approve_scoopit_estimate" time="0.276" /></testsuite></testsuites>

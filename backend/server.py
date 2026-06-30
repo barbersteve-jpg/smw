@@ -899,10 +899,11 @@ async def admin_work_order_pdf(job_id: str, user: dict = Depends(get_current_use
         logging.exception(f"Work order PDF build failed for {job_id}: {e}")
         raise HTTPException(status_code=500, detail="Could not build PDF")
     wo_no = job.get("work_order_no") or job_id[:8]
+    brand = await _doc_brand_slug(job)
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="Work-Order-{wo_no}.pdf"'},
+        headers={"Content-Disposition": f'inline; filename="{brand}-Work-Order-{wo_no}.pdf"'},
     )
 
 
@@ -1190,6 +1191,20 @@ def _customer_invoice_html(*, invoice: dict, pay_url: str) -> str:
     """
 
 
+async def _doc_brand_slug(doc: dict) -> str:
+    """Return a clean brand prefix for PDF filenames (e.g. 'SMW', 'ScoopIt')
+    derived from the doc's tenant's display name. Falls back to 'SMW'."""
+    try:
+        branding = await _branding_for(doc)
+        nm = (branding.get("name") or "").strip()
+        if not nm:
+            return "SMW"
+        # Strip spaces / non-alphanumerics so file managers don't choke
+        return "".join(ch for ch in nm if ch.isalnum()) or "SMW"
+    except Exception:
+        return "SMW"
+
+
 async def _attach_doc_refs(doc: dict, kind: str) -> dict:
     """Mutate doc in-place to add cross-document reference numbers for PDFs:
     WO# (from linked job) and EST# (from linked estimate). Safe to call on any
@@ -1264,10 +1279,11 @@ async def admin_invoice_pdf(iid: str, user: dict = Depends(get_current_user)):
     await _attach_doc_refs(inv, "invoice")
     pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
                                   branding=await _branding_for(inv))
+    brand = await _doc_brand_slug(inv)
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="SMW-Invoice-{inv.get("invoice_no","")}.pdf"'},
+        headers={"Content-Disposition": f'inline; filename="{brand}-Invoice-{inv.get("invoice_no","")}.pdf"'},
     )
 
 
@@ -1282,10 +1298,11 @@ async def public_invoice_pdf(iid: str, token: str):
     await _attach_doc_refs(inv, "invoice")
     pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
                                   branding=await _branding_for(inv))
+    brand = await _doc_brand_slug(inv)
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="SMW-Invoice-{inv.get("invoice_no","")}.pdf"'},
+        headers={"Content-Disposition": f'inline; filename="{brand}-Invoice-{inv.get("invoice_no","")}.pdf"'},
     )
 
 
@@ -1563,21 +1580,26 @@ async def send_estimate(eid: str, background: BackgroundTasks, user: dict = Depe
         try:
             pricing = await get_pricing_doc()
             await _attach_doc_refs(est, "estimate")
+            est_branding = await _branding_for(est)
             pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip(),
-                                           branding=await _branding_for(est))
+                                           branding=est_branding)
         except Exception as e:
             logging.warning(f"Estimate PDF generation failed: {e}")
             pdf_bytes = None
+            est_branding = await _branding_for(est)
+        brand_name = (est_branding.get("name") or "Simcoe Mobile Wash").strip()
+        brand_slug = await _doc_brand_slug(est)
         background.add_task(
             _send_customer_email,
             email,
-            f"Estimate {est.get('estimate_no','')} from Simcoe Mobile Wash — ${est.get('grand_total',0):.2f}",
-            _customer_estimate_email_html(est, approve_url),
+            f"Estimate {est.get('estimate_no','')} from {brand_name} — ${est.get('grand_total',0):.2f}",
+            _customer_estimate_email_html(est, approve_url, branding=est_branding),
             pdf_bytes,
-            f"SMW-Estimate-{est.get('estimate_no','')}.pdf",
+            f"{brand_slug}-Estimate-{est.get('estimate_no','')}.pdf",
         )
     if phone:
-        msg = f"Simcoe Mobile Wash: Your estimate {est.get('estimate_no','')} for ${est.get('grand_total',0):.2f} is ready. Review: {approve_url}" if approve_url else "Simcoe Mobile Wash: Your estimate is ready. Check your email."
+        brand_name = ((await _branding_for(est)).get("name") or "Simcoe Mobile Wash").strip()
+        msg = f"{brand_name}: Your estimate {est.get('estimate_no','')} for ${est.get('grand_total',0):.2f} is ready. Review: {approve_url}" if approve_url else f"{brand_name}: Your estimate is ready. Check your email."
         background.add_task(send_sms_safe, phone, msg)
     await db.estimates.update_one({"id": eid}, {"$set": {"status": "sent", "sent_at": datetime.now(timezone.utc).isoformat()}})
     return {"ok": True, "approve_url": approve_url}
@@ -1592,17 +1614,20 @@ async def admin_estimate_pdf(eid: str, user: dict = Depends(get_current_user)):
     await _attach_doc_refs(doc, "estimate")
     pdf_bytes = build_estimate_pdf(doc, hst_number=(pricing.get("hst_number") or "").strip(),
                                    branding=await _branding_for(doc))
+    brand = await _doc_brand_slug(doc)
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="SMW-Estimate-{doc.get("estimate_no","")}.pdf"'},
+        headers={"Content-Disposition": f'inline; filename="{brand}-Estimate-{doc.get("estimate_no","")}.pdf"'},
     )
 
 
-def _customer_estimate_email_html(est: dict, approve_url: str) -> str:
+def _customer_estimate_email_html(est: dict, approve_url: str, branding: Optional[dict] = None) -> str:
     no = est.get("estimate_no", "")
     name = (est.get("customer_snapshot") or {}).get("name") or est.get("customer_name") or ""
     first = (name.split(" ")[0] if name else "there")
+    phone = ((branding or {}).get("phone") or "705-431-6653").strip()
+    phone_e164 = ((branding or {}).get("phone_e164") or "+17054316653").strip()
     rows = ""
     for li in est.get("line_items") or []:
         rows += (
@@ -1627,7 +1652,7 @@ def _customer_estimate_email_html(est: dict, approve_url: str) -> str:
             <div style="font-size:28px;font-weight:800;color:#FF7139">${float(est.get('grand_total') or 0):.2f} {est.get('currency','CAD')}</div>
           </div>
           {"<div style='margin-top:20px;text-align:center'><a href='" + approve_url + "' style='display:inline-block;background:#FF7139;color:#FFFFFF;text-decoration:none;font-weight:800;padding:14px 28px;border-radius:8px'>Approve Now &rarr;</a></div>" if approve_url else ""}
-          <p style="margin:18px 0 0;color:#6B7280;font-size:12px">A printable PDF copy is attached. Questions? Call <a href='tel:+17054316653'>705-431-6653</a>.</p>
+          <p style="margin:18px 0 0;color:#6B7280;font-size:12px">A printable PDF copy is attached. Questions? Call <a href='tel:{phone_e164}'>{phone}</a>.</p>
         </div>
       </div>
     </div>
@@ -1640,6 +1665,10 @@ async def get_public_estimate(eid: str, token: str):
     est = await db.estimates.find_one({"id": eid}, {"_id": 0})
     if not est or est.get("public_token") != token:
         raise HTTPException(status_code=404, detail="Estimate not found")
+    # Embed tenant branding so the public approval page can render the right
+    # logo / company name / phone for the customer (avoid showing SMW chrome on
+    # a Scoop It estimate, etc.).
+    est["branding"] = await _branding_for(est)
     return est
 
 
@@ -1652,10 +1681,11 @@ async def get_public_estimate_pdf(eid: str, token: str):
     await _attach_doc_refs(est, "estimate")
     pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip(),
                                    branding=await _branding_for(est))
+    brand = await _doc_brand_slug(est)
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="SMW-Estimate-{est.get("estimate_no","")}.pdf"'},
+        headers={"Content-Disposition": f'inline; filename="{brand}-Estimate-{est.get("estimate_no","")}.pdf"'},
     )
 
 

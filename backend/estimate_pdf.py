@@ -27,7 +27,7 @@ from reportlab.platypus import (
     PageBreak,
 )
 
-from pdf_assets import smw_logo
+from pdf_assets import smw_logo, brand_logo
 
 NAVY = colors.HexColor("#0A192F")
 ORANGE = colors.HexColor("#FF7139")
@@ -105,7 +105,7 @@ def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "",
     story = []
 
     # ---- Header band ----
-    logo = smw_logo(height_inches=0.75)
+    logo = brand_logo(branding=branding, height_inches=0.75)
     brand_para = Paragraph(f"<b>{SMW_BUSINESS_LOCAL['name'].upper()}</b>", ParagraphStyle("hl", parent=styles["Normal"], textColor=ORANGE, fontSize=12, leading=15, fontName="Helvetica-Bold"))
     if logo is not None:
         header_left = Table([[logo, brand_para]], colWidths=[0.75 * inch, 2.85 * inch], style=TableStyle([

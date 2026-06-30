@@ -16,7 +16,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
-from pdf_assets import smw_logo
+from pdf_assets import smw_logo, brand_logo
 
 NAVY = colors.HexColor("#0A192F")
 ORANGE = colors.HexColor("#FF7139")
@@ -75,7 +75,7 @@ def build_work_order_pdf(
     story: List = []
 
     # ---- Header (logo + brand on left, WO# big on right) ----
-    logo = smw_logo(height_inches=0.75)
+    logo = brand_logo(branding=branding, height_inches=0.75)
     brand_para = Paragraph(
         f"<b>{SMW_LOCAL['name'].upper()}</b>",
         ParagraphStyle("hl", parent=styles["Normal"], textColor=ORANGE, fontSize=12, leading=15, fontName="Helvetica-Bold"),
