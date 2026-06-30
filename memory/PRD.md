@@ -5,6 +5,12 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-06-30)
+- **FormFiller pill UI for legacy `checkbox` fields.** Forms using `checkbox` fields (one checkbox per unit, e.g. FK Machinery, ZZZ ActiveFleet) now render in the same compact pill style as `toggle_grid` forms (e.g. Barrie Welding). In `FormFiller.jsx`:
+  - `FieldRenderer` for `checkbox` already rendered a pill with the label inside the chip; the parent section loop now groups consecutive `checkbox` fields into a single `.pill-grid` flex-wrap row and suppresses the duplicate big label above (the label is inside each pill).
+  - Non-checkbox fields render unchanged with their labels.
+  - Verified by `testing_agent_v3_fork` iteration 19: 4/4 scenarios pass — pill render + toggle state, mixed `checkbox + toggle_grid` form, Barrie Welding toggle_grid regression, end-to-end Submit → success → reset.
+
 ## Latest changes (2026-06-29)
 - **Bug fix: `/dashboard/forms` was empty on the Scoop It workspace.** The Forms screen previously called the tenant-scoped `GET /api/customers`, so when the admin's active workspace was Scoop It (zero fleet/commercial customers) the table read "No customers yet" even though SMW had 1369 fleet customers under the same owner. Fixed by:
   - **New endpoint `GET /api/customers/all-tenants`** — owner-scoped, returns customers across every tenant in `user.tenant_ids`, each decorated with `tenant_name` + `tenant_brand_color`.
