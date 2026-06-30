@@ -65,16 +65,27 @@ function FieldRenderer({ field, value, onChange }) {
   }
 
   if (field.type === "checkbox") {
+    // Compact pill — label INSIDE the chip, filled navy when checked. Mirrors
+    // toggle_grid styling so a form built with one-checkbox-per-unit (e.g. FK
+    // Machinery) visually matches one built with toggle_grid (e.g. Barrie
+    // Welding). Parent layout groups consecutive checkboxes into a flex-wrap row.
+    const on = !!value;
+    const labelText = field.label || field.placeholder || "Yes";
+    const wide = labelText.length > 4;
     return (
-      <label className="flex items-center gap-3 cursor-pointer select-none px-4 py-3.5 rounded-2xl bg-white border border-firefox-deep/12 shadow-sm" data-testid={`field-${field.id}`}>
-        <input
-          type="checkbox"
-          checked={!!value}
-          onChange={(e) => set(e.target.checked)}
-          className="w-5 h-5 accent-firefox-orange"
-        />
-        <span className="text-firefox-deep font-semibold">{field.placeholder || "Yes"}</span>
-      </label>
+      <button
+        type="button"
+        onClick={() => set(!on)}
+        data-testid={`field-${field.id}`}
+        aria-pressed={on}
+        className={`${wide ? "min-w-[5.5rem] px-4" : "w-12 px-2"} h-12 rounded-2xl text-sm font-bold border-2 transition-all duration-150 shadow-sm flex items-center justify-center ${
+          on
+            ? "bg-firefox-deep text-white border-firefox-deep shadow-md scale-[1.03]"
+            : "bg-white text-firefox-deep border-firefox-deep/15 hover:border-firefox-orange/60 hover:shadow"
+        }`}
+      >
+        {labelText}
+      </button>
     );
   }
 
@@ -286,26 +297,55 @@ export default function FormFiller() {
                   {form.form.description && <p className="text-firefox-deep/65 text-sm mt-1">{form.form.description}</p>}
                 </div>
 
-                {(form.form.sections || []).map((section) => (
-                  <div key={section.id} className="space-y-7">
-                    {section.title && (
-                      <h2 className="font-display font-extrabold text-2xl text-firefox-deep tracking-tight">
-                        {section.title}
-                      </h2>
-                    )}
-                    {(section.fields || []).map((f) => (
-                      <div key={f.id} className="space-y-2.5">
-                        {f.type !== "section_heading" && (
-                          <label className="block font-display font-extrabold text-xl text-firefox-deep tracking-tight">
-                            {f.label}
-                            {f.required && <span className="text-firefox-orange">*</span>}
-                          </label>
-                        )}
-                        <FieldRenderer field={f} value={data[f.id]} onChange={fieldChange} />
-                      </div>
-                    ))}
-                  </div>
-                ))}
+                {(form.form.sections || []).map((section) => {
+                  // Group consecutive `checkbox` fields into a single pill-grid
+                  // so forms like FK Machinery (one checkbox per unit) visually
+                  // match toggle_grid forms like Barrie Welding.
+                  const groups = [];
+                  (section.fields || []).forEach((f) => {
+                    const last = groups[groups.length - 1];
+                    if (f.type === "checkbox") {
+                      if (last && last.kind === "pill-grid") last.fields.push(f);
+                      else groups.push({ kind: "pill-grid", fields: [f] });
+                    } else {
+                      groups.push({ kind: "single", field: f });
+                    }
+                  });
+                  return (
+                    <div key={section.id} className="space-y-7">
+                      {section.title && (
+                        <h2 className="font-display font-extrabold text-2xl text-firefox-deep tracking-tight">
+                          {section.title}
+                        </h2>
+                      )}
+                      {groups.map((g, gi) => {
+                        if (g.kind === "pill-grid") {
+                          return (
+                            <div key={`pg-${gi}`} className="space-y-2.5" data-testid="pill-grid">
+                              <div className="flex flex-wrap gap-2.5">
+                                {g.fields.map((f) => (
+                                  <FieldRenderer key={f.id} field={f} value={data[f.id]} onChange={fieldChange} />
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        }
+                        const f = g.field;
+                        return (
+                          <div key={f.id} className="space-y-2.5">
+                            {f.type !== "section_heading" && (
+                              <label className="block font-display font-extrabold text-xl text-firefox-deep tracking-tight">
+                                {f.label}
+                                {f.required && <span className="text-firefox-orange">*</span>}
+                              </label>
+                            )}
+                            <FieldRenderer field={f} value={data[f.id]} onChange={fieldChange} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
 
                 <div className="pt-2 border-t border-firefox-deep/10">
                   <h2 className="font-display font-extrabold text-2xl text-firefox-deep tracking-tight mt-7">Technician</h2>
