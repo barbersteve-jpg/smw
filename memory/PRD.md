@@ -5,6 +5,15 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-06-30 — Customer view tracking)
+- **Track when customers open estimates and invoices.** New `db.doc_views` collection + denormalized counters (`view_count`, `first_viewed_at`, `last_viewed_at`) on parent docs.
+  - `POST /api/public/views {doc_type, doc_id, token}` — fired from `PublicEstimate.jsx` and `Invoice.jsx` on mount. Validates the public token, parses UA (lightweight regex → `device` + `browser`), records the event, increments parent counters. Repeat opens from the same (device, browser) within 10 minutes are flagged `dedup_session:true` and do NOT bump `view_count` (so refresh / StrictMode double-mount doesn't inflate the count). Privacy: **no IP stored** (per user choice 5b).
+  - Owner email fires **once** on first view via existing `_send_owner_email` background task. Subject: "Estimate EST-1234 viewed by Jane Doe".
+  - Admin endpoints: `GET /api/estimates/{id}/views` + `GET /api/invoices/{id}/views` return chronological timeline.
+  - Frontend: new `<ViewActivity>` component renders a compact `Viewed 3x · 2h ago` / `Not opened` badge under the Status cell in both Estimates and Invoices tables; click opens a dialog (`data-testid='view-history-dialog'`) with full per-device timeline. Same badge surfaces in the Estimate editor header.
+  - StrictMode `useRef` sentinel in public pages ensures one POST per mount even in dev.
+- **Verified iter 24**: 14/14 backend pytest pass (contract / sequence / privacy-no-IP / admin endpoints / list-surfaces-fields / owner-email-once) + Playwright frontend pass. Test file: `/app/backend/tests/test_doc_views_iter24.py`.
+
 ## Latest changes (2026-06-30 - Scoop It branding pass)
 - **Per-tenant PDF branding (Scoop It no longer shows SMW chrome).** Root cause: PDF builders + payment instructions hardcoded SMW logo/phone/email and used `or SMW_DEFAULT` fallbacks even when tenant branding was supplied. Fixes:
   - New `brand_logo(branding, height_inches)` in `pdf_assets.py` — fetches `branding.logo_url` with `httpx` + `lru_cache`, decodes via PIL, scales preserving aspect ratio. Falls back to bundled `smw_logo()` only when remote fetch fails OR no URL is configured.

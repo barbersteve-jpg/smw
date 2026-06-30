@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams, Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Check, Phone, Download, AlertCircle, Loader2 } from "lucide-react";
@@ -30,8 +30,10 @@ export default function PublicEstimate() {
   // Fire-and-forget view ping — records who/when the customer opened the link
   // so admins see "Viewed 3x · last 2h ago" in the dashboard. We dedup repeat
   // loads server-side, so it's safe to send once per mount.
+  const viewPingSent = useRef(false);
   useEffect(() => {
-    if (!id || !token) return;
+    if (!id || !token || viewPingSent.current) return;
+    viewPingSent.current = true;
     api.post("/public/views", { doc_type: "estimate", doc_id: id, token }).catch(() => {});
   }, [id, token]);
 

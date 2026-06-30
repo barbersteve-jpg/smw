@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams, Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Check, Phone, CreditCard, AlertCircle, Loader2 } from "lucide-react";
@@ -45,8 +45,10 @@ export default function Invoice() {
   useEffect(() => { fetchInvoice(); }, [fetchInvoice]);
 
   // Fire-and-forget view ping (per privacy choice, no IP stored — only device).
+  const viewPingSent = useRef(false);
   useEffect(() => {
-    if (!id || !token) return;
+    if (!id || !token || viewPingSent.current) return;
+    viewPingSent.current = true;
     api.post("/public/views", { doc_type: "invoice", doc_id: id, token }).catch(() => {});
   }, [id, token]);
 

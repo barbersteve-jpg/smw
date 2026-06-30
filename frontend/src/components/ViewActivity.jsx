@@ -57,7 +57,7 @@ export default function ViewActivity({ docType, docId, viewCount, lastViewedAt, 
   if (count === 0 && !compact) {
     return (
       <span
-        className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-firefox-deep/35"
+        className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-firefox-deep/35 whitespace-nowrap"
         data-testid={`viewed-badge-${docId}`}
         title="Customer has not opened this link yet"
       >
@@ -71,7 +71,7 @@ export default function ViewActivity({ docType, docId, viewCount, lastViewedAt, 
       <button
         type="button"
         onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); setOpen(true); }}
-        className={`inline-flex items-center gap-1 ${compact ? "text-[10px]" : "text-[11px]"} font-bold uppercase tracking-wider ${count > 0 ? "text-firefox-blue hover:text-firefox-deep" : "text-firefox-deep/40"} transition-colors`}
+        className={`inline-flex items-center gap-1 whitespace-nowrap ${compact ? "text-[10px]" : "text-[11px]"} font-bold uppercase tracking-wider ${count > 0 ? "text-firefox-blue hover:text-firefox-deep" : "text-firefox-deep/40"} transition-colors`}
         data-testid={`viewed-badge-${docId}`}
         title={count > 0 && lastViewedAt ? `Last viewed ${formatStamp(lastViewedAt)}` : "Not opened yet"}
       >
