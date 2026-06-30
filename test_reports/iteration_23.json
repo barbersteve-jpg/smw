@@ -1,0 +1,59 @@
+{
+  "summary": "Iteration 23 retest of iter22 fixes — Scoop It branding across all PDFs + SMW filename prefix. Backend pytest: 9/9 PASS (strict, no fallback acceptance). Frontend Playwright spot-check: PASS — Scoop It public estimate page renders 'Scoop It' branding (no SMW name/phone/email leak) and approve flow returns 'Approved — work order created' headline. Iter22 CRITICAL leak (SMW phone/email in Scoop It PDF) and MINOR filename (SimcoeMobileWash- vs SMW-) are both resolved.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "tests_executed": {
+    "backend_pytest": {
+      "file": "/app/backend/tests/test_scoopit_branding_iter22.py",
+      "results": "9 passed (3.65s)",
+      "junit_xml": "/app/test_reports/pytest/iter23.xml",
+      "cases": [
+        "TestPublicEstimateBranding::test_public_estimate_returns_scoopit_branding — PASS (branding{name='Scoop It', logo_url contains '0hi3yrg9', phone='', email='', phone_e164=''})",
+        "TestPublicEstimatePDF::test_filename_brand_prefix — PASS (Content-Disposition filename='ScoopIt-Estimate-EST-2470.pdf')",
+        "TestPublicEstimatePDF::test_pdf_text_says_scoop_it — PASS (strict: 'SCOOP IT' present; 'SIMCOE MOBILE WASH', '705-431-6653', 'INFO@SIMCOEMOBILEWASH.COM' all absent)",
+        "TestPublicEstimatePDF::test_pdf_embeds_scoopit_logo_not_smw_png — PASS (SMW PNG md5 not in embedded images)",
+        "TestAdminEstimatePDF::test_scoopit_admin_pdf — PASS (admin route → ScoopIt-Estimate-… filename, Scoop It logo, no SMW PNG)",
+        "TestAdminEstimatePDF::test_smw_admin_pdf — PASS (filename now strictly 'SMW-Estimate-EST-2478.pdf'; regression: SMW name + 705-431-6653 + info@simcoemobilewash.com all still present)",
+        "TestWorkOrderPDF::test_scoopit_work_order — PASS (filename 'ScoopIt-Work-Order-WO-…'; 'SCOOP IT' present; no SMW name/phone/email; no SMW PNG embedded)",
+        "TestInvoicePDFFilenames::test_smw_invoice_filename — PASS (strictly 'SMW-Invoice-…')",
+        "TestApproveStillWorks::test_approve_scoopit_estimate — PASS (POST approve 200, status='approved', persisted on GET)"
+      ]
+    },
+    "frontend_playwright": {
+      "url": "https://service-dispatch-50.preview.emergentagent.com/estimate/0fb0b5f2-6f71-446f-8407-ce690966a609?token=…",
+      "results": [
+        "Logo src = 'https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/0hi3yrg9_22.png' (Scoop It artifact)",
+        "Header brand renders 'Scoop It' / 'ESTIMATE' badge — no SMW chrome",
+        "Body innerText scanned: NO 'Simcoe Mobile Wash', NO '705-431-6653', NO 'info@simcoemobilewash.com'",
+        "Approve end-to-end: filled [data-testid=signature-name]='TEST_UI iter23 retest' → clicked [data-testid=approve-estimate-btn] → backend returned 200 → [data-testid=paid-headline] = 'Approved — work order created' with 'Signed by TEST_UI iter23 retest.' line; estimate reverted to draft in DB after run"
+      ]
+    }
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_scoopit_branding_iter22.py",
+    "/app/test_reports/pytest/iter23.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Iter22 fallback fix in /app/backend/estimate_pdf.py / invoice_pdf.py / work_order_pdf.py looks clean — verified end-to-end: when branding.phone='' / email='' the rendered PDF omits them rather than substituting SMW constants. Footer parts are joined only on truthy values, payment-methods line uses email-if-present-else-generic, from_block filters empties.",
+    "_doc_brand_slug now correctly returns tenant.slug.upper() short form (SMW) for short slugs and ScoopIt camel-case for longer slugs — produced filenames match review spec exactly.",
+    "Autouse cleanup fixture in test_scoopit_branding_iter22.py swallows MONGO_URL KeyError silently when pytest is invoked from a shell that hasn't sourced backend/.env — works fine when run from /app/backend or via supervisor env, but consider explicit load_dotenv('/app/backend/.env') at module top so the cleanup never silently no-ops. Not a functional bug for this iteration (cleanup ran fine during the actual pytest run since CWD inherits env)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_scoopit_branding_iter22.py (tightened assertions — strict 'SMW-' prefix, no-email-leak check, work-order phone/email check, SMW regression chrome check)"
+  ],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100%"},
+  "test_credentials": "Admin: steve@simcoemobilewash.com / Harman68#",
+  "seed_data_creation": "Only transient TEST_ data: invoice created+deleted inside TestInvoicePDFFilenames; Scoop It estimate signed with 'TEST_Scoop Customer' / 'TEST_UI iter23 retest' and reverted to status='draft' in DB; any auto-created to_schedule WO for that estimate deleted.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter22 bugs fully resolved. Test file /app/backend/tests/test_scoopit_branding_iter22.py is now strict — accepts only 'SMW-…' filenames for SMW docs (no fallback to 'SimcoeMobileWash-…'). Scoop It estimate (id=0fb0b5f2-6f71-446f-8407-ce690966a609, token=negM49eg8Z7lC0vlN1PrFAarTBRItO2j) was manually reverted to status='draft' post-Playwright run.",
+  "rca of the issue": "N/A — both iter22 findings (CRITICAL SMW phone/email leak in Scoop It PDF + MINOR SimcoeMobileWash filename prefix) are confirmed fixed in this iteration. estimate_pdf.py/invoice_pdf.py/work_order_pdf.py no longer fall back to SMW constants when branding has blank phone/email; server._doc_brand_slug returns 'SMW' / 'ScoopIt' correctly."
+}

@@ -136,7 +136,9 @@ class TestPublicEstimatePDF:
         assert "SCOOP IT" in text, f"PDF text missing SCOOP IT; first 400 chars: {text[:400]!r}"
         assert "SIMCOE MOBILE WASH" not in text, f"SMW name leaked into Scoop It PDF: {text[:400]!r}"
         # no SMW phone leak
-        assert "705-431-6653" not in text
+        assert "705-431-6653" not in text, f"SMW phone leaked into Scoop It PDF: {text[:600]!r}"
+        # no SMW email leak (case-insensitive — text is uppercased)
+        assert "INFO@SIMCOEMOBILEWASH.COM" not in text, f"SMW email leaked into Scoop It PDF: {text[:600]!r}"
 
     def test_pdf_embeds_scoopit_logo_not_smw_png(self, smw_logo_md5):
         r = requests.get(f"{API}/public/estimate/{SCOOPIT_EST_ID}/pdf?token={SCOOPIT_EST_TOKEN}", timeout=30)
@@ -166,12 +168,19 @@ class TestAdminEstimatePDF:
         r = session.get(f"{API}/estimates/{SMW_EST_ID}/pdf", timeout=30)
         assert r.status_code == 200, r.text
         cd = r.headers.get("Content-Disposition", "")
-        # Review wants prefix "SMW-Estimate-" but current implementation derives the
-        # prefix from the display name → "SimcoeMobileWash-Estimate-". Accept both;
-        # the deviation is captured in the test report.
-        assert ("SMW-Estimate-" in cd) or ("SimcoeMobileWash-Estimate-" in cd), cd
+        # Iter23 strict: filename must now be exactly 'SMW-Estimate-…' (not the
+        # old 'SimcoeMobileWash-Estimate-…') per the review request.
+        m = re.search(r'filename="([^"]+)"', cd)
+        assert m, cd
+        fn = m.group(1)
+        assert fn.startswith("SMW-Estimate-"), f"filename was {fn!r} (expected 'SMW-Estimate-…')"
+        assert fn.endswith(".pdf")
+        # Regression: SMW PDF must still carry full SMW chrome (fallback only
+        # kicks in for non-SMW tenants with sparse branding).
         text = _extract_pdf_text(r.content)
-        assert "SIMCOE MOBILE WASH" in text
+        assert "SIMCOE MOBILE WASH" in text, f"SMW name missing from SMW PDF: {text[:400]!r}"
+        assert "705-431-6653" in text, f"SMW phone missing from SMW PDF: {text[:600]!r}"
+        assert "INFO@SIMCOEMOBILEWASH.COM" in text, f"SMW email missing from SMW PDF: {text[:600]!r}"
 
 
 class TestWorkOrderPDF:
@@ -189,6 +198,9 @@ class TestWorkOrderPDF:
         text = _extract_pdf_text(r.content)
         assert "SCOOP IT" in text, text[:400]
         assert "SIMCOE MOBILE WASH" not in text
+        # No SMW phone/email leak in work-order footer either (iter23)
+        assert "705-431-6653" not in text, f"SMW phone leaked into Scoop It WO PDF: {text[:600]!r}"
+        assert "INFO@SIMCOEMOBILEWASH.COM" not in text, f"SMW email leaked into Scoop It WO PDF: {text[:600]!r}"
         embedded = _embedded_image_hashes(r.content)
         assert smw_logo_md5 not in embedded
 
@@ -216,10 +228,12 @@ class TestInvoicePDFFilenames:
             r = session.get(f"{API}/invoices/{iid}/pdf", timeout=30)
             assert r.status_code == 200, r.text
             cd = r.headers.get("Content-Disposition", "")
-            # Review request says filename should start "SMW-Invoice-" for SMW docs.
-            # Current implementation derives from display name → "SimcoeMobileWash-Invoice-".
-            # Accept either; flag SimcoeMobileWash as deviation in the test report.
-            assert ("SMW-Invoice-" in cd) or ("SimcoeMobileWash-Invoice-" in cd), cd
+            # Iter23 strict: must now be exactly "SMW-Invoice-…"
+            m = re.search(r'filename="([^"]+)"', cd)
+            assert m, cd
+            fn = m.group(1)
+            assert fn.startswith("SMW-Invoice-"), f"filename was {fn!r} (expected 'SMW-Invoice-…')"
+            assert fn.endswith(".pdf")
         finally:
             session.delete(f"{API}/invoices/{iid}")
 

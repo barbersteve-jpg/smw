@@ -56,6 +56,9 @@ def build_work_order_pdf(
     list of assigned staff dicts (id, name, phone) — looked up by the caller.
     `branding` overrides the SMW defaults for multi-tenant deployments."""
     SMW_LOCAL = {**SMW, **(branding or {})}
+    if branding:
+        for k in ("name", "address_l1", "address_l2", "email", "phone"):
+            SMW_LOCAL[k] = (SMW_LOCAL.get(k) or "").strip()
     SMW_LOCAL["name"] = SMW_LOCAL.get("name") or SMW["name"]
 
     buf = io.BytesIO()
@@ -210,8 +213,10 @@ def build_work_order_pdf(
 
     # ---- Footer ----
     story.append(Spacer(1, 22))
+    footer_parts = [SMW_LOCAL.get("name") or "", SMW_LOCAL.get("address_l1") or "", SMW_LOCAL.get("phone") or ""]
+    footer_text = " · ".join(p for p in footer_parts if p)
     story.append(Paragraph(
-        f"<font color='#9CA3AF' size='8'>{SMW_LOCAL.get('name', '')} · {SMW_LOCAL.get('address_l1', '')} · {SMW_LOCAL.get('phone', '')}</font>",
+        f"<font color='#9CA3AF' size='8'>{footer_text}</font>",
         sub,
     ))
 

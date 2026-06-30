@@ -77,11 +77,20 @@ def _addr_lines(addr: Dict[str, Any] | None) -> List[str]:
 def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "",
                        branding: Optional[Dict[str, Any]] = None) -> bytes:
     SMW_BUSINESS_LOCAL = {**SMW_BUSINESS, **(branding or {})}
-    SMW_BUSINESS_LOCAL["name"] = SMW_BUSINESS_LOCAL.get("name") or SMW_BUSINESS["name"]
-    SMW_BUSINESS_LOCAL["address_l1"] = SMW_BUSINESS_LOCAL.get("address_l1") or SMW_BUSINESS["address_l1"]
-    SMW_BUSINESS_LOCAL["address_l2"] = SMW_BUSINESS_LOCAL.get("address_l2") or SMW_BUSINESS["address_l2"]
-    SMW_BUSINESS_LOCAL["email"] = SMW_BUSINESS_LOCAL.get("email") or SMW_BUSINESS["email"]
-    SMW_BUSINESS_LOCAL["phone"] = SMW_BUSINESS_LOCAL.get("phone") or SMW_BUSINESS["phone"]
+    # Tenant branding is authoritative: if the caller provided `branding`, fall
+    # back to '' (not SMW constants) for unset fields. Only when NO branding is
+    # supplied (legacy path) do we use the SMW defaults. This prevents SMW
+    # phone/email leaking onto Scoop It / other-tenant PDFs.
+    if branding:
+        for k in ("name", "address_l1", "address_l2", "email", "phone"):
+            SMW_BUSINESS_LOCAL[k] = (SMW_BUSINESS_LOCAL.get(k) or "").strip()
+        SMW_BUSINESS_LOCAL["name"] = SMW_BUSINESS_LOCAL["name"] or SMW_BUSINESS["name"]
+    else:
+        SMW_BUSINESS_LOCAL["name"] = SMW_BUSINESS_LOCAL.get("name") or SMW_BUSINESS["name"]
+        SMW_BUSINESS_LOCAL["address_l1"] = SMW_BUSINESS_LOCAL.get("address_l1") or SMW_BUSINESS["address_l1"]
+        SMW_BUSINESS_LOCAL["address_l2"] = SMW_BUSINESS_LOCAL.get("address_l2") or SMW_BUSINESS["address_l2"]
+        SMW_BUSINESS_LOCAL["email"] = SMW_BUSINESS_LOCAL.get("email") or SMW_BUSINESS["email"]
+        SMW_BUSINESS_LOCAL["phone"] = SMW_BUSINESS_LOCAL.get("phone") or SMW_BUSINESS["phone"]
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,
@@ -151,10 +160,13 @@ def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "",
     if hst_number:
         from_block.append(Paragraph(f"GST/HST: {hst_number}", sub))
     from_block.extend([
-        Paragraph(SMW_BUSINESS_LOCAL["address_l1"], sub),
-        Paragraph(SMW_BUSINESS_LOCAL["address_l2"], sub),
-        Paragraph(SMW_BUSINESS_LOCAL["email"], sub),
-        Paragraph(SMW_BUSINESS_LOCAL["phone"], sub),
+        Paragraph(line, sub)
+        for line in (
+            SMW_BUSINESS_LOCAL.get("address_l1") or "",
+            SMW_BUSINESS_LOCAL.get("address_l2") or "",
+            SMW_BUSINESS_LOCAL.get("email") or "",
+            SMW_BUSINESS_LOCAL.get("phone") or "",
+        ) if line
     ])
     to_lines = [
         Paragraph("TO", label),
@@ -265,10 +277,12 @@ def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "",
     story.append(PageBreak())
     story.append(Paragraph("Accepted Payment Methods", ParagraphStyle("pm", parent=value, fontSize=12, fontName="Helvetica-Bold", textColor=NAVY)))
     story.append(Spacer(1, 4))
-    story.append(Paragraph(
-        "Credit card · Debit · e-Transfer (info@simcoemobilewash.com) · Cash on completion.",
-        body,
-    ))
+    pay_email = (SMW_BUSINESS_LOCAL.get("email") or "").strip()
+    pay_methods_text = (
+        f"Credit card · Debit · e-Transfer ({pay_email}) · Cash on completion."
+        if pay_email else "Credit card · Debit · e-Transfer · Cash on completion."
+    )
+    story.append(Paragraph(pay_methods_text, body))
     story.append(Spacer(1, 16))
     if est.get("notes"):
         story.append(Paragraph("Message", ParagraphStyle("nh", parent=value, fontSize=12, fontName="Helvetica-Bold", textColor=NAVY)))
@@ -297,8 +311,10 @@ def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "",
     ]))
     story.append(sig_table)
     story.append(Spacer(1, 24))
+    footer_parts = [SMW_BUSINESS_LOCAL.get("name") or "", SMW_BUSINESS_LOCAL.get("phone") or "", SMW_BUSINESS_LOCAL.get("email") or ""]
+    footer_text = " · ".join(p for p in footer_parts if p)
     story.append(Paragraph(
-        f"<font color='#9CA3AF'>{SMW_BUSINESS_LOCAL['name']} · {SMW_BUSINESS_LOCAL['phone']} · {SMW_BUSINESS_LOCAL['email']}</font>",
+        f"<font color='#9CA3AF'>{footer_text}</font>",
         ParagraphStyle("ft", parent=sub, alignment=1),
     ))
 

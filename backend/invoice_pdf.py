@@ -78,11 +78,18 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
     """Build the invoice PDF. `branding` overrides the SMW defaults so
     multi-tenant deployments can re-skin the document without code changes."""
     SMW_LOCAL = {**SMW, **(branding or {})}
-    SMW_LOCAL["name"] = SMW_LOCAL.get("name") or SMW["name"]
-    SMW_LOCAL["address_l1"] = SMW_LOCAL.get("address_l1") or SMW["address_l1"]
-    SMW_LOCAL["address_l2"] = SMW_LOCAL.get("address_l2") or SMW["address_l2"]
-    SMW_LOCAL["email"] = SMW_LOCAL.get("email") or SMW["email"]
-    SMW_LOCAL["phone"] = SMW_LOCAL.get("phone") or SMW["phone"]
+    # Tenant branding is authoritative: prefer empty over SMW fallback when
+    # branding is supplied (prevents leaking SMW chrome onto Scoop It PDFs).
+    if branding:
+        for k in ("name", "address_l1", "address_l2", "email", "phone"):
+            SMW_LOCAL[k] = (SMW_LOCAL.get(k) or "").strip()
+        SMW_LOCAL["name"] = SMW_LOCAL["name"] or SMW["name"]
+    else:
+        SMW_LOCAL["name"] = SMW_LOCAL.get("name") or SMW["name"]
+        SMW_LOCAL["address_l1"] = SMW_LOCAL.get("address_l1") or SMW["address_l1"]
+        SMW_LOCAL["address_l2"] = SMW_LOCAL.get("address_l2") or SMW["address_l2"]
+        SMW_LOCAL["email"] = SMW_LOCAL.get("email") or SMW["email"]
+        SMW_LOCAL["phone"] = SMW_LOCAL.get("phone") or SMW["phone"]
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,
@@ -151,10 +158,13 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
     if hst_number:
         from_block.append(Paragraph(f"GST/HST: {hst_number}", sub))
     from_block.extend([
-        Paragraph(SMW_LOCAL["address_l1"], sub),
-        Paragraph(SMW_LOCAL["address_l2"], sub),
-        Paragraph(SMW_LOCAL["email"], sub),
-        Paragraph(SMW_LOCAL["phone"], sub),
+        Paragraph(line, sub)
+        for line in (
+            SMW_LOCAL.get("address_l1") or "",
+            SMW_LOCAL.get("address_l2") or "",
+            SMW_LOCAL.get("email") or "",
+            SMW_LOCAL.get("phone") or "",
+        ) if line
     ])
     to_block = [
         Paragraph("BILL TO", label),
@@ -247,10 +257,17 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
         story.append(Spacer(1, 12))
 
     story.append(Paragraph("Accepted Payment Methods", ParagraphStyle("pm", parent=value, fontSize=12, fontName="Helvetica-Bold", textColor=NAVY)))
-    story.append(Paragraph("Credit card · Debit · e-Transfer (info@simcoemobilewash.com) · Cash on completion.", body))
+    pay_email = (SMW_LOCAL.get("email") or "").strip()
+    pay_methods_text = (
+        f"Credit card · Debit · e-Transfer ({pay_email}) · Cash on completion."
+        if pay_email else "Credit card · Debit · e-Transfer · Cash on completion."
+    )
+    story.append(Paragraph(pay_methods_text, body))
     story.append(Spacer(1, 20))
+    footer_parts = [SMW_LOCAL.get("name") or "", SMW_LOCAL.get("phone") or "", SMW_LOCAL.get("email") or ""]
+    footer_text = " · ".join(p for p in footer_parts if p)
     story.append(Paragraph(
-        f"<font color='#9CA3AF'>{SMW_LOCAL['name']} · {SMW_LOCAL['phone']} · {SMW_LOCAL['email']}</font>",
+        f"<font color='#9CA3AF'>{footer_text}</font>",
         ParagraphStyle("ft", parent=sub, alignment=1),
     ))
 

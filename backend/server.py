@@ -1192,15 +1192,18 @@ def _customer_invoice_html(*, invoice: dict, pay_url: str) -> str:
 
 
 async def _doc_brand_slug(doc: dict) -> str:
-    """Return a clean brand prefix for PDF filenames (e.g. 'SMW', 'ScoopIt')
-    derived from the doc's tenant's display name. Falls back to 'SMW'."""
+    """Return a clean brand prefix for PDF filenames. Short slugs (e.g. 'smw')
+    are upper-cased to acronyms ('SMW'). Longer slugs use the display name with
+    non-alphanumerics stripped (e.g. 'Scoop It' → 'ScoopIt'). Fallback: 'SMW'."""
     try:
-        branding = await _branding_for(doc)
-        nm = (branding.get("name") or "").strip()
-        if not nm:
-            return "SMW"
-        # Strip spaces / non-alphanumerics so file managers don't choke
-        return "".join(ch for ch in nm if ch.isalnum()) or "SMW"
+        tid = (doc or {}).get("tenant_id") or DEFAULT_TENANT_ID
+        t = await db.tenants.find_one({"id": tid}, {"_id": 0, "slug": 1, "name": 1})
+        slug = ((t or {}).get("slug") or "").strip()
+        if slug and len(slug) <= 4:
+            return slug.upper()
+        nm = ((t or {}).get("name") or "").strip()
+        clean = "".join(ch for ch in nm if ch.isalnum())
+        return clean or slug.upper() or "SMW"
     except Exception:
         return "SMW"
 
