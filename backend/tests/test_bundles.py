@@ -17,7 +17,7 @@ import requests
 import pytest
 
 BASE_URL = (os.environ.get("REACT_APP_BACKEND_URL")
-            or "https://service-dispatch-50.preview.emergentagent.com").rstrip("/")
+            or "https://wash-admin-hub-1.preview.emergentagent.com").rstrip("/")
 API = f"{BASE_URL}/api"
 
 ADMIN_EMAIL = "admin@bluecollariq.com"

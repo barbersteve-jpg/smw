@@ -15,7 +15,7 @@ import pytest
 import requests
 from pypdf import PdfReader
 
-BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/") or "https://service-dispatch-50.preview.emergentagent.com"
+BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/") or "https://wash-admin-hub-1.preview.emergentagent.com"
 API = f"{BASE_URL}/api"
 
 ADMIN_EMAIL = "steve@simcoemobilewash.com"

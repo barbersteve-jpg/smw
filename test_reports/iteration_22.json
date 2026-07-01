@@ -38,7 +38,7 @@
       ]
     },
     "frontend_playwright": {
-      "url": "https://service-dispatch-50.preview.emergentagent.com/estimate/0fb0b5f2-6f71-446f-8407-ce690966a609?token=…",
+      "url": "https://wash-admin-hub-1.preview.emergentagent.com/estimate/0fb0b5f2-6f71-446f-8407-ce690966a609?token=…",
       "results": [
         "Header logo img src = 'https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/0hi3yrg9_22.png' — matches Scoop It artifact",
         "Brand display name renders 'Scoop It' (NOT 'Simcoe Mobile Wash')",
@@ -70,6 +70,6 @@
   "seed_data_creation": "Only TEST_ prefixed transient data: invoice created and deleted inside the test, signature_name='TEST_UI Scoop Customer' / 'TEST_Scoop Customer' on the Scoop It estimate, reverted to status='draft' (approved_at/signature_name unset) and any auto-created to_schedule work order deleted after both pytest run and Playwright run.",
   "retest_needed": true,
   "main_agent_can_self_test": true,
-  "context_for_next_testing_agent": "Reuse /app/backend/tests/test_scoopit_branding_iter22.py. The Scoop It estimate (id=0fb0b5f2-6f71-446f-8407-ce690966a609, token=negM49eg8Z7lC0vlN1PrFAarTBRItO2j) is currently 'draft' (reverted). The autouse fixture in the test file re-reverts after each test run. After main agent fixes estimate_pdf.py phone/email fallback, re-run `pytest tests/test_scoopit_branding_iter22.py -v` — expect all 9 to pass. The TestAdminEstimatePDF::test_smw_admin_pdf and TestInvoicePDFFilenames::test_smw_invoice_filename tests currently accept BOTH 'SMW-' and 'SimcoeMobileWash-' prefixes; if main agent decides to change _doc_brand_slug() to use tenant.slug, those tests still pass.",
+  "context_for_next_testing_agent": "Reuse /app/backend/tests/test_scoopit_branding_iter22.py. The Scoop It estimate (id=wash-admin-hub-1, token=negM49eg8Z7lC0vlN1PrFAarTBRItO2j) is currently 'draft' (reverted). The autouse fixture in the test file re-reverts after each test run. After main agent fixes estimate_pdf.py phone/email fallback, re-run `pytest tests/test_scoopit_branding_iter22.py -v` — expect all 9 to pass. The TestAdminEstimatePDF::test_smw_admin_pdf and TestInvoicePDFFilenames::test_smw_invoice_filename tests currently accept BOTH 'SMW-' and 'SimcoeMobileWash-' prefixes; if main agent decides to change _doc_brand_slug() to use tenant.slug, those tests still pass.",
   "rca of the issue": "PDF builder estimate_pdf.py merges branding into SMW_BUSINESS_LOCAL with `or` fallbacks (lines 80-84). When a non-SMW tenant has branding.phone='' (preview Scoop It), the falsy '' triggers the `or` and substitutes 'SMW_BUSINESS[phone]'='705-431-6653'. The footer Paragraph and the email-row Paragraph then render the SMW constants verbatim. Frontend PublicEstimate.jsx avoids this by checking `brand ? (brand.phone || '').trim() : BIZ.phone` — note that when `brand` is present (even with blank phone) it short-circuits to '' and HIDES the phone link, which is the correct behaviour the PDF should mirror. Mitigation: replace `or SMW_BUSINESS['phone']` with `or ''` (similarly for email) AND make the footer Paragraph + email-row conditional on non-empty values; also remove the hardcoded 'info@simcoemobilewash.com' in the credit-card instruction line."
 }
