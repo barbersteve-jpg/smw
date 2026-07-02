@@ -292,3 +292,6 @@
 - `ScoopitQuote.jsx`: meta description + city dropdown now includes Aurora, King City, Vaughan.
 - `ScoopitCityPage.jsx`: cross-link section heading updated.
 - Verified via screenshots on preview (?site=scoopit): corridor section + /dog-waste-removal-vaughan page render correctly.
+
+## 2026-07-02 — Preview default brand switched to Scoop It
+- `site.js getActiveSite()`: default is now `scoopit`; `simcoemobilewash.com` hostname → SMW; `?site=smw` / `?site=scoopit` overrides still work. Verified via screenshot.

@@ -5,7 +5,7 @@
  *   simcoemobilewash.com → 'smw'  (orange power-washing brand)
  *   scoopit.dog          → 'scoopit'  (green pet-waste removal brand)
  *
- * Preview & localhost both fall back to 'smw' unless a ?site= query param overrides.
+ * Preview & localhost both fall back to 'scoopit' unless a ?site= query param overrides.
  * The dashboard (/login, /dashboard/*) is shared and ignores this.
  */
 
@@ -34,10 +34,10 @@ export const SITES = {
 };
 
 export function getActiveSite() {
-  if (typeof window === "undefined") return SITES.smw;
+  if (typeof window === "undefined") return SITES.scoopit;
   const host = window.location.hostname.toLowerCase();
   const qsOverride = new URLSearchParams(window.location.search).get("site");
   if (qsOverride && SITES[qsOverride]) return SITES[qsOverride];
-  if (host.includes("scoopit.dog")) return SITES.scoopit;
-  return SITES.smw;
+  if (host.includes("simcoemobilewash.com")) return SITES.smw;
+  return SITES.scoopit;
 }
