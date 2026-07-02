@@ -156,20 +156,20 @@ function ContactFields({ contact, setContact, requireAddress = false }) {
             <div className="text-xs font-semibold text-slate-600 mb-1">Street address *</div>
             <AddressAutocomplete
               value={contact.street_address}
-              onChange={(v) => setContact({ ...contact, street_address: v })}
-              onSelect={(a) => setContact({
-                ...contact,
-                street_address: a.street || a.formatted || contact.street_address,
-                city: a.city || contact.city,
-                postal_code: a.postal_code || contact.postal_code,
-              })}
+              onChange={(v) => setContact((prev) => ({ ...prev, street_address: v }))}
+              onSelect={(a) => setContact((prev) => ({
+                ...prev,
+                street_address: a.street || a.formatted || prev.street_address,
+                city: a.city || prev.city,
+                postal_code: a.postal_code || prev.postal_code,
+              }))}
               placeholder="Start typing the address…"
               testid="phone-quote-street"
               className="w-full"
             />
           </label>
-          <Field label="City *" required v={contact.city} onChange={(v) => setContact({ ...contact, city: v })} testid="phone-quote-city" />
-          <Field label="Postal code *" required v={contact.postal_code} onChange={(v) => setContact({ ...contact, postal_code: v })} testid="phone-quote-postal" />
+          <Field label="City *" required v={contact.city} onChange={(v) => setContact((prev) => ({ ...prev, city: v }))} testid="phone-quote-city" />
+          <Field label="Postal code *" required v={contact.postal_code} onChange={(v) => setContact((prev) => ({ ...prev, postal_code: v }))} testid="phone-quote-postal" />
         </>
       )}
     </div>
