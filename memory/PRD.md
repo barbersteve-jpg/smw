@@ -1,5 +1,12 @@
 # Simcoe Mobile Wash — Product Notes
 
+## Latest changes (2026-07-03 — Phone Quote address auto-fill fix)
+- **Bug fixed**: Phone Quote (`/dashboard/phone-quote`) — selecting an address from the Google Places dropdown was not auto-filling the City / Postal Code fields, and could wipe previously-typed contact fields.
+- **Root cause**: `AddressAutocomplete` registers `gmp-select` + `input` listeners inside a one-time `useEffect(() => {}, [])`, so it captured stale `onSelect`/`onChange` closures over the initial `contact` object. Every subsequent selection called `setContact({...contact, ...})` with stale `contact` data.
+- **Fix**: In `PhoneQuote.jsx` `ContactFields`, switched to functional updater form `setContact(prev => ({ ...prev, street_address, city, postal_code }))` on both `onSelect` and `onChange`, and on the City / Postal input handlers. The stale closure no longer matters because `prev` is always the latest state.
+- **Verified iter 29**: 3/3 Playwright frontend flows PASS — SMW (Barrie / L4M 3B3), Scoop It (Toronto / M5B 1L2), and typing-without-select. All previously typed contact fields (First/Last/Phone/Email) survive the Places selection.
+- **Latent orthogonal issue flagged** (not part of this fix): Places new API can ship `<gmp-place-autocomplete>` with a CLOSED shadow root, so `el.shadowRoot?.querySelector('input')` returns null and typed-but-not-selected addresses never propagate to React state. Deferred — the select path (happy path) works.
+
 ## Original problem statement
 1. Build a site similar to https://www.getjobber.com/industries/pressure-washing-software/
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
