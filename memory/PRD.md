@@ -284,3 +284,11 @@
 - Added `logoUrl` to `SITES.scoopit` in `frontend/src/lib/site.js`.
 - Replaced 🐾-emoji + text wordmarks with the logo image in: ScoopitLanding nav (h-12) + footer (h-20), ScoopitQuote nav (h-11), ScoopitCityPage nav (h-12) + mini-footer (h-10).
 - Verified via screenshot on preview (?site=scoopit): renders cleanly on white nav and dark footer.
+
+## 2026-07-02 — Scoop It service area refocus: Vaughan → Barrie (Hwy 400 corridor)
+- User choices: corridor is primary focus, northern Simcoe towns kept as secondary; old city pages kept live for SEO; all marketing copy updated to corridor focus.
+- `scoopitCities.js`: added 3 new SEO city pages — `vaughan`, `king-city`, `aurora` (~300 words unique content each). Routes auto-generate in App.js from SCOOPIT_CITIES.
+- `ScoopitLanding.jsx`: split SERVICE_AREAS into PRIMARY (Vaughan, King City, Aurora, Newmarket, Bradford, Innisfil, Barrie — highlighted pills) and SECONDARY (northern Simcoe). Updated meta title/description, hero badge + copy, "Why" heading, "Who we serve" copy, footer location line, and section heading "Serving Vaughan to Barrie Along the Hwy 400 Corridor".
+- `ScoopitQuote.jsx`: meta description + city dropdown now includes Aurora, King City, Vaughan.
+- `ScoopitCityPage.jsx`: cross-link section heading updated.
+- Verified via screenshots on preview (?site=scoopit): corridor section + /dog-waste-removal-vaughan page render correctly.

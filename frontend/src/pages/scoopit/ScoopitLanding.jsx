@@ -39,10 +39,12 @@ const WHY = [
   { icon: ShieldCheck, t: "Missed Visit Guarantee", d: "If we ever miss your scheduled visit, we'll contact you within 24 hours and make it right. Every time." },
 ];
 
-const SERVICE_AREAS = [
-  "Barrie", "Orillia", "Collingwood", "Wasaga Beach", "Midland", "Penetanguishene",
-  "Innisfil", "Bradford", "Angus", "Alliston", "Stayner", "Elmvale",
-  "Midhurst", "Oro-Medonte", "Springwater", "Tiny Township", "Newmarket", "Vaughan", "King City",
+const SERVICE_AREAS_PRIMARY = [
+  "Vaughan", "King City", "Aurora", "Newmarket", "Bradford", "Innisfil", "Barrie",
+];
+const SERVICE_AREAS_SECONDARY = [
+  "Orillia", "Collingwood", "Wasaga Beach", "Midland", "Penetanguishene",
+  "Angus", "Alliston", "Stayner", "Elmvale", "Midhurst", "Oro-Medonte", "Springwater", "Tiny Township",
 ];
 
 const WHO_WE_SERVE = [
@@ -135,8 +137,8 @@ export default function ScoopitLanding() {
   return (
     <div className="min-h-screen bg-emerald-50/30" data-testid="scoopit-landing">
       <Helmet>
-        <title>Dog Waste Removal Barrie &amp; Simcoe County | Scoop It</title>
-        <meta name="description" content="Professional dog waste removal serving Barrie, Innisfil, Orillia, Midland & Simcoe County. Reliable yard scooping starting from $25/visit. Get a free quote today!" />
+        <title>Dog Waste Removal Vaughan to Barrie | Hwy 400 Corridor | Scoop It</title>
+        <meta name="description" content="Professional dog waste removal along the Hwy 400 corridor — Vaughan, King City, Aurora, Newmarket, Bradford, Innisfil & Barrie. Reliable yard scooping from $25/visit. Get a free quote today!" />
       </Helmet>
 
       <NavBar />
@@ -146,13 +148,13 @@ export default function ScoopitLanding() {
         <div className="max-w-7xl mx-auto grid md:grid-cols-2 gap-10 items-center">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold uppercase tracking-widest mb-5">
-              <PawPrint size={12} /> Owner-Operated · Local Routes · Barrie & Simcoe County
+              <PawPrint size={12} /> Owner-Operated · Local Routes · Vaughan to Barrie
             </div>
             <h1 className="font-extrabold text-4xl sm:text-5xl lg:text-6xl text-emerald-950 leading-[1.05] mb-5 tracking-tight">
               One Less Chore On Your <span className="text-emerald-600">Weekend List</span>
             </h1>
             <p className="text-lg text-emerald-900/75 leading-relaxed mb-7">
-              Local dog waste removal for busy Barrie and Simcoe County families. Come home to a clean yard without thinking about it — starting at just <span className="font-bold text-emerald-700">$25/visit</span>.
+              Local dog waste removal for busy families from Vaughan to Barrie along the Hwy 400 corridor. Come home to a clean yard without thinking about it — starting at just <span className="font-bold text-emerald-700">$25/visit</span>.
             </p>
             <div className="flex flex-wrap gap-3 mb-8">
               <Link to="/quote" className="inline-flex items-center px-6 py-3.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-lg shadow-emerald-600/20" data-testid="scoopit-hero-quote">
@@ -243,7 +245,7 @@ export default function ScoopitLanding() {
         <div className="max-w-7xl mx-auto">
           <div className="text-center max-w-2xl mx-auto mb-12">
             <div className="text-xs font-bold text-emerald-600 uppercase tracking-widest mb-2">Why Scoop It</div>
-            <h2 className="font-extrabold text-3xl sm:text-4xl text-emerald-950 mb-3">Built for Busy Barrie & Simcoe Dog Owners</h2>
+            <h2 className="font-extrabold text-3xl sm:text-4xl text-emerald-950 mb-3">Built for Busy Dog Owners from Vaughan to Barrie</h2>
             <p className="text-emerald-900/70">Owner-operated, local routes, fast response times. We&apos;re not just another poop scooping company.</p>
           </div>
           <div className="grid md:grid-cols-3 gap-6">
@@ -266,11 +268,35 @@ export default function ScoopitLanding() {
         <div className="max-w-7xl mx-auto">
           <div className="text-center max-w-2xl mx-auto mb-12">
             <div className="text-xs font-bold text-emerald-300 uppercase tracking-widest mb-2">Service Areas</div>
-            <h2 className="font-extrabold text-3xl sm:text-4xl mb-3">Serving All of Simcoe County</h2>
-            <p className="text-emerald-200/80">We provide professional dog waste removal services throughout Simcoe County, Ontario. If you don&apos;t see your area listed, contact us — we may still be able to help!</p>
+            <h2 className="font-extrabold text-3xl sm:text-4xl mb-3">Serving Vaughan to Barrie Along the Hwy 400 Corridor</h2>
+            <p className="text-emerald-200/80">Our core routes run the Hwy 400 corridor — Vaughan, King City, Aurora, Newmarket, Bradford, Innisfil and Barrie — with additional coverage across northern Simcoe County. If you don&apos;t see your area listed, contact us — we may still be able to help!</p>
           </div>
+          <div className="text-center text-xs font-bold text-emerald-300 uppercase tracking-widest mb-4">Core Corridor Routes</div>
+          <div className="flex flex-wrap justify-center gap-2.5 max-w-4xl mx-auto mb-10">
+            {SERVICE_AREAS_PRIMARY.map((a) => {
+              const slug = slugifyArea(a);
+              if (CITY_SLUGS.has(slug)) {
+                return (
+                  <Link
+                    key={a}
+                    to={`/dog-waste-removal-${slug}`}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-emerald-500 text-emerald-950 text-sm font-bold hover:bg-emerald-400 transition shadow-lg shadow-emerald-950/20"
+                    data-testid={`landing-area-link-${slug}`}
+                  >
+                    <MapPin size={13} /> {a}
+                  </Link>
+                );
+              }
+              return (
+                <span key={a} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-emerald-500 text-emerald-950 text-sm font-bold shadow-lg shadow-emerald-950/20">
+                  <MapPin size={13} /> {a}
+                </span>
+              );
+            })}
+          </div>
+          <div className="text-center text-xs font-bold text-emerald-300/80 uppercase tracking-widest mb-4">Also Serving Northern Simcoe County</div>
           <div className="flex flex-wrap justify-center gap-2 max-w-4xl mx-auto mb-8">
-            {SERVICE_AREAS.map((a) => {
+            {SERVICE_AREAS_SECONDARY.map((a) => {
               const slug = slugifyArea(a);
               if (CITY_SLUGS.has(slug)) {
                 return (
@@ -343,7 +369,7 @@ export default function ScoopitLanding() {
           <div className="text-center max-w-2xl mx-auto mb-12">
             <div className="text-xs font-bold text-emerald-600 uppercase tracking-widest mb-2">Who We Serve</div>
             <h2 className="font-extrabold text-3xl sm:text-4xl text-emerald-950 mb-3">For Dog Owners Who Value Their Time</h2>
-            <p className="text-emerald-900/70">We&apos;re the local Barrie and Simcoe County specialist — not a franchise, not a call centre. A real owner-operated service built for people like you.</p>
+            <p className="text-emerald-900/70">We&apos;re the local Hwy 400 corridor specialist — Vaughan to Barrie — not a franchise, not a call centre. A real owner-operated service built for people like you.</p>
           </div>
           <div className="grid md:grid-cols-3 gap-6">
             {WHO_WE_SERVE.map((w) => {

@@ -150,6 +150,60 @@ const CONTENT = {
       { q: "Ski-season frequency change?", a: "We adapt easily — many customers go bi-weekly Dec-March then back to weekly Apr-Nov. Adjust anytime, no fees." },
     ],
   },
+  "aurora": {
+    name: "Aurora",
+    region: "York Region",
+    population: "~63,000",
+    hook: "Aurora backyards are built for dogs — mature trees, fenced lots, and families who actually use their yards. We run Aurora on the same Wednesday route as Newmarket, so signup to first scoop is fast.",
+    neighborhoods: ["Aurora Highlands", "Aurora Village", "Bayview Wellington", "Hills of St Andrew", "Aurora Grove"],
+    nearby: ["Newmarket", "King City", "Richmond Hill", "Oak Ridges"],
+    highlights: [
+      "Wednesday Aurora-Newmarket route — dense and efficient, which keeps pricing at $25",
+      "Mature-lot expertise — leaf cover and garden beds don't slow us down",
+      "Multi-dog households: simple +$5/dog, no surprise invoices",
+      "Optional pet-safe deodorizing for shaded yards under those big Aurora maples",
+    ],
+    faq: [
+      { q: "Do you serve all of Aurora?", a: "Yes — Yonge to Bayview, Wellington to Bloomington. If you're in Aurora, you're on our Wednesday corridor route." },
+      { q: "Can you coordinate with my landscaper or lawn service?", a: "Absolutely. Many Aurora customers have us scoop the day before mowing — just tell us your lawn day and we'll schedule around it." },
+    ],
+  },
+  "king-city": {
+    name: "King City",
+    region: "York Region",
+    population: "~27,000 (King Township)",
+    hook: "King City means big properties — estate lots, hobby farms, and dogs with serious room to roam. Bigger yards mean more ground to cover, and that's exactly what we're set up for.",
+    neighborhoods: ["King City Village", "Nobleton", "Schomberg", "Kingscross Estates", "Spring Hill"],
+    nearby: ["Vaughan", "Aurora", "Nobleton", "Schomberg"],
+    highlights: [
+      "Estate and acreage specialists — we quote by area walked, fairly and transparently",
+      "Nobleton and Schomberg included on the same King Township route",
+      "Hobby farm friendly — we work around horses, chickens, and gated drives",
+      "One-time spring deep cleans from $100 for larger properties",
+    ],
+    faq: [
+      { q: "My property is over an acre — what does that cost?", a: "Estate lots get a custom quote, usually $35–60/visit depending on the area your dogs actually use. Most owners fence a dog run — we only charge for what we walk." },
+      { q: "Do you serve Nobleton and Schomberg too?", a: "Yes — all of King Township is on our route. Nobleton and Schomberg are serviced the same day as King City." },
+    ],
+  },
+  "vaughan": {
+    name: "Vaughan",
+    region: "York Region",
+    population: "~350,000",
+    hook: "Vaughan is the southern anchor of our Hwy 400 route — Maple, Woodbridge, Kleinburg, Thornhill. Big city, busy schedules, and thousands of backyards that need weekly attention. We scoop while you're stuck on the 400.",
+    neighborhoods: ["Maple", "Woodbridge", "Kleinburg", "Thornhill", "Concord", "Vellore Village", "Patterson"],
+    nearby: ["King City", "Richmond Hill", "Brampton border", "North York"],
+    highlights: [
+      "Weekly Vaughan routes — Maple and Woodbridge are our densest southern stops",
+      "Townhouse and condo courtyard scooping for property managers",
+      "Kleinburg estate lots priced by area walked, not guesswork",
+      "We text 30 minutes before arrival and confirm when the yard is done",
+    ],
+    faq: [
+      { q: "Which parts of Vaughan do you cover?", a: "All of it — Maple, Woodbridge, Kleinburg, Thornhill, Concord, and Vellore Village. We run the full Hwy 400 corridor from Vaughan up to Barrie." },
+      { q: "Do you handle commercial properties like plazas or condo corporations?", a: "Yes — custom plans with monthly invoicing, liability documentation, and multi-visit weekly schedules for common areas and dog runs." },
+    ],
+  },
 };
 
 // Public list for nav, sitemap, footers

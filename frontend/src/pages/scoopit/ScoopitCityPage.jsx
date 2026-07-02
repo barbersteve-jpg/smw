@@ -181,7 +181,7 @@ export default function ScoopitCityPage({ staticSlug }) {
       {/* Other cities for internal linking + SEO */}
       <section className="py-12 px-6 bg-emerald-50/40">
         <div className="max-w-5xl mx-auto">
-          <h2 className="font-extrabold text-xl text-emerald-950 mb-4">Also serving these Simcoe County &amp; York Region towns</h2>
+          <h2 className="font-extrabold text-xl text-emerald-950 mb-4">Also serving these Hwy 400 corridor &amp; Simcoe County towns</h2>
           <div className="flex flex-wrap gap-2">
             {otherCities.map((c) => (
               <Link

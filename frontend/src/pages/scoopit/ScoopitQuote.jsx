@@ -108,7 +108,7 @@ export default function ScoopitQuote() {
     <div className="min-h-screen bg-emerald-50/30" data-testid="scoopit-quote-page">
       <Helmet>
         <title>Get a Quote — Scoop It Dog Waste Removal</title>
-        <meta name="description" content="Get your instant dog waste removal quote in 60 seconds. Serving Barrie, Innisfil, Orillia and Simcoe County. Weekly service from $25/visit." />
+        <meta name="description" content="Get your instant dog waste removal quote in 60 seconds. Serving Vaughan, King City, Aurora, Newmarket, Bradford, Innisfil & Barrie along the Hwy 400 corridor. Weekly service from $25/visit." />
       </Helmet>
 
       <nav className="bg-white border-b border-emerald-100">
@@ -273,7 +273,7 @@ export default function ScoopitQuote() {
               <div>
                 <label className="font-bold text-emerald-950 text-sm block mb-1.5">City</label>
                 <select value={city} onChange={(e) => setCity(e.target.value)} className="w-full px-3 py-2.5 rounded-md border-2 border-emerald-200 focus:border-emerald-600 focus:outline-none bg-white" data-testid="scoopit-city">
-                  {["Barrie", "Innisfil", "Orillia", "Midland", "Wasaga Beach", "Collingwood", "Newmarket", "Bradford", "Other"].map((c) => <option key={c}>{c}</option>)}
+                  {["Barrie", "Innisfil", "Bradford", "Newmarket", "Aurora", "King City", "Vaughan", "Orillia", "Midland", "Wasaga Beach", "Collingwood", "Other"].map((c) => <option key={c}>{c}</option>)}
                 </select>
               </div>
             </div>
