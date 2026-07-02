@@ -299,3 +299,11 @@
 ## 2026-07-02 — scoopit.dog sitemap + robots
 - Added `/frontend/public/sitemap-scoopit.xml` (13 URLs: home, /quote, 11 city pages; corridor cities priority 0.8, northern 0.6).
 - `robots.txt` now declares both sitemaps (SMW + scoopit). Verified both serve correctly on preview.
+
+## 2026-07-02 — Public Scoop It quote now creates a REAL tracked Estimate
+- User choices (agent defaults confirmed by proceeding): redirect customer straight to approval page; keep lead too; prices + 13% HST; monthly = qty(visits/mo) × per-visit price.
+- Backend (`server.py`): `POST /api/public/demo-request` for pet_waste leads now calls `_create_scoopit_public_estimate()` — recomputes pricing SERVER-SIDE via `SCOOPIT_PRICING` (weekly $25 base +$5/dog, biweekly $28, onetime $100 +$15/dog; deodorize +$10, take_away +$5), builds line items, creates estimate (status "sent", source "public_quote", owner resolved via `_resolve_owner_for_tenant`), links `estimate_id` on the lead, returns `estimate_url` (/estimate/{id}?token=...).
+- `models.py`: DemoRequestIn gained `take_away`.
+- `ScoopitQuote.jsx`: sends `take_away`, redirects to `estimate_url` on success (done-screen kept as fallback); copy updated ("Instant Estimate" → "Free Quote").
+- `PublicEstimate.jsx`: logo now object-contain (was cropped), Approve button uses tenant `brand_color` (green for Scoop It, orange for SMW).
+- Verified e2e: curl + Playwright — quote submit → EST created with correct totals ($140/mo + $18.20 HST) → approval page renders → approve creates WO in scoopit tenant. Test data cleaned.

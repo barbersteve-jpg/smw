@@ -91,7 +91,7 @@ export default function PublicEstimate() {
         <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3" data-testid="public-estimate-brand">
             {brandLogo ? (
-              <img src={brandLogo} alt={brandName} className="w-11 h-11 rounded-md object-cover" />
+              <img src={brandLogo} alt={brandName} className="h-11 w-auto max-w-[96px] object-contain" />
             ) : (
               <BrandMark size={44} />
             )}
@@ -181,7 +181,7 @@ export default function PublicEstimate() {
               <div className="mt-8 pt-6 border-t border-firefox-deep/10 max-w-md">
                 <p className="text-sm text-firefox-deep/70 mb-3">Type your name to digitally sign and approve.</p>
                 <input value={sigName} onChange={(e) => setSigName(e.target.value)} placeholder="Your full name" className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 mb-3" data-testid="signature-name" />
-                <button onClick={approve} disabled={approving} data-testid="approve-estimate-btn" className="btn-primary px-6 py-3 rounded-md font-bold text-lg inline-flex items-center gap-2 disabled:opacity-40">
+                <button onClick={approve} disabled={approving} data-testid="approve-estimate-btn" className="btn-primary px-6 py-3 rounded-md font-bold text-lg inline-flex items-center gap-2 disabled:opacity-40" style={brand?.brand_color ? { backgroundColor: brand.brand_color } : undefined}>
                   {approving ? <><Loader2 className="animate-spin" size={18} /> Approving…</> : <><Check size={18} /> Approve Now</>}
                 </button>
               </div>

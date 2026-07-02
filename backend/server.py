@@ -78,7 +78,7 @@ from core.email_branding import (
     _send_owner_email,
     _send_customer_email,
 )
-from core.customers import ensure_customer_for_lead
+from core.customers import ensure_customer_for_lead, _resolve_owner_for_tenant
 from models import (
     RegisterRequest,
     LoginRequest,
@@ -3040,7 +3040,84 @@ async def demo_request(body: DemoRequestIn):
 
     await db.demo_requests.insert_one(doc)
     doc.pop("_id", None)
-    return {"ok": True, "id": doc["id"]}
+
+    # Pet-waste quotes become REAL tracked estimates (EST-#) — the customer is
+    # redirected to the public approval page immediately after submitting.
+    estimate_out: Dict[str, Any] = {}
+    if doc.get("type") == "pet_waste":
+        try:
+            est = await _create_scoopit_public_estimate(doc, tid)
+            if est:
+                await db.demo_requests.update_one({"id": doc["id"]}, {"$set": {"estimate_id": est["id"], "estimate_no": est.get("estimate_no", "")}})
+                estimate_out = {
+                    "estimate_id": est["id"],
+                    "estimate_no": est.get("estimate_no", ""),
+                    "estimate_url": f"/estimate/{est['id']}?token={est.get('public_token', '')}",
+                }
+        except Exception as e:
+            logger.error(f"scoopit public estimate creation failed: {e}")
+    return {"ok": True, "id": doc["id"], **estimate_out}
+
+
+# Server-side mirror of the Scoop It public quote calculator (ScoopitQuote.jsx).
+SCOOPIT_PRICING = {
+    "weekly": {"base": 25.0, "per_extra_dog": 5.0, "visits_per_month": 4, "label": "Weekly dog waste removal"},
+    "biweekly": {"base": 28.0, "per_extra_dog": 5.0, "visits_per_month": 2, "label": "Bi-weekly dog waste removal"},
+    "onetime": {"base": 100.0, "per_extra_dog": 15.0, "visits_per_month": 0, "label": "One-time deep clean"},
+}
+
+
+async def _create_scoopit_public_estimate(lead: Dict[str, Any], tenant_id: str) -> Optional[Dict[str, Any]]:
+    """Build a real estimate from a public Scoop It quote submission. Prices are
+    recomputed server-side so the client can never tamper with them."""
+    freq = (lead.get("frequency") or "").strip().lower()
+    p = SCOOPIT_PRICING.get(freq)
+    if not p:
+        return None
+    owner_id = await _resolve_owner_for_tenant(tenant_id)
+    if not owner_id:
+        return None
+    dogs = max(1, int(lead.get("dogs") or 1))
+    monthly = (lead.get("billing_preference") or "") == "monthly" and p["visits_per_month"] > 0
+    qty = float(p["visits_per_month"]) if monthly else 1.0
+    unit = "visit" if freq != "onetime" else "deep clean"
+    dog_label = f"{dogs} dog{'s' if dogs > 1 else ''}"
+    line_items = [{
+        "name": f"{p['label']} — {dog_label}",
+        "description": f"{int(qty)} visits/month" if monthly else f"per {unit}",
+        "type": "service",
+        "qty": qty,
+        "price": round(p["base"] + p["per_extra_dog"] * (dogs - 1), 2),
+        "discount_amount": 0.0,
+        "tax_percent": 13.0,
+    }]
+    if lead.get("deodorize"):
+        line_items.append({
+            "name": "Deodorizing treatment", "description": "Pet-safe, eco-friendly",
+            "type": "service", "qty": qty, "price": 10.0, "discount_amount": 0.0, "tax_percent": 13.0,
+        })
+    if lead.get("take_away"):
+        line_items.append({
+            "name": "Waste haul-away", "description": "We bag it and take it with us",
+            "type": "service", "qty": qty, "price": 5.0, "discount_amount": 0.0, "tax_percent": 13.0,
+        })
+    body = EstimateIn(
+        customer_id=lead.get("customer_id") or "",
+        customer_name=lead.get("name") or "",
+        job_name=f"{p['label']} — {dog_label}",
+        service_address_key="billing",
+        status="sent",
+        line_items=line_items,
+        notes="Generated from your online quote at scoopit.dog. Prices before HST. "
+              + ("Billed monthly." if monthly else "Billed per visit."),
+    )
+    est = await _build_estimate_doc(body, owner_id, tenant_id=tenant_id)
+    est["tenant_id"] = tenant_id
+    est["source"] = "public_quote"
+    est["sent_at"] = datetime.now(timezone.utc).isoformat()
+    await db.estimates.insert_one(est)
+    est.pop("_id", None)
+    return est
 
 # ---------------------------- Admin: Leads ----------------------------
 @api.get("/leads")

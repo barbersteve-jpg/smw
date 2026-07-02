@@ -59,18 +59,25 @@ export default function ScoopitQuote() {
       const priceLabel = effectiveBilling === "monthly"
         ? `$${estimate.monthly}/month (~${estimate.visitsPerMonth} visits)`
         : `$${estimate.perVisit}${estimate.period === "/visit" ? "/visit" : " one-time"}`;
-      await api.post("/public/demo-request", {
+      const { data } = await api.post("/public/demo-request", {
         name: name.trim(),
         email: email.trim(),
         phone: phone.trim(),
         address: `${address}, ${city}`.replace(/^,\s*/, ""),
-        message: `Estimate: ${priceLabel} — Dogs: ${dogs}, Frequency: ${frequency}, Deodorize: ${deodorize ? "yes" : "no"}, Take-away: ${takeAway ? "yes" : "no"}, Billing: ${effectiveBilling}`,
+        message: `Quote: ${priceLabel} — Dogs: ${dogs}, Frequency: ${frequency}, Deodorize: ${deodorize ? "yes" : "no"}, Take-away: ${takeAway ? "yes" : "no"}, Billing: ${effectiveBilling}`,
         tenant_slug: "scoopit",
         dogs,
         frequency,
         deodorize,
+        take_away: takeAway,
         billing_preference: effectiveBilling,
       });
+      if (data?.estimate_url) {
+        // A real tracked estimate (EST-#) was created — take the customer
+        // straight to their approval page.
+        window.location.assign(data.estimate_url);
+        return;
+      }
       setDone(true);
     } catch (e) {
       toast.error(formatApiError(e.response?.data?.detail) || "Submission failed. Please call us at " + SITE.phone);
@@ -124,10 +131,10 @@ export default function ScoopitQuote() {
       <div className="max-w-3xl mx-auto px-6 py-10">
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold uppercase tracking-widest mb-3">
-            <PawPrint size={12} /> Instant Estimate
+            <PawPrint size={12} /> Free Quote
           </div>
           <h1 className="font-extrabold text-3xl sm:text-4xl text-emerald-950 mb-2">Get Your Free Quote</h1>
-          <p className="text-emerald-900/70">Tell us about your yard — we&apos;ll show your price instantly.</p>
+          <p className="text-emerald-900/70">Tell us about your yard — you&apos;ll get a real, ready-to-approve quote instantly.</p>
         </div>
 
         {/* Stepper */}

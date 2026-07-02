@@ -228,6 +228,7 @@ class DemoRequestIn(BaseModel):
     dogs: Optional[int] = None
     frequency: Optional[str] = ""
     deodorize: Optional[bool] = False
+    take_away: Optional[bool] = False
     address: Optional[str] = ""
     billing_preference: Optional[str] = ""  # "per_visit" | "monthly"
 
