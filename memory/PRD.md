@@ -5,6 +5,10 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-02 — "On my way" notification)
+- **Tech "On my way" button** — PWA button on job detail sends SMS + email to the customer: "Your {tenant} tech is on the way and will arrive in about 30 minutes." Brand-aware (Scoop It vs SMW), 60-minute rate limit to prevent spam. Endpoint `POST /api/tech/jobs/{jid}/on-the-way` returns `{ok, sent_channels}`, stamps `on_the_way_sent_at` + `on_the_way_sent_channels` on the job. Button shows "sent ✓" pill after firing, hidden when job is completed or has no contact info.
+- **Verified iter 27**: 10/10 backend pytest + frontend Playwright pass. Covers happy path / rate-limit / 404 unassigned / 400 no-contact / SMW+Scoop It branding / partial-channel failure / total failure 502. Suite: `/app/backend/tests/test_tech_on_the_way.py`.
+
 ## Latest changes (2026-07-02 — Customer merge)
 - **Merge two customers into one.** New `POST /api/customers/merge {keeper_id, loser_id}` — keeper values always win, loser's populated fields fill any blanks on the keeper (handles both `None`/`''` and structurally-empty nested Address dicts), all dependent records (jobs, estimates, invoices, leads, form_submissions, doc_views) reassigned via `update_many`, notes get an audit line ("Merged from <name> (<id[:8]>) on <date>"), loser is hard-deleted. Rejects: same-id (400), unknown id (404), cross-tenant (400).
 - **UI**: When exactly 2 customers are checked in `/dashboard/customers`, a blue bar appears above the delete bar: "2 customers selected — merge into one?" → "Merge these 2" → dialog with radio picker for keeper → Confirm.

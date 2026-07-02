@@ -417,7 +417,7 @@ async def tech_notify_on_the_way(jid: str, user: dict = Depends(get_current_user
     biz_name = (branding.get("name") or "Simcoe Mobile Wash").strip()
     biz_phone = (branding.get("phone") or "").strip()
     cust_first = ((job.get("customer_name") or "").split(" ")[0]) if job.get("customer_name") else ""
-    greeting = f"Hi {cust_first}, " if cust_first else "Hi, "
+    greeting = f"Hi {cust_first}, " if cust_first else "Hi there, "
     sms_msg = f"{biz_name}: {greeting}your tech is on the way and will arrive in about 30 minutes."
     if biz_phone:
         sms_msg += f" Questions? {biz_phone}."
@@ -442,7 +442,7 @@ async def tech_notify_on_the_way(jid: str, user: dict = Depends(get_current_user
             "</div>"
         )
         try:
-            await _send_customer_email(email, f"{biz_name}: We're 30 minutes away", html, None, None)
+            await _send_customer_email(email, f"{biz_name}: We're 30 minutes away", html)
             sent_channels.append("email")
         except Exception as e:
             _l.warning(f"on-the-way email failed for {jid}: {e}")
