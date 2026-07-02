@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Clock, Camera, CheckCircle2, Phone, MapPin, ChevronRight, Play, Square, LogOut, Building2, ClipboardList, Navigation } from "lucide-react";
+import { Clock, Camera, CheckCircle2, Phone, MapPin, ChevronRight, Play, Square, LogOut, Building2, ClipboardList, Navigation, Send } from "lucide-react";
 import { localDayKey, fmtLocalTime, fmtLocalDate } from "@/lib/dates";
 import { mapsDirectionsUrl } from "@/lib/maps";
 
@@ -426,6 +426,22 @@ export function TechJobDetail() {
     }
   };
 
+  const onTheWay = async () => {
+    if (!window.confirm("Text the customer that you'll arrive in ~30 minutes?")) return;
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/tech/jobs/${id}/on-the-way`);
+      const ch = (data?.sent_channels || []).join(" + ") || "customer";
+      toast.success(`Customer notified via ${ch}`);
+      load();
+    } catch (err) {
+      const msg = err?.response?.data?.detail || "Could not notify customer";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (loading) return <TechShell title="Loading…" back="/tech/today"><div className="p-4 text-slate-500">Loading…</div></TechShell>;
   if (!job) return null;
 
@@ -465,6 +481,25 @@ export function TechJobDetail() {
           )}
           {job.description && <p className="mt-3 text-sm text-slate-600 whitespace-pre-wrap">{job.description}</p>}
         </div>
+
+        {/* "On my way" — SMS the customer we'll arrive in ~30 minutes. Shown
+             only pre-completion; disabled if we already sent one within the
+             last hour (backend enforces this too). */}
+        {job.status !== "completed" && (job.customer_phone || job.customer_email) && (
+          <button
+            onClick={onTheWay}
+            disabled={busy}
+            data-testid="tech-on-the-way"
+            className="w-full py-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-base flex items-center justify-center gap-2 shadow-sm"
+          >
+            <Send size={18} /> On my way — Notify customer (30 min)
+            {job.on_the_way_sent_at && (
+              <span className="ml-1 text-[11px] font-semibold bg-white/20 px-2 py-0.5 rounded-full">
+                sent ✓
+              </span>
+            )}
+          </button>
+        )}
 
         {/* Clock in/out */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4" data-testid="tech-job-clock">

@@ -373,3 +373,85 @@ async def tech_complete_job(jid: str, user: dict = Depends(get_current_user)):
         _l.warning(f"Auto-draft invoice from tech_complete failed for {jid}: {e}")
         invoice = None
     return {"ok": True, "invoice_id": (invoice or {}).get("id")}
+
+
+@router.post("/tech/jobs/{jid}/on-the-way")
+async def tech_notify_on_the_way(jid: str, user: dict = Depends(get_current_user)):
+    """Tech taps 'On my way' → SMS (and email fallback) the customer that we'll
+    arrive within ~30 minutes. Idempotent within a rolling 60-minute window so
+    repeated taps don't spam the customer. Uses the job's tenant branding so
+    Scoop It customers see 'Scoop It:' and SMW customers see 'Simcoe Mobile Wash:'.
+    """
+    import logging as _l
+    staff_id = await _resolve_staff_id(user)
+    job = await db.jobs.find_one({"id": jid, "staff_ids": staff_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found or not assigned")
+
+    phone = (job.get("customer_phone") or "").strip()
+    email = (job.get("customer_email") or "").strip()
+    if not phone and not email:
+        raise HTTPException(status_code=400, detail="No phone or email on file for this customer")
+
+    now = datetime.now(timezone.utc)
+    last_sent = job.get("on_the_way_sent_at")
+    if last_sent:
+        try:
+            last_dt = datetime.fromisoformat(str(last_sent).replace("Z", "+00:00"))
+            if (now - last_dt).total_seconds() < 3600:
+                mins = int((now - last_dt).total_seconds() // 60)
+                raise HTTPException(status_code=429, detail=f"Already sent {mins} min ago — please wait before re-sending.")
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+
+    # Lazy import to avoid circular dependency at module load
+    try:
+        from server import _branding_for, send_sms_safe, _send_customer_email  # type: ignore
+    except Exception as e:
+        _l.error(f"on-the-way: helper imports failed: {e}")
+        raise HTTPException(status_code=500, detail="Notification helpers unavailable")
+
+    branding = await _branding_for(job)
+    biz_name = (branding.get("name") or "Simcoe Mobile Wash").strip()
+    biz_phone = (branding.get("phone") or "").strip()
+    cust_first = ((job.get("customer_name") or "").split(" ")[0]) if job.get("customer_name") else ""
+    greeting = f"Hi {cust_first}, " if cust_first else "Hi, "
+    sms_msg = f"{biz_name}: {greeting}your tech is on the way and will arrive in about 30 minutes."
+    if biz_phone:
+        sms_msg += f" Questions? {biz_phone}."
+
+    sent_channels: list = []
+    if phone:
+        try:
+            # send_sms_safe is sync — run in threadpool to keep the loop free
+            import asyncio as _asyncio
+            await _asyncio.get_running_loop().run_in_executor(None, send_sms_safe, phone, sms_msg)
+            sent_channels.append("sms")
+        except Exception as e:
+            _l.warning(f"on-the-way SMS failed for {jid}: {e}")
+
+    if email:
+        html = (
+            "<div style='font-family:Arial,sans-serif;color:#0A192F;max-width:520px;margin:auto'>"
+            f"<h2 style='color:#FF7139;margin:0 0 10px'>{greeting.strip()}</h2>"
+            f"<p>Your <strong>{biz_name}</strong> tech is on the way and will arrive in about <strong>30 minutes</strong>.</p>"
+            + (f"<p style='color:#6B7280;font-size:13px'>Questions? Call <a href='tel:{biz_phone.replace(' ','')}'>{biz_phone}</a>.</p>" if biz_phone else "")
+            + f"<p style='color:#9CA3AF;font-size:11px;margin-top:20px'>— {biz_name}</p>"
+            "</div>"
+        )
+        try:
+            await _send_customer_email(email, f"{biz_name}: We're 30 minutes away", html, None, None)
+            sent_channels.append("email")
+        except Exception as e:
+            _l.warning(f"on-the-way email failed for {jid}: {e}")
+
+    if not sent_channels:
+        raise HTTPException(status_code=502, detail="Could not reach customer — SMS/email provider error.")
+
+    await db.jobs.update_one(
+        {"id": jid},
+        {"$set": {"on_the_way_sent_at": now.isoformat(), "on_the_way_sent_channels": sent_channels}},
+    )
+    return {"ok": True, "sent_channels": sent_channels}

@@ -1,0 +1,84 @@
+{
+  "summary": "Iter27 — Tech 'On my way — Notify customer (30 min)' full-stack. Backend pytest 10/10 PASS: happy path (SMS+email, on_the_way_sent_at + on_the_way_sent_channels stamped), 429 rate-limit within 60 min ('Already sent X min ago — please wait before re-sending.'), fresh POST succeeds after clearing on_the_way_sent_at, 404 when job.staff_ids excludes tech, 400 'No phone or email on file for this customer', SMW branding SMS 'Simcoe Mobile Wash: Hi Bob, ...' + email subject 'Simcoe Mobile Wash: We're 30 minutes away', Scoop It branding SMS 'Scoop It: Hi Carol, ...' + email subject 'Scoop It: We're 30 minutes away' (verified via monkeypatch on server.send_sms_safe + server._send_customer_email through in-process TestClient — lazy imports in routes/tech.py pick up the patched attrs), partial-failure SMS-raises/email-ok → 200 with sent_channels=['email'] and stamp set, email-raises/SMS-ok → 200 with sent_channels=['sms'] and stamp set, both raise → 502 and NO stamp on the job doc. Frontend Playwright PASS end-to-end: blue button data-testid='tech-on-the-way' with label 'On my way — Notify customer (30 min)' renders ABOVE the Clock In card (verified via bounding-box Y coords), window.confirm accepted → POST /api/tech/jobs/{id}/on-the-way returns 200 with sent_channels=['sms','email'], toast 'Customer notified via sms + email' shown, page reload shows 'sent ✓' pill on the button, second click hits 429 and toast surfaces exact detail 'Already sent 0 min ago — please wait before re-sending.', button HIDDEN when job.status='completed', HIDDEN when both customer_phone and customer_email are blank.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "POST /api/tech/jobs/{jid}/on-the-way",
+        "issue": "The SMS 'greeting' branch at L419-420 emits a trailing-space greeting: when customer_name is falsy the greeting is 'Hi, ' → email <h2> renders 'Hi,' (comma no name). Harmless but a bit awkward. Consider defaulting to 'Hi there' when first name is missing."
+      },
+      {
+        "endpoint": "POST /api/tech/jobs/{jid}/on-the-way",
+        "issue": "Signature mismatch: _send_customer_email is defined as (to, subject, html_body, attachment_bytes=None, attachment_name='quote.pdf') but tech.py passes attachment_name=None. Not currently a bug because attachment_bytes is also None so send_email_with_attachment skips the attachment path, but if the email helper ever tries to str/encode attachment_name it will crash. Suggest passing keyword-only: `await _send_customer_email(email, subject, html)` (let defaults apply)."
+      },
+      {
+        "endpoint": "POST /api/tech/jobs/{jid}/on-the-way",
+        "issue": "Rate-limit try/except at L399-407 silently swallows ISO-parse errors (`except Exception: pass`) — if on_the_way_sent_at is malformed the endpoint bypasses the guard and re-sends. Low risk (only our own writes populate it), but consider treating unparseable timestamps as 'sent very recently' to be safe rather than open."
+      },
+      {
+        "endpoint": "POST /api/tech/jobs/{jid}/on-the-way",
+        "issue": "The 60-minute window uses 3600s but the user-facing message says 'please wait before re-sending' without a suggested wait time. Consider surfacing `retry_after_minutes = 60 - mins` so the UI can show a countdown."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "TechJobDetail /tech/jobs/{id}",
+        "issues": [
+          "The 'sent ✓' pill is placed INSIDE the same button (button remains clickable even after successful send). This is intentional — backend enforces the 429 rate-limit — but the disabled state is only tied to the local `busy` flag, not to `job.on_the_way_sent_at`. Consider disabling the button (or switching to a non-button 'Sent 5m ago' pill) when on_the_way_sent_at is set to prevent the extra 429 round-trip."
+        ]
+      }
+    ]
+  },
+  "tests_executed": {
+    "backend_pytest": {
+      "file": "/app/backend/tests/test_on_the_way.py",
+      "results": "10 passed, 0 failed, 0 skipped (5.76s)",
+      "junit_xml": "/app/test_reports/pytest/iter27_on_the_way.xml",
+      "cases": [
+        "TestOnTheWayHappyPath::test_success_sms_and_email_and_persists_flags",
+        "TestOnTheWayRateLimit::test_second_post_within_60_minutes_returns_429",
+        "TestOnTheWayRateLimit::test_clearing_last_sent_allows_fresh_send",
+        "TestOnTheWayAuthorization::test_404_when_not_assigned_to_tech",
+        "TestOnTheWayValidation::test_400_when_no_phone_and_no_email",
+        "TestOnTheWayBranding::test_smw_branding (patched server.send_sms_safe/_send_customer_email via TestClient)",
+        "TestOnTheWayBranding::test_scoopit_branding",
+        "TestOnTheWayPartialFailure::test_sms_fails_email_succeeds_still_200 (sent_channels=['email'], stamp set)",
+        "TestOnTheWayPartialFailure::test_email_fails_sms_succeeds_still_200 (sent_channels=['sms'], stamp set)",
+        "TestOnTheWayPartialFailure::test_both_fail_returns_502_and_no_stamp"
+      ]
+    },
+    "frontend_playwright": {
+      "results": "All PASS — button visible+label+blue, positioned above clock-in card (y=294 vs y=366), confirm+POST returns 200 with ['sms','email'], toast 'Customer notified via sms + email', reload shows 'sent ✓' pill, 2nd click hits 429 with exact 'Already sent 0 min ago — please wait before re-sending.' toast, button HIDDEN for completed job and HIDDEN for job with no phone+email."
+    }
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_on_the_way.py",
+    "/app/test_reports/pytest/iter27_on_the_way.xml"
+  ],
+  "action_items": [
+    "(Minor polish) Default 'Hi there' when customer_name is empty so SMS/email don't render 'Hi, '.",
+    "(Minor safety) Change `await _send_customer_email(email, subject, html, None, None)` in routes/tech.py L445 to `await _send_customer_email(email, subject, html)` — the None,None for (attachment_bytes,attachment_name) is signature-incompatible if downstream ever coerces attachment_name to str.",
+    "(Nice-to-have UX) Disable the tech-on-the-way button (or convert to a static pill) when job.on_the_way_sent_at is present, so techs don't get a 429 toast when clicking after reload. Backend already stops the send — this is just to avoid the misleading error toast."
+  ],
+  "critical_code_review_comments": [
+    "Endpoint correctly guards phone/email presence AT the top before any provider call — good early return semantics.",
+    "Idempotency stamp (on_the_way_sent_at) is ONLY written after at least one channel succeeds (L450-456), which is the correct semantics — verified by test_both_fail_returns_502_and_no_stamp.",
+    "The lazy `from server import ...` inside the endpoint (L410-411) is a solid choice to avoid circular imports between server.py <-> routes/tech.py. Because the import happens per request, monkeypatch on server module attrs works from tests — this is a nice testability property to preserve.",
+    "SMS message text is deterministic: 'Simcoe Mobile Wash: Hi <first>, your tech is on the way and will arrive in about 30 minutes.' + optional 'Questions? <phone>.' — clean & matches spec.",
+    "Rate limit does NOT distinguish which channel was previously sent. If a first attempt only sent SMS (email failed) and the second attempt would have succeeded on email, the tech is still blocked for 60 min. This may be intentional to avoid spamming SMS, but consider a per-channel timestamp if partial-failure recovery matters."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_on_the_way.py (new)"
+  ],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "100% (all 6 UI checks passed)"},
+  "test_credentials": "Tech: tech@simcoemobilewash.com / Tech1234! (verified working). Admin: steve@simcoemobilewash.com / Harman68# (not needed this iter — jobs seeded directly via motor).",
+  "seed_data_creation": "3 jobs seeded directly into db.jobs with staff_ids=[<tech_staff_id>] then bulk-deleted via `id: {$regex: '^TESTOTW_'}`. Pytest fixtures also self-cleanup via _delete_jobs_by_ids in test teardown.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Test file lives at /app/backend/tests/test_on_the_way.py. It bootstraps env by hand-parsing /app/backend/.env (pytest process doesn't inherit MONGO_URL). Branding + partial-failure tests use FastAPI TestClient in-process so monkeypatch on `server.send_sms_safe` / `server._send_customer_email` reaches the lazy import in routes/tech.py L411 — do NOT change that pattern in routes/tech.py or these tests will silently pass without exercising the real code path. Tech staff_id = ca87885b-6663-40ef-8aef-ab6508220e1f, owner_id = c6c88692-c144-406c-8dea-92f91af9d1ed, tenant_ids=['smw','scoopit']. Tenants in DB: 'smw' (Simcoe Mobile Wash, #FF6611) and 'scoopit' (Scoop It, #16a34a). Route is /tech/jobs/:id (singular 'jobs', trailing :id).",
+  "rca of the issue": "N/A — feature works as specified. Only minor polish items listed under action_items."
+}
