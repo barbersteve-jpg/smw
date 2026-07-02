@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
-import { Plus, Trash2, Pencil, ArrowLeft, MapPin, Mail, Phone, Building2, Home, UserPlus, Upload, Loader2 } from "lucide-react";
+import { Plus, Trash2, Pencil, ArrowLeft, MapPin, Mail, Phone, Building2, Home, UserPlus, Upload, Loader2, GitMerge } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 const PROVINCES = [
   "ON", "QC", "BC", "AB", "MB", "SK", "NS", "NB", "NL", "PE", "NT", "YT", "NU",
@@ -407,9 +408,63 @@ function CustomersTable({ items, search, onEdit, onRemoveOne, onReload }) {
     );
   }, [items, search]);
   const sel = useBulkSelection(visible);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [keeperId, setKeeperId] = useState(null);
+  const [merging, setMerging] = useState(false);
+
+  const selectedCustomers = useMemo(
+    () => visible.filter((c) => sel.selectedIds.includes(c.id)),
+    [visible, sel.selectedIds]
+  );
+
+  const openMerge = () => {
+    if (selectedCustomers.length !== 2) {
+      toast.error("Select exactly 2 customers to merge.");
+      return;
+    }
+    setKeeperId(selectedCustomers[0].id);
+    setMergeOpen(true);
+  };
+
+  const doMerge = async () => {
+    if (!keeperId || selectedCustomers.length !== 2) return;
+    const loser = selectedCustomers.find((c) => c.id !== keeperId);
+    if (!loser) return;
+    setMerging(true);
+    try {
+      const { data } = await api.post("/customers/merge", { keeper_id: keeperId, loser_id: loser.id });
+      const moved = data?.moved || {};
+      const total = Object.values(moved).reduce((a, b) => a + Number(b || 0), 0);
+      toast.success(`Merged — ${total} record${total === 1 ? "" : "s"} moved`);
+      setMergeOpen(false);
+      sel.clear();
+      onReload();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not merge");
+    } finally {
+      setMerging(false);
+    }
+  };
+
+  const nameOf = (c) => (c.name || `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || c.phone || c.id?.slice(0, 8));
 
   return (
     <>
+      {sel.count === 2 && (
+        <div className="mb-3 flex items-center gap-3 rounded-xl border border-firefox-blue/30 bg-firefox-blue/[0.05] px-4 py-3">
+          <GitMerge size={16} className="text-firefox-blue" />
+          <span className="text-sm font-bold text-firefox-deep">
+            2 customers selected — merge into one?
+          </span>
+          <button
+            onClick={openMerge}
+            className="ml-auto px-4 py-1.5 rounded-md bg-firefox-blue text-white font-bold text-xs uppercase tracking-widest hover:bg-firefox-deep transition-colors"
+            data-testid="customers-merge-btn"
+          >
+            Merge these 2
+          </button>
+        </div>
+      )}
       <BulkDeleteBar
         count={sel.count}
         onClear={sel.clear}
@@ -499,6 +554,75 @@ function CustomersTable({ items, search, onEdit, onRemoveOne, onReload }) {
           </tbody>
         </table>
       </div>
+
+      {/* Merge Customers dialog — user picks which record is the "keeper";
+          the other is hard-deleted after all dependent records are reassigned. */}
+      <Dialog open={mergeOpen} onOpenChange={setMergeOpen}>
+        <DialogContent className="max-w-lg" data-testid="customers-merge-dialog">
+          <DialogHeader>
+            <DialogTitle className="font-display font-extrabold text-firefox-deep flex items-center gap-2">
+              <GitMerge size={18} /> Merge customers
+            </DialogTitle>
+            <DialogDescription>
+              Pick the customer to <strong>keep</strong>. All jobs, estimates, invoices,
+              leads, forms and view history from the other one will be moved to the keeper,
+              and blank fields on the keeper will be filled in from the other. The other
+              customer will then be permanently deleted.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="mt-3 space-y-2">
+            {selectedCustomers.map((c) => (
+              <label
+                key={c.id}
+                className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer ${keeperId === c.id ? "border-firefox-orange bg-firefox-orange/[0.05]" : "border-firefox-deep/15 hover:border-firefox-deep/30"}`}
+                data-testid={`customers-merge-choice-${c.id}`}
+              >
+                <input
+                  type="radio"
+                  checked={keeperId === c.id}
+                  onChange={() => setKeeperId(c.id)}
+                  className="mt-1 accent-firefox-orange w-4 h-4 cursor-pointer"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="font-display font-bold text-firefox-deep">{nameOf(c)}</div>
+                  <div className="text-xs text-firefox-deep/60 mt-0.5 space-x-2">
+                    {c.email && <span>📧 {c.email}</span>}
+                    {c.phone && <span>📞 {c.phone}</span>}
+                    {c.billing_address?.city && <span>📍 {c.billing_address.city}</span>}
+                  </div>
+                  <div className="text-[10px] uppercase tracking-widest text-firefox-deep/40 mt-1">
+                    id · {c.id.slice(0, 8)}
+                  </div>
+                </div>
+                {keeperId === c.id && (
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-firefox-orange whitespace-nowrap">Keeper ✓</span>
+                )}
+              </label>
+            ))}
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setMergeOpen(false)}
+              className="px-4 py-2 rounded-md border border-firefox-deep/20 text-firefox-deep font-bold text-sm hover:bg-firefox-deep/[0.03]"
+              data-testid="customers-merge-cancel"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={doMerge}
+              disabled={merging || !keeperId}
+              className="px-4 py-2 rounded-md bg-firefox-orange text-white font-bold text-sm hover:bg-firefox-orange/85 disabled:opacity-50"
+              data-testid="customers-merge-confirm"
+            >
+              {merging ? <><Loader2 size={14} className="inline animate-spin mr-1" /> Merging…</> : "Merge customers"}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

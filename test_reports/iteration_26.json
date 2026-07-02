@@ -1,0 +1,54 @@
+{
+  "summary": "Iter26 — POST /api/customers/merge + Customers-page merge UI. Backend pytest 6/6 PASS: auth guard, same-customer 400, missing-ids 400, unknown-loser 404, happy-path (keeper name/email preserved, keeper blank phone filled from loser, keeper billing_address (None) filled from loser, 'Merged from <name> (<id[:8]>) on <date>' appended to notes, loser hard-deleted 404, and jobs.customer_id reassigned from loser->keeper verified via direct MongoDB find_one), cross-tenant merge rejected (400 'Cannot merge customers from different workspaces' when tenant_id differs — verified via direct DB insert into scoopit vs smw). Frontend Playwright PASS end-to-end: 0-selected merge-btn hidden, 1-selected hidden, 2-selected shows 'Merge these 2' with data-testid=customers-merge-btn, dialog opens with 2 radios data-testid=customers-merge-choice-<id>, Cancel closes without merging (loser still exists), Confirm calls POST /customers/merge, 'Merged — N records moved' toast shown, loser disappears from list, keeper remains and GET /api/customers/{keeper_id} shows notes contain 'Merged from TESTMERGE_FE_..._A (<8chars>) on Jul 02, 2026'.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "POST /api/customers/merge",
+        "issue": "Blank-detection uses `keeper_val in (None, '', [], {})` which does NOT match a structurally-empty nested dict like Address(label='',street='',city='',...). If a user creates a keeper customer with an empty billing_address form (Pydantic Address defaults all fields to ''), the stored value is {'label':'', 'street':'', ...} — not equal to {} — so merge WILL NOT fill billing_address from the loser. Works today only when keeper omits billing_address entirely (default None). Suggested fix: for dict/list values, also treat as blank when all values are falsy — e.g. `keeper_blank = keeper_val in (None,'',[],{}) or (isinstance(keeper_val, dict) and not any(v for v in keeper_val.values())) or (isinstance(keeper_val, list) and not keeper_val)`."
+      }
+    ]
+  },
+  "frontend_issues": { "ui_bugs": [], "integration_issues": [], "design_issues": [] },
+  "tests_executed": {
+    "backend_pytest": {
+      "file": "/app/backend/tests/test_customers_merge.py",
+      "results": "6 passed, 0 failed, 0 skipped (3.04s)",
+      "junit_xml": "/app/test_reports/pytest/iter26_merge.xml",
+      "cases": [
+        "TestMergeAuth::test_requires_auth — POST without cookies returns 401/403",
+        "TestMergeValidation::test_same_customer_rejected — keeper_id==loser_id -> 400 'cannot be the same customer'",
+        "TestMergeValidation::test_missing_ids_400 — {} body -> 400",
+        "TestMergeValidation::test_unknown_loser_404 — real keeper + random uuid loser -> 404 'One or both customers not found'",
+        "TestMergeHappyPath::test_merge_fills_blanks_preserves_keeper_and_reassigns_jobs — keeper name/email preserved (loser values NOT used), keeper's blank phone filled from loser, keeper.billing_address (None) filled from loser's populated one, notes appended 'Merged from ...', GET loser -> 404, jobs.customer_id reassigned verified via motor find_one",
+        "TestMergeCrossTenant::test_cross_tenant_rejected — direct DB insert two customers (same owner_id, different tenant_id: smw vs scoopit) then POST merge -> 400/404 (both prevent the merge). In our run the endpoint returned the guard message 'Cannot merge customers from different workspaces'."
+      ]
+    },
+    "frontend_playwright": {
+      "results": "All PASS — merge-bar visibility (0/1/2/3 selected), dialog open, 2 radios present, Cancel closes cleanly, Confirm posts and toast shows 'Merged — N record(s) moved', loser disappears (404), keeper remains with 'Merged from ...' audit note in notes"
+    }
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_customers_merge.py",
+    "/app/test_reports/pytest/iter26_merge.xml"
+  ],
+  "action_items": [
+    "(Optional / minor polish) Fix blank-detection in /api/customers/merge to also treat structurally-empty nested dicts (Address with all '' fields) and empty-item lists as blank. See backend_issues.minor above for one-line suggestion. Not a regression — happy-path via UI works because the current UI omits billing_address when empty — but any Markate CSV import that materializes an empty Address dict on the keeper would be affected."
+  ],
+  "critical_code_review_comments": [
+    "Cross-tenant guard on line 264 is defence-in-depth but partially unreachable: _scope() at line 259-260 already filters by (owner_id, active_tenant_id), so if keeper and loser have different tenant_ids, one of them will fail _scope and the endpoint 404s before reaching the guard. Guard still fires when a workspace-lookup is broader (e.g. future admin ops that bypass _scope). Fine to keep.",
+    "audit_line short-circuit on line 305 (`if audit_line else prior_notes`) is dead — audit_line is always truthy (contains today's date + '(' + id[:8] + ')'). Harmless.",
+    "moved.form_submissions matches on (target_type='customer', target_id=loser_id) — correct. moved.doc_views matches on customer_id — verify doc_views documents actually store customer_id (not shared_with_id or viewer_id). Not tested this iter.",
+    "Blank-detection uses `in (None, '', [], {})` — mis-classifies non-empty-but-all-falsy dicts. Documented above."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_customers_merge.py (new)"
+  ],
+  "success_rate": { "backend": "100% (6/6)", "frontend": "100% (all merge-UI checks passed)" },
+  "test_credentials": "Admin: steve@simcoemobilewash.com / Harman68# (worked). Active tenant for this owner is 'smw' by default; UI header showed 'Scoop It' but new customers created via POST /api/customers were tagged tenant_id=smw and required a workspace switch to become visible.",
+  "seed_data_creation": "Per-run transient: TESTMERGE_* customers + 1 job — all cleaned up in test teardown and via bulk-delete at end of Playwright script. XT test inserts 2 customers directly via motor and deletes them in finally-block.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "test_customers_merge.py loads /app/frontend/.env + /app/backend/.env via a tiny helper (pytest process does not inherit REACT_APP_BACKEND_URL). /api/auth/me returns {user:{...}} wrapper (unwrap before reading id/active_tenant_id). Job creation requires JobIn.title; use scheduled_at ISO string (not scheduled_date). Cross-tenant test seeds directly via motor because the app can't create a customer under a non-active tenant via public API. Frontend: after creating a customer via API in a non-active tenant, the UI list won't show it until workspace switch — the test switches by clicking the sidebar 'WORKSPACE' block then 'Simcoe Mobile Wash' menu item.",
+  "rca of the issue": "Minor blank-detection edge case in server.py L281 — Pythonic `val in (None, '', [], {})` does not equal-match nested dicts with keys present but empty values. Reproduction: create keeper with billing_address={'street':'','city':''} (or via Pydantic empty Address()), create loser with populated billing_address, merge — keeper's billing_address stays empty rather than being filled. Mitigation: change `keeper_blank = keeper_val in (None,'',[],{})` to also consider `(isinstance(keeper_val, dict) and not any(str(v).strip() for v in keeper_val.values()))` and similarly for lists."
+}

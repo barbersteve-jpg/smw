@@ -238,6 +238,83 @@ async def delete_customer(customer_id: str, user: dict = Depends(get_current_use
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
 
+
+@api.post("/customers/merge")
+async def merge_customers(body: dict, user: dict = Depends(get_current_user)):
+    """Merge two customer profiles into one.
+    Body: {keeper_id, loser_id}
+    - Fills blank fields on the keeper from the loser (keeper values always win).
+    - Reassigns every record that referenced the loser (jobs, estimates, invoices,
+      leads, form submissions, doc views) to the keeper.
+    - Appends an audit note on the keeper ("Merged from <name> (<id[:8]>) on <date>").
+    - Hard-deletes the loser.
+    Idempotent per (keeper, loser) since the second call finds no loser and 404s."""
+    keeper_id = (body or {}).get("keeper_id")
+    loser_id = (body or {}).get("loser_id")
+    if not keeper_id or not loser_id:
+        raise HTTPException(status_code=400, detail="keeper_id and loser_id are required")
+    if keeper_id == loser_id:
+        raise HTTPException(status_code=400, detail="keeper and loser cannot be the same customer")
+
+    keeper = await db.customers.find_one({"id": keeper_id, **_scope(user)}, {"_id": 0})
+    loser = await db.customers.find_one({"id": loser_id, **_scope(user)}, {"_id": 0})
+    if not keeper or not loser:
+        raise HTTPException(status_code=404, detail="One or both customers not found")
+    # Prevent cross-tenant merges — data integrity + billing correctness
+    if (keeper.get("tenant_id") or DEFAULT_TENANT_ID) != (loser.get("tenant_id") or DEFAULT_TENANT_ID):
+        raise HTTPException(status_code=400, detail="Cannot merge customers from different workspaces")
+
+    # Fill blanks on keeper from loser (keeper values always win)
+    mergeable_fields = (
+        "first_name", "last_name", "name", "email", "phone", "phone_e164",
+        "street_address", "address_l1", "address_l2", "city", "province", "state",
+        "postal_code", "postal", "country", "company_name", "notes",
+        "customer_since", "referral_source", "tags", "email_ok", "sms_ok",
+        # Nested Markate-style structures
+        "billing_address", "service_addresses", "additional_contacts",
+        "kind", "group", "phone_alt", "address",
+    )
+    fill: dict = {}
+    for f in mergeable_fields:
+        keeper_val = keeper.get(f)
+        loser_val = loser.get(f)
+        keeper_blank = keeper_val in (None, "", [], {})
+        if keeper_blank and loser_val not in (None, "", [], {}):
+            fill[f] = loser_val
+
+    # Reassign every dependent record from loser → keeper
+    reassigns = {
+        "jobs": await db.jobs.update_many({"customer_id": loser_id}, {"$set": {"customer_id": keeper_id}}),
+        "estimates": await db.estimates.update_many({"customer_id": loser_id}, {"$set": {"customer_id": keeper_id}}),
+        "invoices": await db.invoices.update_many({"customer_id": loser_id}, {"$set": {"customer_id": keeper_id}}),
+        "leads": await db.leads.update_many({"customer_id": loser_id}, {"$set": {"customer_id": keeper_id}}),
+        "form_submissions": await db.form_submissions.update_many(
+            {"target_type": "customer", "target_id": loser_id},
+            {"$set": {"target_id": keeper_id}},
+        ),
+        "doc_views": await db.doc_views.update_many(
+            {"customer_id": loser_id},
+            {"$set": {"customer_id": keeper_id}},
+        ),
+    }
+    moved = {k: v.modified_count for k, v in reassigns.items()}
+
+    # Audit note on keeper — human-readable so office staff know what happened
+    loser_label = (loser.get("name") or (f"{loser.get('first_name','')} {loser.get('last_name','')}").strip() or loser_id[:8])
+    today = datetime.now(timezone.utc).strftime("%b %d, %Y")
+    audit_line = f"Merged from {loser_label} ({loser_id[:8]}) on {today}"
+    prior_notes = (keeper.get("notes") or "").rstrip()
+    merged_notes = (prior_notes + ("\n\n" if prior_notes else "") + audit_line) if audit_line else prior_notes
+    fill["notes"] = merged_notes
+    fill["updated_at"] = datetime.now(timezone.utc).isoformat()
+    await db.customers.update_one({"id": keeper_id}, {"$set": fill})
+
+    # Hard-delete the loser
+    await db.customers.delete_one({"id": loser_id})
+
+    return {"ok": True, "keeper_id": keeper_id, "moved": moved}
+
+
 # ---------------------------- Customer CSV import (Markate-compatible) ----------------------------
 def _parse_additional_contacts(raw: str) -> List[dict]:
     """Markate exports contacts as newline-separated lines: 'Name, email, mobile, phone' ('-' = empty)."""
