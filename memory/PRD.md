@@ -295,3 +295,7 @@
 
 ## 2026-07-02 — Preview default brand switched to Scoop It
 - `site.js getActiveSite()`: default is now `scoopit`; `simcoemobilewash.com` hostname → SMW; `?site=smw` / `?site=scoopit` overrides still work. Verified via screenshot.
+
+## 2026-07-02 — scoopit.dog sitemap + robots
+- Added `/frontend/public/sitemap-scoopit.xml` (13 URLs: home, /quote, 11 city pages; corridor cities priority 0.8, northern 0.6).
+- `robots.txt` now declares both sitemaps (SMW + scoopit). Verified both serve correctly on preview.
