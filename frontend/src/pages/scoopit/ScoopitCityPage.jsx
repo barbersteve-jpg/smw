@@ -85,8 +85,7 @@ export default function ScoopitCityPage({ staticSlug }) {
       <nav className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-emerald-900/10">
         <div className="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2">
-            <span className="text-2xl">🐾</span>
-            <span className="font-extrabold text-xl text-emerald-900">Scoop<span className="text-emerald-600">It</span></span>
+            <img src={SITE.logoUrl} alt="scoopit.dog logo" className="h-12 w-auto" data-testid="scoopit-city-nav-logo" />
           </Link>
           <div className="flex items-center gap-2">
             <a href={`tel:${SITE.phone_e164}`} className="hidden sm:inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700 hover:text-emerald-900">
@@ -213,10 +212,8 @@ export default function ScoopitCityPage({ staticSlug }) {
       {/* Mini footer */}
       <footer className="bg-emerald-950 text-emerald-200 py-8 px-6">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-4 text-sm">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">🐾</span>
-            <span className="font-bold">Scoop It</span>
-            <span className="opacity-60">·</span>
+          <div className="flex items-center gap-3">
+            <img src={SITE.logoUrl} alt="scoopit.dog logo" className="h-10 w-auto" />
             <span className="opacity-70">{SITE.tagline}</span>
           </div>
           <div className="flex items-center gap-4">

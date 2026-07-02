@@ -278,3 +278,9 @@
 - P2: Invoice "balance" billing — after a deposit is paid, one-click "Send balance invoice".
 - P2: Calendar drag-and-drop to reschedule jobs.
 - P2: Map view of service area with route optimization.
+
+## 2026-07-02 — Scoopit.dog logo on public website
+- User uploaded official scoopit.dog logo (transparent PNG, knockout dog design). Byte-identical to the tenant `logo_url` already in Mongo, so PDFs/emails were already using it.
+- Added `logoUrl` to `SITES.scoopit` in `frontend/src/lib/site.js`.
+- Replaced 🐾-emoji + text wordmarks with the logo image in: ScoopitLanding nav (h-12) + footer (h-20), ScoopitQuote nav (h-11), ScoopitCityPage nav (h-12) + mini-footer (h-10).
+- Verified via screenshot on preview (?site=scoopit): renders cleanly on white nav and dark footer.

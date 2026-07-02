@@ -81,8 +81,7 @@ function NavBar() {
     <nav className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-emerald-900/10">
       <div className="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between gap-4">
         <Link to="/" className="flex items-center gap-2 group" data-testid="scoopit-nav-home">
-          <span className="text-2xl group-hover:rotate-12 transition-transform">🐾</span>
-          <span className="font-extrabold text-xl text-emerald-900 tracking-tight">Scoop<span className="text-emerald-600">It</span></span>
+          <img src={SITE.logoUrl} alt="scoopit.dog logo" className="h-12 w-auto group-hover:scale-105 transition-transform" data-testid="scoopit-nav-logo" />
         </Link>
         <div className="hidden md:flex items-center gap-7 text-sm font-semibold text-emerald-900/80">
           <a href="#services" className="hover:text-emerald-600">Services</a>
@@ -104,9 +103,8 @@ function Footer() {
     <footer className="bg-emerald-950 text-emerald-50 py-12 px-6">
       <div className="max-w-7xl mx-auto grid md:grid-cols-4 gap-8 text-sm">
         <div>
-          <div className="flex items-center gap-2 mb-3">
-            <span className="text-2xl">🐾</span>
-            <span className="font-extrabold text-xl">Scoop<span className="text-emerald-400">It</span></span>
+          <div className="mb-3">
+            <img src={SITE.logoUrl} alt="scoopit.dog logo" className="h-20 w-auto" data-testid="scoopit-footer-logo" />
           </div>
           <p className="text-emerald-200/80 leading-relaxed">{SITE.tagline}. Local. Reliable. Insured.</p>
         </div>

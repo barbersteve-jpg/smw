@@ -115,7 +115,7 @@ export default function ScoopitQuote() {
         <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2" data-testid="scoopit-quote-back">
             <ArrowLeft size={18} className="text-emerald-700" />
-            <span className="font-extrabold text-xl text-emerald-900">Scoop<span className="text-emerald-600">It</span></span>
+            <img src={SITE.logoUrl} alt="scoopit.dog logo" className="h-11 w-auto" data-testid="scoopit-quote-logo" />
           </Link>
           <a href={`tel:${SITE.phone_e164}`} className="text-sm font-bold text-emerald-700 hover:text-emerald-900">{SITE.phone}</a>
         </div>

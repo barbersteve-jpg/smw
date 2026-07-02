@@ -29,6 +29,7 @@ export const SITES = {
     email: "woof@scoopit.dog",
     domain: "scoopit.dog",
     brand_color: "#16a34a",
+    logoUrl: "https://customer-assets.emergentagent.com/job_5246b70e-cc81-4fbe-ac1a-afd02c705260/artifacts/4xr811l5_22.png",
   },
 };
 
