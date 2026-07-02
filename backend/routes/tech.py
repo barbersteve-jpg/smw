@@ -455,3 +455,100 @@ async def tech_notify_on_the_way(jid: str, user: dict = Depends(get_current_user
         {"$set": {"on_the_way_sent_at": now.isoformat(), "on_the_way_sent_channels": sent_channels}},
     )
     return {"ok": True, "sent_channels": sent_channels}
+
+
+@router.post("/tech/jobs/{jid}/arriving-now")
+async def tech_notify_arriving(jid: str, body: dict, user: dict = Depends(get_current_user)):
+    """Tech taps 'Arriving in 5 min' → SMS/email the customer including a
+    Google Maps link to the tech's live coordinates (captured client side via
+    navigator.geolocation). Body: {lat, lng, accuracy?}. Short 15-minute
+    rate limit — this is the final nudge before arrival."""
+    import logging as _l
+    staff_id = await _resolve_staff_id(user)
+    job = await db.jobs.find_one({"id": jid, "staff_ids": staff_id}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found or not assigned")
+
+    phone = (job.get("customer_phone") or "").strip()
+    email = (job.get("customer_email") or "").strip()
+    if not phone and not email:
+        raise HTTPException(status_code=400, detail="No phone or email on file for this customer")
+
+    lat = body.get("lat") if isinstance(body, dict) else None
+    lng = body.get("lng") if isinstance(body, dict) else None
+    try:
+        lat_f = float(lat) if lat is not None else None
+        lng_f = float(lng) if lng is not None else None
+    except (TypeError, ValueError):
+        lat_f, lng_f = None, None
+
+    now = datetime.now(timezone.utc)
+    last_sent = job.get("arriving_now_sent_at")
+    if last_sent:
+        try:
+            last_dt = datetime.fromisoformat(str(last_sent).replace("Z", "+00:00"))
+            if (now - last_dt).total_seconds() < 15 * 60:
+                mins = int((now - last_dt).total_seconds() // 60)
+                raise HTTPException(status_code=429, detail=f"Already sent {mins} min ago — please wait before re-sending.")
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+
+    try:
+        from server import _branding_for, send_sms_safe, _send_customer_email  # type: ignore
+    except Exception as e:
+        _l.error(f"arriving-now: helper imports failed: {e}")
+        raise HTTPException(status_code=500, detail="Notification helpers unavailable")
+
+    branding = await _branding_for(job)
+    biz_name = (branding.get("name") or "Simcoe Mobile Wash").strip()
+    biz_phone = (branding.get("phone") or "").strip()
+    cust_first = ((job.get("customer_name") or "").split(" ")[0]) if job.get("customer_name") else ""
+    greeting = f"Hi {cust_first}, " if cust_first else "Hi there, "
+
+    maps_url = f"https://www.google.com/maps?q={lat_f:.6f},{lng_f:.6f}" if (lat_f is not None and lng_f is not None) else ""
+    sms_msg = f"{biz_name}: {greeting}your tech is about 5 minutes away."
+    if maps_url:
+        sms_msg += f" Live location: {maps_url}"
+    if biz_phone and not maps_url:
+        sms_msg += f" Questions? {biz_phone}."
+
+    sent_channels: list = []
+    if phone:
+        try:
+            import asyncio as _asyncio
+            await _asyncio.get_running_loop().run_in_executor(None, send_sms_safe, phone, sms_msg)
+            sent_channels.append("sms")
+        except Exception as e:
+            _l.warning(f"arriving-now SMS failed for {jid}: {e}")
+
+    if email:
+        map_block = (
+            f"<p style='margin:18px 0'><a href='{maps_url}' style='background:#FF7139;color:#fff;padding:11px 22px;border-radius:8px;text-decoration:none;font-weight:700'>Track live location on Google Maps</a></p>"
+            if maps_url else ""
+        )
+        html = (
+            "<div style='font-family:Arial,sans-serif;color:#0A192F;max-width:520px;margin:auto'>"
+            f"<h2 style='color:#FF7139;margin:0 0 10px'>{greeting.strip()}</h2>"
+            f"<p>Your <strong>{biz_name}</strong> tech is about <strong>5 minutes away</strong>.</p>"
+            + map_block
+            + (f"<p style='color:#6B7280;font-size:13px'>Questions? Call <a href='tel:{biz_phone.replace(' ','')}'>{biz_phone}</a>.</p>" if biz_phone else "")
+            + f"<p style='color:#9CA3AF;font-size:11px;margin-top:20px'>— {biz_name}</p>"
+            "</div>"
+        )
+        try:
+            await _send_customer_email(email, f"{biz_name}: We're 5 minutes away", html)
+            sent_channels.append("email")
+        except Exception as e:
+            _l.warning(f"arriving-now email failed for {jid}: {e}")
+
+    if not sent_channels:
+        raise HTTPException(status_code=502, detail="Could not reach customer — SMS/email provider error.")
+
+    update: dict = {"arriving_now_sent_at": now.isoformat(), "arriving_now_sent_channels": sent_channels}
+    if lat_f is not None and lng_f is not None:
+        update["arriving_now_last_location"] = {"lat": lat_f, "lng": lng_f, "at": now.isoformat()}
+    await db.jobs.update_one({"id": jid}, {"$set": update})
+    return {"ok": True, "sent_channels": sent_channels, "maps_url": maps_url or None}
+

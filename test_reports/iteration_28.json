@@ -1,0 +1,88 @@
+{
+  "summary": "Iter28 — Tech 'Arriving in 5 min — Send live location' full-stack. Backend pytest 11/11 PASS at /app/backend/tests/test_arriving_now.py: (1) happy path with lat/lng returns ok=true, sent_channels=['sms','email'], maps_url='https://www.google.com/maps?q=44.389000,-79.690000' with 6-decimal precision, persists arriving_now_sent_at + arriving_now_sent_channels + arriving_now_last_location{lat,lng,at}; (2) happy path without coords returns maps_url=None and arriving_now_last_location is NOT written to the job doc; (3) bad lat/lng strings ('abc','def') silently ignored — SMS/email still fires with maps_url=None; (4) 15-minute rate limit — second POST returns 429 with 'Already sent X min ago — please wait before re-sending.' (window is 15*60=900s, NOT 3600s like on-the-way); (5) clearing arriving_now_sent_at allows a fresh send; (6) 60-min on-the-way and 15-min arriving-now windows are INDEPENDENT — both can be called in sequence on the same job; (7) 404 when job.staff_ids excludes tech; (8) 400 when no phone AND no email; (9) SMW branding SMS 'Simcoe Mobile Wash: Hi Bob, your tech is about 5 minutes away. Live location: https://www.google.com/maps?q=44.389000,-79.690000' + email subject 'Simcoe Mobile Wash: We\\'re 5 minutes away' with orange (#FF7139) 'Track live location on Google Maps' button; (10) Scoop It branding SMS 'Scoop It: Hi Carol, ...' + email subject 'Scoop It: We\\'re 5 minutes away'; (11) no-coord case omits both SMS 'Live location:' and the email map button. Frontend Playwright PASS end-to-end at /tech/jobs/{id}: both buttons render stacked (blue on-the-way y=294, green arriving-now y=358 — arriving BELOW on-the-way as spec), arriving-now bg=rgb(5,150,105) (emerald-600), label='5 min away — Send live location', clicking with grant_permissions(['geolocation']) + set_geolocation({lat:44.389,lng:-79.69}) POSTs body {\"lat\":44.389,\"lng\":-79.69,\"accuracy\":0} and returns 200 with maps_url set + sent_channels=['sms','email'], toast 'Customer notified via sms + email (with live map)', reload shows 'sent ✓' pill on the button; when geolocation is DENIED (clear_permissions) the endpoint still fires with body={}, response returns maps_url=null + sent_channels=['sms','email'], toast.info surfaces 'Sending without live location (permission denied)' PLUS success toast.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "POST /api/tech/jobs/{jid}/arriving-now",
+        "issue": "Same pattern issue as on-the-way — greeting collapses to 'Hi , ' (trailing comma+space) if customer_name is empty. Not tested here (both hits required customer_name) but visible in code at L508. Consider defaulting to 'Hi there,' when first name is missing."
+      },
+      {
+        "endpoint": "POST /api/tech/jobs/{jid}/arriving-now",
+        "issue": "Rate-limit try/except at L487-496 silently swallows ISO-parse errors — if arriving_now_sent_at is malformed the endpoint bypasses the guard. Low risk (only our own writes populate it); consider treating unparseable timestamps as 'sent very recently' to be safe."
+      },
+      {
+        "endpoint": "POST /api/tech/jobs/{jid}/arriving-now",
+        "issue": "biz_phone Questions? line is suppressed in SMS when maps_url is present (L514 `and not maps_url`). Reasonable to keep SMS short/one-link, but the 160-char SMS limit might still be exceeded when biz_name is long + full URL is included. Not observed in tests but worth a length check."
+      },
+      {
+        "endpoint": "POST /api/tech/jobs/{jid}/arriving-now",
+        "issue": "The 'Bad lat/lng silently ignored' behavior does the right thing (maps_url=None + no last_location) but returns 200 without any hint to the client that coords were dropped. If a mobile bug produces stringified coords, techs would think live map was sent when it wasn't. Consider adding maps_url=None + a `location_dropped: true` boolean, or returning 422 in strict-mode."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "TechJobDetail /tech/jobs/{id}",
+        "issues": [
+          "Button label reads '5 min away — Send live location' but the review request expected 'Arriving in 5 min — Send live location'. Functional behavior is correct; label copy differs from spec. Cosmetic — recommend aligning wording with 'Arriving in 5 min' if that's the intended CTA.",
+          "Same as iter27 — 'sent ✓' pill lives INSIDE the button, so the tech can still click after a successful send and will get a 429 toast. UX would be smoother to disable the button (or convert to a static pill) when job.arriving_now_sent_at is set."
+        ]
+      }
+    ]
+  },
+  "tests_executed": {
+    "backend_pytest": {
+      "file": "/app/backend/tests/test_arriving_now.py",
+      "results": "11 passed, 0 failed (9.83s)",
+      "junit_xml": "/app/test_reports/pytest/iter28_arriving_now.xml",
+      "cases": [
+        "TestArrivingNowHappyPath::test_success_with_coords_returns_maps_url_and_persists",
+        "TestArrivingNowHappyPath::test_success_without_coords_returns_no_maps_url_no_last_location",
+        "TestArrivingNowHappyPath::test_bad_lat_lng_strings_silently_ignored",
+        "TestArrivingNowRateLimit::test_second_post_within_15_minutes_returns_429",
+        "TestArrivingNowRateLimit::test_clearing_last_sent_allows_fresh_send",
+        "TestArrivingNowRateLimit::test_independent_from_on_the_way",
+        "TestArrivingNowAuthorization::test_404_when_not_assigned_to_tech",
+        "TestArrivingNowValidation::test_400_when_no_phone_and_no_email",
+        "TestArrivingNowBranding::test_smw_branding_with_coords",
+        "TestArrivingNowBranding::test_scoopit_branding_with_coords",
+        "TestArrivingNowBranding::test_no_coords_email_omits_map_button"
+      ]
+    },
+    "frontend_playwright": {
+      "results": "All PASS — 2 flows executed (granted geolocation + denied). Verified: both buttons stacked (on-the-way y=294, arriving-now y=358), arriving-now green (rgb(5,150,105)), grant path POSTs {lat,lng,accuracy} and receives maps_url + toast 'Customer notified via sms + email (with live map)', deny path POSTs {} and receives maps_url=null + toast 'Sending without live location (permission denied)', 'sent ✓' pill visible after reload in both flows."
+    }
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_arriving_now.py",
+    "/app/test_reports/pytest/iter28_arriving_now.xml"
+  ],
+  "action_items": [
+    "(Optional label alignment) If spec wording is authoritative, rename button copy from '5 min away — Send live location' to 'Arriving in 5 min — Send live location' in /app/frontend/src/pages/tech/TechApp.jsx L536.",
+    "(Minor safety) Default 'Hi there' when customer_name is empty (routes/tech.py L508) so SMS/email don't render 'Hi , '.",
+    "(Optional UX) Disable tech-arriving-now button (or convert to a static pill) when job.arriving_now_sent_at is set to avoid a 429 toast on repeated taps."
+  ],
+  "critical_code_review_comments": [
+    "Rate-limit window is correctly 15*60=900s (L490), independent from on-the-way's 3600s — verified by test_independent_from_on_the_way.",
+    "arriving_now_last_location is only written when BOTH lat_f and lng_f are non-None (L550-551) — correct semantics preventing partial coord writes.",
+    "Maps URL uses `f'{lat_f:.6f},{lng_f:.6f}'` (L510) — matches the 6-decimal precision spec.",
+    "Rate-limit guard runs BEFORE any provider call (L486-496), matching on-the-way's early-return pattern — good for avoiding wasted SMS credits.",
+    "Lazy import `from server import _branding_for, send_sms_safe, _send_customer_email` (L499) preserves testability via monkeypatch on server module attrs, same pattern as on-the-way.",
+    "Response returns `maps_url: None` (not empty string) when no coords — Python `or None` at L553 correctly maps '' -> None.",
+    "Endpoint stamps arriving_now_sent_at AFTER at least one channel succeeds (L546-552) — same correct semantics as on-the-way (partial failure → no stamp verified in iter27)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_arriving_now.py (new)"
+  ],
+  "success_rate": {"backend": "100% (11/11)", "frontend": "100% (all UI checks + both geolocation flows passed)"},
+  "test_credentials": "Tech: tech@simcoemobilewash.com / Tech1234! (verified working). No admin login needed — jobs seeded directly via motor into db.jobs.",
+  "seed_data_creation": "Backend tests self-seed and self-clean via _seed_job/_delete_jobs_by_ids fixtures (TESTARN_ prefix). Two UI test jobs seeded directly via motor for Playwright (TESTARN_UI_586419a4, TESTARN_UI_b859a1b0), then bulk-deleted with `id: {$regex: '^TESTARN_'}` — verified deleted count = 2.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Test file at /app/backend/tests/test_arriving_now.py mirrors the structure of test_on_the_way.py (iter27) — same env-bootstrap hack for MONGO_URL, same session-scoped tech_token fixture, same in-process TestClient for branding tests so monkeypatch on server.send_sms_safe/_send_customer_email reaches the lazy-import in routes/tech.py L499. Tech staff_id=ca87885b-6663-40ef-8aef-ab6508220e1f, owner_id=c6c88692-c144-406c-8dea-92f91af9d1ed, tenant_ids=['smw','scoopit']. For Playwright geolocation mocking: `await page.context.grant_permissions(['geolocation'], origin=BASE)` then `await page.context.set_geolocation({'latitude': X, 'longitude': Y})` — to test the deny path use `await page.context.clear_permissions()` (Playwright's default is no-permission → getCurrentPosition invokes the error callback). The 6s timeout in TechApp.jsx L468 also triggers the same fallback path.",
+  "rca of the issue": "N/A — feature implemented per spec. Only cosmetic label mismatch ('5 min away' vs spec 'Arriving in 5 min') and 3 minor code-polish items listed under action_items."
+}

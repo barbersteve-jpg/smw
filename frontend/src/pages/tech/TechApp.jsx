@@ -442,6 +442,33 @@ export function TechJobDetail() {
     }
   };
 
+  // "5 min away" — sends live coords so the customer can watch us approach on
+  // Google Maps. Falls back to a location-less nudge if geolocation is denied
+  // (e.g. browser blocks it, or the tech's device has no GPS lock yet).
+  const arrivingNow = async () => {
+    if (!window.confirm("Text the customer that you're 5 minutes away? We'll include your live location.")) return;
+    setBusy(true);
+    const fireApi = async (coords) => {
+      try {
+        const { data } = await api.post(`/tech/jobs/${id}/arriving-now`, coords || {});
+        const ch = (data?.sent_channels || []).join(" + ") || "customer";
+        toast.success(`Customer notified via ${ch}${data?.maps_url ? " (with live map)" : ""}`);
+        load();
+      } catch (err) {
+        const msg = err?.response?.data?.detail || "Could not notify customer";
+        toast.error(msg);
+      } finally {
+        setBusy(false);
+      }
+    };
+    if (!navigator.geolocation) return fireApi(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => fireApi({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+      () => { toast.info("Sending without live location (permission denied)"); fireApi(null); },
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 }
+    );
+  };
+
   if (loading) return <TechShell title="Loading…" back="/tech/today"><div className="p-4 text-slate-500">Loading…</div></TechShell>;
   if (!job) return null;
 
@@ -486,19 +513,34 @@ export function TechJobDetail() {
              only pre-completion; disabled if we already sent one within the
              last hour (backend enforces this too). */}
         {job.status !== "completed" && (job.customer_phone || job.customer_email) && (
-          <button
-            onClick={onTheWay}
-            disabled={busy}
-            data-testid="tech-on-the-way"
-            className="w-full py-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-base flex items-center justify-center gap-2 shadow-sm"
-          >
-            <Send size={18} /> On my way — Notify customer (30 min)
-            {job.on_the_way_sent_at && (
-              <span className="ml-1 text-[11px] font-semibold bg-white/20 px-2 py-0.5 rounded-full">
-                sent ✓
-              </span>
-            )}
-          </button>
+          <div className="space-y-2">
+            <button
+              onClick={onTheWay}
+              disabled={busy}
+              data-testid="tech-on-the-way"
+              className="w-full py-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-base flex items-center justify-center gap-2 shadow-sm"
+            >
+              <Send size={18} /> On my way — Notify customer (30 min)
+              {job.on_the_way_sent_at && (
+                <span className="ml-1 text-[11px] font-semibold bg-white/20 px-2 py-0.5 rounded-full">
+                  sent ✓
+                </span>
+              )}
+            </button>
+            <button
+              onClick={arrivingNow}
+              disabled={busy}
+              data-testid="tech-arriving-now"
+              className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm"
+            >
+              <Navigation size={16} /> 5 min away — Send live location
+              {job.arriving_now_sent_at && (
+                <span className="ml-1 text-[10px] font-semibold bg-white/20 px-2 py-0.5 rounded-full">
+                  sent ✓
+                </span>
+              )}
+            </button>
+          </div>
         )}
 
         {/* Clock in/out */}
