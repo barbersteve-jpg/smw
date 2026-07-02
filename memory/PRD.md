@@ -5,6 +5,11 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-02 — Customer merge)
+- **Merge two customers into one.** New `POST /api/customers/merge {keeper_id, loser_id}` — keeper values always win, loser's populated fields fill any blanks on the keeper (handles both `None`/`''` and structurally-empty nested Address dicts), all dependent records (jobs, estimates, invoices, leads, form_submissions, doc_views) reassigned via `update_many`, notes get an audit line ("Merged from <name> (<id[:8]>) on <date>"), loser is hard-deleted. Rejects: same-id (400), unknown id (404), cross-tenant (400).
+- **UI**: When exactly 2 customers are checked in `/dashboard/customers`, a blue bar appears above the delete bar: "2 customers selected — merge into one?" → "Merge these 2" → dialog with radio picker for keeper → Confirm.
+- **Verified iter 26**: 6/6 backend pytest + all frontend Playwright checks pass. Suite: `/app/backend/tests/test_customers_merge.py`.
+
 ## Latest changes (2026-06-30 — Lifecycle automation pass)
 - **5 Best-Practice automations live (all stages: Lead → Estimate → WO → Invoice).**
   - **Lead auto-responder (commercial)** — `POST /api/public/quote/commercial` now fires customer email + SMS confirmation in addition to owner alert. Residential already had this.

@@ -274,12 +274,23 @@ async def merge_customers(body: dict, user: dict = Depends(get_current_user)):
         "billing_address", "service_addresses", "additional_contacts",
         "kind", "group", "phone_alt", "address",
     )
+    def _is_blank(v) -> bool:
+        """True for None/''/empty containers AND for structurally-empty nested
+        dicts (e.g. an Address with all-blank fields — Pydantic defaults keys
+        to '', so `{} == v` is False but the dict is still functionally empty)."""
+        if v in (None, "", [], {}):
+            return True
+        if isinstance(v, dict):
+            return not any(v.values())
+        if isinstance(v, list):
+            return len(v) == 0
+        return False
+
     fill: dict = {}
     for f in mergeable_fields:
         keeper_val = keeper.get(f)
         loser_val = loser.get(f)
-        keeper_blank = keeper_val in (None, "", [], {})
-        if keeper_blank and loser_val not in (None, "", [], {}):
+        if _is_blank(keeper_val) and not _is_blank(loser_val):
             fill[f] = loser_val
 
     # Reassign every dependent record from loser → keeper
