@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Plus, Trash2, Pencil, Send, ExternalLink, FileDown } from "lucide-react";
@@ -29,6 +29,30 @@ export default function Invoices() {
     setItems(i.data); setCustomers(c.data);
   };
   useEffect(() => { load(); }, []);
+
+  // Auto-open the "New invoice" modal with a prefilled customer when we
+  // arrive from a customer profile via ?new=1&customer_id=X.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get("new") !== "1") return;
+    if (customers.length === 0) return;
+    if (open) return;
+    const cid = searchParams.get("customer_id") || "";
+    const c = cid ? customers.find((x) => x.id === cid) : null;
+    setEditing(null);
+    setForm({
+      ...EMPTY,
+      customer_id: c?.id || "",
+      customer_name: c?.name || "",
+      customer_email: c?.email || "",
+      customer_phone: c?.phone || "",
+    });
+    setOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete("new");
+    next.delete("customer_id");
+    setSearchParams(next, { replace: true });
+  }, [customers, searchParams, setSearchParams, open]);
   const upd = (k) => (e) => setForm((s) => ({ ...s, [k]: e.target.value }));
 
   const save = async (e) => {

@@ -111,9 +111,35 @@ export default function CustomerProfile() {
           </div>
           {subName && <div className="text-firefox-deep/60 mt-1 text-sm">Primary contact: <span className="font-semibold text-firefox-deep">{subName}</span></div>}
         </div>
-        <button onClick={() => nav(`/dashboard/customers?edit=${id}`)} data-testid="customer-profile-edit" className="btn-secondary px-4 py-2 rounded-md text-sm font-bold inline-flex items-center gap-2">
-          <Pencil size={14} /> Edit details
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => nav(`/dashboard/estimates/new?customer_id=${id}`)}
+            data-testid="customer-profile-new-estimate"
+            className="btn-primary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5"
+            title="Create a new estimate for this customer"
+          >
+            <FileText size={13} /> New estimate
+          </button>
+          <button
+            onClick={() => nav(`/dashboard/jobs?new=1&customer_id=${id}`)}
+            data-testid="customer-profile-new-work-order"
+            className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5"
+            title="Create a new work order for this customer"
+          >
+            <ClipboardList size={13} /> New work order
+          </button>
+          <button
+            onClick={() => nav(`/dashboard/invoices?new=1&customer_id=${id}`)}
+            data-testid="customer-profile-new-invoice"
+            className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5"
+            title="Create a new invoice for this customer"
+          >
+            <Receipt size={13} /> New invoice
+          </button>
+          <button onClick={() => nav(`/dashboard/customers?edit=${id}`)} data-testid="customer-profile-edit" className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5">
+            <Pencil size={13} /> Edit
+          </button>
+        </div>
       </div>
 
       {/* Stats */}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Plus, Trash2, Pencil, FileDown, Send, ArrowLeft, ExternalLink, MapPin, KeyRound, Repeat } from "lucide-react";
 import { toast } from "sonner";
@@ -221,6 +221,27 @@ export function EstimateEditor() {
     });
   }, [id, isNew]);
   useEffect(() => { loadEst(); }, [loadEst]);
+
+  // Prefill from ?customer_id=X (linked from the customer profile "New estimate" button)
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (!isNew) return;
+    const cid = searchParams.get("customer_id");
+    if (!cid || customers.length === 0 || form.customer_id) return;
+    const c = customers.find((x) => x.id === cid);
+    if (!c) return;
+    setForm((s) => ({
+      ...s,
+      customer_id: cid,
+      customer_name: c.name || s.customer_name,
+      service_address_key: c.billing_address?.street ? "billing" : "",
+      service_address: c.billing_address?.street ? c.billing_address : null,
+    }));
+    // Clean the URL so a manual customer switch afterwards doesn't get re-clobbered
+    const next = new URLSearchParams(searchParams);
+    next.delete("customer_id");
+    setSearchParams(next, { replace: true });
+  }, [customers, isNew, searchParams, setSearchParams, form.customer_id]);
 
   const customer = customers.find((c) => c.id === form.customer_id);
   const locations = useMemo(() => {

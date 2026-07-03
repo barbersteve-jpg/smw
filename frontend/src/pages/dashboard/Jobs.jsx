@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Plus, Trash2, Pencil, RepeatIcon, Users, MapPin, KeyRound, Printer } from "lucide-react";
@@ -32,6 +32,32 @@ export default function Jobs() {
     setItems(j.data); setCustomers(c.data); setStaff(st.data);
   };
   useEffect(() => { load(); }, []);
+
+  // Auto-open the "New work order" modal with a prefilled customer when we
+  // arrive from a customer profile via ?new=1&customer_id=X.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get("new") !== "1") return;
+    if (customers.length === 0) return;   // wait for customers
+    if (open) return;                      // already opened
+    const cid = searchParams.get("customer_id") || "";
+    const c = cid ? customers.find((x) => x.id === cid) : null;
+    setEditing(null);
+    setForm({
+      ...EMPTY,
+      customer_id: c?.id || "",
+      customer_name: c?.name || "",
+      service_address_key: c?.billing_address?.street ? "billing" : "",
+      service_address: c?.billing_address?.street ? c.billing_address : null,
+      address: c?.billing_address?.street ? [c.billing_address.street, c.billing_address.city, c.billing_address.province, c.billing_address.postal_code].filter(Boolean).join(", ") : "",
+    });
+    setOpen(true);
+    // Clean the URL so refreshing doesn't re-open the modal
+    const next = new URLSearchParams(searchParams);
+    next.delete("new");
+    next.delete("customer_id");
+    setSearchParams(next, { replace: true });
+  }, [customers, searchParams, setSearchParams, open]);
 
   const staffById = useMemo(() => Object.fromEntries(staff.map((s) => [s.id, s])), [staff]);
 
