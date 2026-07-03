@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Home, Building2, ArrowLeft, ArrowRight, Check, Phone, Droplets, Mail, Sparkles, Square, Wind, Trees, Shrub } from "lucide-react";
+import { Home, Building2, ArrowLeft, ArrowRight, Check, Phone, Droplets, Mail, Sparkles, Square, Wind, Trees, Shrub, Lock } from "lucide-react";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { BIZ } from "@/constants/business";
@@ -454,8 +454,8 @@ export default function Quote() {
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-[10px] uppercase tracking-widest text-firefox-deep/50">Live price</div>
-                        <div data-testid={`svc-price-${k}`} className="font-display font-black text-xl text-firefox-orange">${livePrice.toFixed(2)}</div>
+                        <div className="text-[10px] uppercase tracking-widest text-firefox-deep/50">Your price</div>
+                        <div data-testid={`svc-price-${k}`} className="font-display font-black text-xl text-firefox-orange/40">$??</div>
                       </div>
                     </div>
                     {sep && (
@@ -485,18 +485,22 @@ export default function Quote() {
             </div>
 
             {livePreview && livePreview.items.length > 0 && (
-              <div className="mt-7 p-5 rounded-xl bg-firefox-deep/[0.03] border border-firefox-deep/10">
-                <div className="label-eyebrow text-firefox-orange">Live estimate</div>
-                <div className="mt-2 space-y-1 text-sm">
-                  {livePreview.items.map((i) => (
-                    <div key={i.label} className="flex justify-between"><span className="text-firefox-deep/75">{i.label}</span><span className="font-semibold text-firefox-deep">${i.price.toFixed(2)}</span></div>
-                  ))}
+              <div className="mt-7 p-5 rounded-xl bg-firefox-deep/[0.03] border-2 border-dashed border-firefox-orange/40" data-testid="quote-locked-preview">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-full bg-firefox-orange/15 text-firefox-orange flex items-center justify-center shrink-0 mt-0.5">
+                    <Lock size={16} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="label-eyebrow text-firefox-orange">Your quote</div>
+                    <div className="mt-1 font-display font-black text-2xl text-firefox-deep">$?? <span className="text-firefox-deep/40 text-base font-bold">— hidden</span></div>
+                    <p className="text-sm text-firefox-deep/65 mt-1.5">Enter your contact info on the next step to reveal your exact quote (including HST).</p>
+                    <ul className="mt-3 space-y-1 text-xs text-firefox-deep/55">
+                      {livePreview.items.map((i) => (
+                        <li key={i.label} className="flex justify-between"><span>{i.label}</span><span className="font-mono">$??.??</span></li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
-                <div className="mt-3 pt-3 border-t border-firefox-deep/10 flex justify-between items-baseline">
-                  <span className="text-sm text-firefox-deep/65">Estimated total (incl. HST)</span>
-                  <span className="font-display font-black text-2xl text-firefox-orange">${livePreview.total.toFixed(2)}</span>
-                </div>
-                <p className="text-xs text-firefox-deep/50 mt-2">Final price confirmed after a quick site visit or photos.</p>
               </div>
             )}
 
@@ -527,8 +531,8 @@ export default function Quote() {
                       {b.badge}
                     </span>
                   )}
-                  <div className="inline-flex items-center self-start bg-firefox-orange/15 text-firefox-orange text-xs font-bold uppercase tracking-widest rounded-full px-3 py-1">
-                    You save ${b.discount.toFixed(2)}
+                  <div className="inline-flex items-center self-start bg-firefox-orange/15 text-firefox-orange text-xs font-bold uppercase tracking-widest rounded-full px-3 py-1 gap-1">
+                    <Lock size={10} /> Bundle savings
                   </div>
                   <h3 className="font-display font-black text-xl text-firefox-deep mt-4">{b.label}</h3>
 
@@ -539,21 +543,17 @@ export default function Quote() {
                           <Check size={14} className="text-firefox-orange" />
                           {it.label}
                         </span>
-                        <span className="text-firefox-deep/55 text-xs">{it.from_min ? "from " : ""}${it.price.toFixed(2)}</span>
+                        <span className="text-firefox-deep/40 text-xs font-mono">$??.??</span>
                       </li>
                     ))}
                   </ul>
 
                   <div className="mt-5 pt-4 border-t border-firefox-deep/10">
                     <div className="flex items-baseline justify-between">
-                      <span className="text-xs text-firefox-deep/55">Original</span>
-                      <span className="text-firefox-deep/55 text-sm line-through">${b.original.toFixed(2)}</span>
-                    </div>
-                    <div className="flex items-baseline justify-between mt-1">
                       <span className="text-sm font-semibold text-firefox-deep">Bundle price</span>
-                      <span className="font-display font-black text-3xl text-firefox-orange">{b.items.some((it) => it.from_min) ? "from " : ""}${b.bundle_total.toFixed(2)}</span>
+                      <span className="font-display font-black text-3xl text-firefox-orange/50">$??</span>
                     </div>
-                    <p className="text-[10px] uppercase tracking-widest text-firefox-deep/45 mt-1">Before tax</p>
+                    <p className="text-[10px] uppercase tracking-widest text-firefox-deep/45 mt-1">Revealed after contact info</p>
                   </div>
 
                   <button data-testid={`bundle-select-${b.key}`} onClick={() => acceptBundle(b)}
@@ -733,9 +733,9 @@ export default function Quote() {
             </div>
 
             {kind === "residential" && livePreview && livePreview.items.length > 0 && (
-              <div className="mt-6 p-4 rounded-xl bg-firefox-orange/5 border border-firefox-orange/20 flex items-center justify-between">
-                <span className="text-sm text-firefox-deep/75">Your estimated total (incl. HST)</span>
-                <span className="font-display font-black text-2xl text-firefox-orange">${livePreview.total.toFixed(2)}</span>
+              <div className="mt-6 p-4 rounded-xl bg-firefox-orange/5 border-2 border-dashed border-firefox-orange/40 flex items-center gap-3" data-testid="quote-contact-locked">
+                <Lock size={18} className="text-firefox-orange shrink-0" />
+                <div className="text-sm text-firefox-deep/80">Your exact quote — including any bundle savings and HST — unlocks the moment you submit this form.</div>
               </div>
             )}
 
