@@ -1,6 +1,13 @@
 # Simcoe Mobile Wash — Product Notes
 
-## Latest changes (2026-07-03 — Website analytics: GA4 + built-in tracker)
+## Latest changes (2026-07-03 — UTM share links per city)
+- **New page**: `/dashboard/share-links` — pick a landing page (any SMW city, any Scoop It city, or Homepage) and get 11 pre-built UTM-tagged URLs ready to paste into Google Business posts, Facebook / Instagram / Google Ads / Meta Ads, email signature / newsletter, yard signs, truck wraps, and print flyers. Plus a "Custom channel" builder.
+- **Campaign name auto-default**: `{brand}_{city}_{yyyy_mm}` (editable). Optional `utm_content` field for A/B-testing (`hero_cta`, `post_1`, etc.).
+- **QR codes**: One-click QR modal for offline media (yard signs, truck wraps) with SVG download.
+- **Ties back to Analytics**: Every UTM-tagged visit shows up on the Sources card in `/dashboard/analytics` with its own conversion rate — so you can compare "google_business" vs "facebook" ROI per city.
+- **Nav**: Share Links added under Analytics in the sidebar.
+
+## Previous changes (2026-07-03 — Website analytics: GA4 + built-in tracker)
 - **New**: Cookie-consent-gated GA4 for both brands (SMW `G-SW3XEWGXHS`, Scoop It `G-GY2D080B55`) + a first-party analytics stack (`pageviews`, `analytics_events` collections) that runs regardless of consent (aggregate, no PII).
 - **New**: Public endpoints `POST /api/analytics/pageview`, `POST /api/analytics/event`. Admin endpoints `GET /api/analytics/{overview,timeseries,funnel,sources,session/:sid}` — tenant scoped by slug (`smw`|`scoopit`).
 - **Conversion attribution**: `analytics_session_id` added to `ResidentialQuoteIn`, `CommercialQuoteIn`, `DemoRequestIn`; stamped on the lead so `/analytics/sources` shows per-source conversion rate ("Organic Search: 50%") and single sessions can be replayed via `/analytics/session/{sid}`.
