@@ -37,7 +37,12 @@ def _fmt_dt(value: Optional[str]) -> str:
     if not value:
         return "—"
     try:
-        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        # Render Work Order PDFs in America/Toronto — same tz customers see
+        # in the SMS confirmation so nothing conflicts across surfaces.
+        from core.timefmt import to_local
+        dt = to_local(value)
+        if dt is None:
+            return str(value)
         return dt.strftime("%a %b %d, %Y · %I:%M %p").replace(" 0", " ")
     except Exception:
         return str(value)

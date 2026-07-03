@@ -782,12 +782,14 @@ async def _notify_customer_job_scheduled(
     if not phone and not email:
         return
 
-    # Format scheduled date/time
-    try:
-        when_dt = datetime.fromisoformat(str(job["scheduled_at"]).replace("Z", "+00:00"))
+    # Format scheduled date/time — always in the business's local timezone
+    # so the customer sees "8:30 AM" instead of the raw UTC "12:30 PM".
+    from core.timefmt import to_local
+    when_dt = to_local(job["scheduled_at"])
+    if when_dt is not None:
         when_date = when_dt.strftime("%a %b %d, %Y")
         when_time = when_dt.strftime("%-I:%M %p") if when_dt.hour or when_dt.minute else ""
-    except Exception:
+    else:
         when_date = str(job["scheduled_at"])[:10]
         when_time = ""
     when_str = f"{when_date}{(' at ' + when_time) if when_time else ''}"
@@ -3343,8 +3345,8 @@ async def _send_24h_reminder(job: dict) -> bool:
         return False
 
     try:
-        when_dt = datetime.fromisoformat(str(job["scheduled_at"]).replace("Z", "+00:00"))
-        when_str = when_dt.strftime("%a %b %d at %-I:%M %p")
+        from core.timefmt import fmt_local
+        when_str = fmt_local(job["scheduled_at"], "%a %b %d at %-I:%M %p", fallback=str(job["scheduled_at"])[:10])
     except Exception:
         when_str = str(job["scheduled_at"])[:10]
 
