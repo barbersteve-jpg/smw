@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { api, formatApiError } from "@/lib/api";
@@ -8,28 +8,35 @@ import { SITES } from "@/lib/site";
 
 const SITE = SITES.scoopit;
 
-// Simple pricing model mirroring scoopit.dog's calculator:
-//   base $25/visit for 1 dog weekly. +$5 each additional dog. Bi-weekly +$3. One-time = $100 base flat (deep clean).
-//   Deodorize add-on $10/visit. Take-the-poop $5/visit.
-// Monthly billing: weekly = 4 visits/mo, bi-weekly = 2 visits/mo (rounded for simple, predictable invoicing).
-const PRICING = {
-  weekly: { base: 25, per_extra_dog: 5, period: "/visit", visits_per_month: 4 },
-  biweekly: { base: 28, per_extra_dog: 5, period: "/visit", visits_per_month: 2 },
-  onetime: { base: 100, per_extra_dog: 15, period: "one-time", visits_per_month: 0 },
+// Pricing is loaded from the server (editable in Dashboard → Pricing on the
+// Scoop It tenant). Defaults below are the fallback if the fetch fails.
+// Monthly billing math: weekly = perVisit × 52/12, bi-weekly = perVisit × 26/12.
+const DEFAULT_CFG = {
+  weekly_base: 25, biweekly_base: 28, onetime_base: 100,
+  extra_dog_recurring: 5, extra_dog_onetime: 15,
+  deodorize_addon: 10, takeaway_addon: 5,
 };
+const VISITS_PER_MONTH = { weekly: 52 / 12, biweekly: 26 / 12, onetime: 0 };
 
-function computePrice({ dogs, frequency, deodorize, takeAway }) {
-  const p = PRICING[frequency];
-  if (!p) return null;
-  let perVisit = p.base + p.per_extra_dog * Math.max(0, (dogs || 1) - 1);
-  if (deodorize) perVisit += 10;
-  if (takeAway) perVisit += 5;
-  const monthly = p.visits_per_month > 0 ? perVisit * p.visits_per_month : 0;
-  return { perVisit, monthly, period: p.period, visitsPerMonth: p.visits_per_month };
+function computePrice({ dogs, frequency, deodorize, takeAway }, cfg) {
+  const base = frequency === "weekly" ? cfg.weekly_base : frequency === "biweekly" ? cfg.biweekly_base : cfg.onetime_base;
+  const perExtra = frequency === "onetime" ? cfg.extra_dog_onetime : cfg.extra_dog_recurring;
+  let perVisit = base + perExtra * Math.max(0, (dogs || 1) - 1);
+  if (deodorize) perVisit += cfg.deodorize_addon;
+  if (takeAway) perVisit += cfg.takeaway_addon;
+  const vpm = VISITS_PER_MONTH[frequency] || 0;
+  const monthly = vpm > 0 ? Math.round(perVisit * vpm * 100) / 100 : 0;
+  return {
+    perVisit: Math.round(perVisit * 100) / 100,
+    monthly,
+    period: frequency === "onetime" ? "one-time" : "/visit",
+    visitsPerMonth: Math.round(vpm * 10) / 10,
+  };
 }
 
 export default function ScoopitQuote() {
   const [step, setStep] = useState(1);
+  const [cfg, setCfg] = useState(DEFAULT_CFG);
   const [dogs, setDogs] = useState(1);
   const [frequency, setFrequency] = useState("weekly");
   const [deodorize, setDeodorize] = useState(false);
@@ -44,7 +51,11 @@ export default function ScoopitQuote() {
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
 
-  const estimate = useMemo(() => computePrice({ dogs, frequency, deodorize, takeAway }), [dogs, frequency, deodorize, takeAway]);
+  useEffect(() => {
+    api.get("/public/scoopit-pricing").then((r) => setCfg({ ...DEFAULT_CFG, ...r.data })).catch(() => {});
+  }, []);
+
+  const estimate = useMemo(() => computePrice({ dogs, frequency, deodorize, takeAway }, cfg), [dogs, frequency, deodorize, takeAway, cfg]);
   const isRecurring = frequency !== "onetime";
   // Force per_visit billing on one-time service (no monthly possible).
   const effectiveBilling = isRecurring ? billing : "per_visit";
@@ -191,7 +202,7 @@ export default function ScoopitQuote() {
                   <div className="font-bold text-emerald-950 text-sm">🌸 Deodorizing Treatment</div>
                   <div className="text-xs text-emerald-900/65">Pet-safe, eco-friendly</div>
                 </div>
-                <span className="font-bold text-emerald-700 text-sm">+$10/visit</span>
+                <span className="font-bold text-emerald-700 text-sm">+${cfg.deodorize_addon}/visit</span>
               </label>
               <label className="flex items-center gap-3 p-3 rounded-lg border-2 border-emerald-200 cursor-pointer hover:bg-emerald-50/50">
                 <input type="checkbox" checked={takeAway} onChange={(e) => setTakeAway(e.target.checked)} className="w-5 h-5 accent-emerald-600" data-testid="scoopit-addon-takeaway" />

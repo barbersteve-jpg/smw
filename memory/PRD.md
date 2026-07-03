@@ -307,3 +307,10 @@
 - `ScoopitQuote.jsx`: sends `take_away`, redirects to `estimate_url` on success (done-screen kept as fallback); copy updated ("Instant Estimate" → "Free Quote").
 - `PublicEstimate.jsx`: logo now object-contain (was cropped), Approve button uses tenant `brand_color` (green for Scoop It, orange for SMW).
 - Verified e2e: curl + Playwright — quote submit → EST created with correct totals ($140/mo + $18.20 HST) → approval page renders → approve creates WO in scoopit tenant. Test data cleaned.
+
+## 2026-07-03 — Editable Scoop It pricing + corrected monthly math
+- Monthly billing math per user: weekly = per-visit × 52÷12 (≈4.33 visits/mo), bi-weekly = × 26÷12 (≈2.17). Was 4/2 flat.
+- Backend: `pricing_config` doc id="scoopit" (`SCOOPIT_DEFAULT_PRICING`: weekly_base 25, biweekly_base 28, onetime_base 100, extra_dog_recurring 5, extra_dog_onetime 15, deodorize_addon 10, takeaway_addon 5). `GET /api/public/scoopit-pricing` (public), `PUT /api/scoopit-pricing` (admin, validates numeric/non-negative). `_create_scoopit_public_estimate` now loads config + uses qty=4.3333/2.1667 for monthly.
+- `ScoopitQuote.jsx`: fetches config on mount (DEFAULT_CFG fallback), computePrice(cfg), add-on price labels dynamic. Landing copy → "~$108/month".
+- `PricingAdmin.jsx`: when activeTenant.id === "scoopit" renders ScoopitPricingAdmin (7 editable fields + live monthly-math preview). NOTE: file got corrupted during editing — restored from git f9a6ef7 and re-applied cleanly.
+- Verified: curl (GET/PUT, estimate at $26 → 112.67+HST=127.32), quote page shows 108.33/~4.3 visits, dashboard editor renders on Scoop It tenant. Pricing reset to defaults, test data cleaned.

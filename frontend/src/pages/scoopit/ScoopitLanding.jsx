@@ -336,7 +336,7 @@ export default function ScoopitLanding() {
               <div className="absolute -top-3 right-6 px-3 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold uppercase tracking-widest">Monthly billing available</div>
               <div className="text-xs font-bold uppercase tracking-widest text-emerald-700/70 mb-2">Regular Service</div>
               <div className="font-extrabold text-5xl text-emerald-950 mb-1">from $25</div>
-              <div className="text-sm text-emerald-900/75 mb-4">per weekly visit · or ~$100/month all-in</div>
+              <div className="text-sm text-emerald-900/75 mb-4">per weekly visit · or ~$108/month all-in</div>
               <div className="text-xs text-emerald-900/70 mb-5">One predictable monthly invoice, auto-billed. Cancel anytime with a week&apos;s notice.</div>
               <Link to="/quote" className="inline-flex items-center px-5 py-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Book Weekly</Link>
             </div>

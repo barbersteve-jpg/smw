@@ -2,6 +2,62 @@ import { useEffect, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { Plus, Trash2, Save } from "lucide-react";
+import { useTenant } from "@/context/TenantContext";
+
+const SCOOPIT_FIELDS = [
+  { key: "weekly_base", label: "Weekly — price per visit (1 dog)" },
+  { key: "biweekly_base", label: "Bi-weekly — price per visit (1 dog)" },
+  { key: "onetime_base", label: "One-time deep clean (1 dog)" },
+  { key: "extra_dog_recurring", label: "Extra dog per visit (weekly/bi-weekly)" },
+  { key: "extra_dog_onetime", label: "Extra dog (one-time clean)" },
+  { key: "deodorize_addon", label: "Deodorizing add-on per visit" },
+  { key: "takeaway_addon", label: "Waste haul-away add-on per visit" },
+];
+
+function ScoopitPricingAdmin() {
+  const [doc, setDoc] = useState(null);
+  useEffect(() => { api.get("/public/scoopit-pricing").then((r) => setDoc(r.data)); }, []);
+  if (!doc) return <div className="p-10 text-firefox-deep/60">Loading...</div>;
+
+  const monthly = (perVisit, factor) => (Math.round(perVisit * factor * 100) / 100).toFixed(2);
+  const save = async () => {
+    try {
+      const payload = Object.fromEntries(SCOOPIT_FIELDS.map((f) => [f.key, Number(doc[f.key])]));
+      const { data } = await api.put("/scoopit-pricing", payload);
+      setDoc(data);
+      toast.success("Scoop It pricing saved — the online quote uses it immediately");
+    } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
+  };
+
+  return (
+    <div className="p-8 max-w-4xl mx-auto" data-testid="scoopit-pricing-admin">
+      <div className="flex items-end justify-between mb-6 flex-wrap gap-4">
+        <div>
+          <span className="label-eyebrow text-emerald-600">Quote pricing</span>
+          <h1 className="font-display font-black text-3xl text-firefox-deep mt-1">Scoop It pricing setup</h1>
+          <p className="text-sm text-firefox-deep/60 mt-1">These prices power the online quote at scoopit.dog and the estimates it generates.</p>
+        </div>
+        <button data-testid="scoopit-pricing-save-btn" onClick={save} className="px-5 py-2.5 rounded-md font-bold inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"><Save size={16} /> Save changes</button>
+      </div>
+      <section className="rounded-xl border border-firefox-deep/10 bg-white p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+        {SCOOPIT_FIELDS.map((f) => (
+          <div key={f.key}>
+            <label className="text-xs font-semibold uppercase tracking-widest text-firefox-deep/60">{f.label} ($)</label>
+            <input type="number" step="0.01" min="0" value={doc[f.key]} data-testid={`scoopit-price-${f.key}`}
+              onChange={(e) => setDoc({ ...doc, [f.key]: e.target.value })}
+              className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
+          </div>
+        ))}
+      </section>
+      <section className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-5 text-sm text-emerald-950">
+        <div className="font-bold mb-1.5">Monthly billing math (automatic)</div>
+        <p>Weekly = per-visit × 52 ÷ 12 → <span className="font-bold">${monthly(Number(doc.weekly_base) || 0, 52 / 12)}/month</span> at the current base price.</p>
+        <p>Bi-weekly = per-visit × 26 ÷ 12 → <span className="font-bold">${monthly(Number(doc.biweekly_base) || 0, 26 / 12)}/month</span> at the current base price.</p>
+        <p className="mt-1.5 text-emerald-900/70">HST (13%) is added on top when the estimate is generated.</p>
+      </section>
+    </div>
+  );
+}
 
 const MODES = [
   { id: "sqft", label: "Per-unit rate" },
@@ -16,10 +72,12 @@ const UNITS = [
 const UNIT_SHORT = Object.fromEntries(UNITS.map((u) => [u.id, u.short]));
 
 export default function PricingAdmin() {
+  const { activeTenant } = useTenant();
   const [doc, setDoc] = useState(null);
 
   useEffect(() => { api.get("/pricing/config").then((r) => setDoc(r.data)); }, []);
 
+  if (activeTenant?.id === "scoopit") return <ScoopitPricingAdmin />;
   if (!doc) return <div className="p-10 text-firefox-deep/60">Loading...</div>;
 
   const updateService = (idx, patch) => {

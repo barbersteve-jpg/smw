@@ -3059,52 +3059,93 @@ async def demo_request(body: DemoRequestIn):
     return {"ok": True, "id": doc["id"], **estimate_out}
 
 
-# Server-side mirror of the Scoop It public quote calculator (ScoopitQuote.jsx).
-SCOOPIT_PRICING = {
-    "weekly": {"base": 25.0, "per_extra_dog": 5.0, "visits_per_month": 4, "label": "Weekly dog waste removal"},
-    "biweekly": {"base": 28.0, "per_extra_dog": 5.0, "visits_per_month": 2, "label": "Bi-weekly dog waste removal"},
-    "onetime": {"base": 100.0, "per_extra_dog": 15.0, "visits_per_month": 0, "label": "One-time deep clean"},
+# Editable Scoop It quote pricing (stored in pricing_config, id="scoopit").
+# Monthly billing math: weekly = perVisit × 52/12, bi-weekly = perVisit × 26/12.
+SCOOPIT_DEFAULT_PRICING = {
+    "id": "scoopit",
+    "weekly_base": 25.0,
+    "biweekly_base": 28.0,
+    "onetime_base": 100.0,
+    "extra_dog_recurring": 5.0,
+    "extra_dog_onetime": 15.0,
+    "deodorize_addon": 10.0,
+    "takeaway_addon": 5.0,
 }
+SCOOPIT_VISITS_PER_MONTH = {"weekly": 52.0 / 12.0, "biweekly": 26.0 / 12.0, "onetime": 0.0}
+SCOOPIT_LABELS = {"weekly": "Weekly dog waste removal", "biweekly": "Bi-weekly dog waste removal", "onetime": "One-time deep clean"}
+
+
+async def get_scoopit_pricing_doc() -> Dict[str, Any]:
+    doc = await db.pricing_config.find_one({"id": "scoopit"}, {"_id": 0})
+    if not doc:
+        await db.pricing_config.insert_one(dict(SCOOPIT_DEFAULT_PRICING))
+        return dict(SCOOPIT_DEFAULT_PRICING)
+    return {**SCOOPIT_DEFAULT_PRICING, **doc}
+
+
+@api.get("/public/scoopit-pricing")
+async def get_scoopit_pricing():
+    return await get_scoopit_pricing_doc()
+
+
+@api.put("/scoopit-pricing")
+async def update_scoopit_pricing(payload: Dict[str, Any], user: dict = Depends(require_admin)):
+    editable = set(SCOOPIT_DEFAULT_PRICING) - {"id"}
+    allowed: Dict[str, float] = {}
+    for k, v in payload.items():
+        if k in editable:
+            try:
+                allowed[k] = round(float(v), 2)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail=f"'{k}' must be a number")
+            if allowed[k] < 0:
+                raise HTTPException(status_code=400, detail=f"'{k}' cannot be negative")
+    await db.pricing_config.update_one({"id": "scoopit"}, {"$set": allowed}, upsert=True)
+    return await get_scoopit_pricing_doc()
 
 
 async def _create_scoopit_public_estimate(lead: Dict[str, Any], tenant_id: str) -> Optional[Dict[str, Any]]:
     """Build a real estimate from a public Scoop It quote submission. Prices are
-    recomputed server-side so the client can never tamper with them."""
+    recomputed server-side (from the editable pricing config) so the client can
+    never tamper with them."""
     freq = (lead.get("frequency") or "").strip().lower()
-    p = SCOOPIT_PRICING.get(freq)
-    if not p:
+    if freq not in SCOOPIT_VISITS_PER_MONTH:
         return None
     owner_id = await _resolve_owner_for_tenant(tenant_id)
     if not owner_id:
         return None
+    cfg = await get_scoopit_pricing_doc()
+    base = {"weekly": cfg["weekly_base"], "biweekly": cfg["biweekly_base"], "onetime": cfg["onetime_base"]}[freq]
+    per_extra = cfg["extra_dog_onetime"] if freq == "onetime" else cfg["extra_dog_recurring"]
     dogs = max(1, int(lead.get("dogs") or 1))
-    monthly = (lead.get("billing_preference") or "") == "monthly" and p["visits_per_month"] > 0
-    qty = float(p["visits_per_month"]) if monthly else 1.0
+    visits_pm = SCOOPIT_VISITS_PER_MONTH[freq]
+    monthly = (lead.get("billing_preference") or "") == "monthly" and visits_pm > 0
+    qty = round(visits_pm, 4) if monthly else 1.0
     unit = "visit" if freq != "onetime" else "deep clean"
     dog_label = f"{dogs} dog{'s' if dogs > 1 else ''}"
     line_items = [{
-        "name": f"{p['label']} — {dog_label}",
-        "description": f"{int(qty)} visits/month" if monthly else f"per {unit}",
+        "name": f"{SCOOPIT_LABELS[freq]} — {dog_label}",
+        "description": f"≈{visits_pm:.1f} visits/month" if monthly else f"per {unit}",
         "type": "service",
         "qty": qty,
-        "price": round(p["base"] + p["per_extra_dog"] * (dogs - 1), 2),
+        "price": round(base + per_extra * (dogs - 1), 2),
         "discount_amount": 0.0,
         "tax_percent": 13.0,
     }]
     if lead.get("deodorize"):
         line_items.append({
             "name": "Deodorizing treatment", "description": "Pet-safe, eco-friendly",
-            "type": "service", "qty": qty, "price": 10.0, "discount_amount": 0.0, "tax_percent": 13.0,
+            "type": "service", "qty": qty, "price": float(cfg["deodorize_addon"]), "discount_amount": 0.0, "tax_percent": 13.0,
         })
     if lead.get("take_away"):
         line_items.append({
             "name": "Waste haul-away", "description": "We bag it and take it with us",
-            "type": "service", "qty": qty, "price": 5.0, "discount_amount": 0.0, "tax_percent": 13.0,
+            "type": "service", "qty": qty, "price": float(cfg["takeaway_addon"]), "discount_amount": 0.0, "tax_percent": 13.0,
         })
     body = EstimateIn(
         customer_id=lead.get("customer_id") or "",
         customer_name=lead.get("name") or "",
-        job_name=f"{p['label']} — {dog_label}",
+        job_name=f"{SCOOPIT_LABELS[freq]} — {dog_label}",
         service_address_key="billing",
         status="sent",
         line_items=line_items,
