@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { BIZ } from "@/constants/business";
 import BrandMark from "@/components/BrandMark";
 import AddressAutocomplete from "@/components/AddressAutocomplete";
+import { getAnalyticsSessionId, trackEvent } from "@/lib/analytics";
 
 const ICONS = { home: Home, droplets: Droplets, sparkles: Sparkles, square: Square, wind: Wind, trees: Trees, fence: Shrub };
 
@@ -85,6 +86,7 @@ export default function Quote() {
   const [result, setResult] = useState(null);
 
   useEffect(() => { api.get("/pricing/config").then((r) => setPricing(r.data)); }, []);
+  useEffect(() => { trackEvent("quote_started", { kind: "web" }); }, []);
 
   const enabledServices = pricing?.services || [];
   const toggleService = (key) => setServices((s) => s.includes(key) ? s.filter((k) => k !== key) : [...s, key]);
@@ -207,8 +209,10 @@ export default function Quote() {
       if (kind === "residential") {
         const { data } = await api.post("/public/quote/residential", {
           services, measurements, bundle_key: bundleKey, referral_slug: referralSlug, ...contact,
+          analytics_session_id: getAnalyticsSessionId(),
         });
         setResult({ kind, ...data });
+        trackEvent("quote_submitted", { kind: "residential", total: data.total });
       } else {
         // Map commercial measurements to numeric ints; concat "Other" notes into the notes field
         const meas = {};
@@ -232,9 +236,11 @@ export default function Quote() {
           street_address: contact.street_address, city: contact.city, postal_code: contact.postal_code,
           notes: combinedNotes,
           referral_slug: referralSlug,
+          analytics_session_id: getAnalyticsSessionId(),
         };
         const { data } = await api.post("/public/quote/commercial", payload);
         setResult({ kind, ...data });
+        trackEvent("quote_submitted", { kind: "commercial" });
       }
       setStep(4);
       toast.success("Quote request submitted!");

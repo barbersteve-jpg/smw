@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { CheckCircle2, PawPrint, ArrowLeft } from "lucide-react";
 import { SITES } from "@/lib/site";
+import { getAnalyticsSessionId, trackEvent } from "@/lib/analytics";
 
 const SITE = SITES.scoopit;
 
@@ -44,6 +45,8 @@ export default function ScoopitQuote() {
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
 
+  useEffect(() => { trackEvent("quote_started", { kind: "scoopit" }); }, []);
+
   const estimate = useMemo(() => computePrice({ dogs, frequency, deodorize, takeAway }), [dogs, frequency, deodorize, takeAway]);
   const isRecurring = frequency !== "onetime";
   // Force per_visit billing on one-time service (no monthly possible).
@@ -70,8 +73,10 @@ export default function ScoopitQuote() {
         frequency,
         deodorize,
         billing_preference: effectiveBilling,
+        analytics_session_id: getAnalyticsSessionId(),
       });
       setDone(true);
+      trackEvent("quote_submitted", { kind: "scoopit" });
     } catch (e) {
       toast.error(formatApiError(e.response?.data?.detail) || "Submission failed. Please call us at " + SITE.phone);
     } finally {

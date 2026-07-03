@@ -2768,6 +2768,8 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     lead_doc["tenant_id"] = DEFAULT_TENANT_ID  # public marketing site is SMW-only
+    if req.analytics_session_id:
+        lead_doc["analytics_session_id"] = req.analytics_session_id
 
     # Ensure a Customer record exists and link it to the lead so every public
     # quote produces a CRM-ready profile from the moment of submission.
@@ -2897,6 +2899,8 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     lead_doc["tenant_id"] = DEFAULT_TENANT_ID  # public marketing site is SMW-only
+    if req.analytics_session_id:
+        lead_doc["analytics_session_id"] = req.analytics_session_id
     lead_doc["customer_id"] = await ensure_customer_for_lead(
         customer_id="",
         name=lead_doc["name"],
@@ -3111,6 +3115,9 @@ async def demo_request(body: DemoRequestIn):
 
     # Ensure a Customer record exists and link it to the lead so every public
     # Scoop It quote produces a CRM-ready profile immediately.
+    if doc.get("analytics_session_id"):
+        # keep only the string, defensively
+        doc["analytics_session_id"] = str(doc["analytics_session_id"])
     full_name = (doc.get("name") or f"{doc.get('first_name','')} {doc.get('last_name','')}").strip() or ""
     doc["customer_id"] = await ensure_customer_for_lead(
         customer_id=doc.get("customer_id") or "",
@@ -3170,12 +3177,14 @@ from routes.staff import router as staff_router
 from routes.partners import router as partners_router
 from routes.tech import router as tech_router
 from routes.phone_quote import router as phone_quote_router
+from routes.analytics import router as analytics_router
 api.include_router(auth_router)
 api.include_router(items_router)
 api.include_router(staff_router)
 api.include_router(partners_router)
 api.include_router(tech_router)
 api.include_router(phone_quote_router)
+api.include_router(analytics_router)
 
 
 @api.put("/users/me/active-tenant")

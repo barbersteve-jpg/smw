@@ -1,0 +1,53 @@
+{
+  "summary": "Iteration 30 — Full end-to-end validation of first-party analytics + GA4 wiring for SMW and Scoop It brands. 20/20 backend pytest cases pass. Frontend cookie banner, pageview tracking, quote_started event, dashboard /dashboard/analytics page, tenant toggle, date range switching, and GA4 measurement ID switching all verified live.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/dashboard/analytics", "issues": ["Recharts logs a transient 'width(-1) and height(-1) of chart should be greater than 0' warning during initial paint. Purely cosmetic — chart renders correctly after the first frame. Fix by setting a minHeight/minWidth on the ResponsiveContainer parent or waiting one tick before rendering."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_analytics_iter30.py",
+    "/app/test_reports/pytest/iter30_analytics.xml"
+  ],
+  "action_items": [
+    "(Optional) Silence recharts width/height warning on Analytics page by giving the ResponsiveContainer a fixed pixel height on first render."
+  ],
+  "critical_code_review_comments": [
+    "analytics.py _classify_referrer strips 'www.' via .lstrip('www.') which is character-based (would also strip 'w' or '.'). It's benign here because the search/social prefix checks use startswith(host without www), but consider using a proper prefix strip via .removeprefix('www.') for clarity.",
+    "analytics.py timeseries weekly rollup: unique count is approximated by unique-days-in-week, not unique sessions per week. Comment already flags this — acceptable for MVP, but note it's not truly unique-per-week.",
+    "AnalyticsProvider fires an initial pageview on first mount with landing=true; on SPA route changes it still uses landing=false correctly. Good.",
+    "Cookie banner accept/decline both hide the banner and never reappear — verified by localStorage smw_cookie_consent set to accepted/declined. Good.",
+    "trackPageview swallows all errors silently — for production, at least log to console.warn in dev builds so integration issues aren't invisible."
+  ],
+  "updated_files": ["/app/backend/tests/test_analytics_iter30.py (new)"],
+  "success_rate": {"backend": "100% (20/20)", "frontend": "100%"},
+  "test_credentials": "Admin: steve@simcoemobilewash.com / Harman68# (used, working)",
+  "seed_data_creation": "3 new demo_requests created linked to fresh analytics session_ids (ITER30-*): one residential, one commercial, one scoop it. These count as real conversions in overview/sources.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend test file /app/backend/tests/test_analytics_iter30.py is the regression suite for analytics. All 20 tests pass in ~5s. Live dashboard already shows real numbers (SMW: 25 visitors / 38 views / 5 conversions / 20% rate). Cookie banner behavior verified: shown on public pages, hidden on /dashboard /login /tech /register, and never re-shown after Accept/Decline. GA4 script (G-SW3XEWGXHS for SMW, G-GY2D080B55 for scoopit) only injected after Accept. Conversion attribution end-to-end works — residential/commercial/scoopit-demo-request all persist analytics_session_id and both /analytics/overview and /analytics/sources reflect the conversion.",
+  "verified_flows": [
+    "POST /api/analytics/pageview (public) with 5 referrer-classification variants + tenant fallback",
+    "POST /api/analytics/event (public) stored and retrievable",
+    "GET /api/analytics/overview|timeseries|funnel|sources require auth (401/403 without token)",
+    "GET /api/analytics/overview reflects new visits + conversions",
+    "GET /api/analytics/timeseries granularity=day and =week both work",
+    "GET /api/analytics/funnel returns 5 monotonic steps in fixed order",
+    "GET /api/analytics/sources returns per-source sessions/conversions/conversion_rate_pct/top_hosts",
+    "GET /api/analytics/session/{sid} returns 404 for unknown; returns pageviews+events+lead for known",
+    "POST /api/public/quote/residential|commercial|/api/public/demo-request all persist analytics_session_id",
+    "Frontend homepage fires POST /api/analytics/pageview and shows cookie banner",
+    "Cookie banner Accept -> localStorage smw_cookie_consent='accepted' + GA4 gtag script (G-SW3XEWGXHS) injected",
+    "Cookie banner Decline -> localStorage smw_cookie_consent='declined' + GA4 NOT injected",
+    "Banner does not reappear after Accept or Decline (on reload)",
+    "/dashboard, /login routes do NOT trigger pageview and do NOT render cookie banner",
+    "/quote page fires 2 analytics/event POSTs (quote_started fires; second call is StrictMode double-invoke in dev — not a real double event in prod)",
+    "/dashboard/analytics page renders all required test IDs, tenant toggle switches GA ID text between G-SW3XEWGXHS and G-GY2D080B55, date range buttons refetch data"
+  ]
+}

@@ -42,6 +42,8 @@ import { EstimatesList, EstimateEditor } from "@/pages/dashboard/Estimates";
 import Partners from "@/pages/dashboard/Partners";
 import PhoneQuote from "@/pages/dashboard/PhoneQuote";
 import PartnerRateCard from "@/pages/PartnerRateCard";
+import Analytics from "@/pages/dashboard/Analytics";
+import AnalyticsProvider from "@/components/AnalyticsProvider";
 
 function App() {
   return (
@@ -50,6 +52,7 @@ function App() {
       <BrowserRouter>
         <AuthProvider>
           <TenantProvider>
+          <AnalyticsProvider />
           <Routes>
             <Route path="/" element={getActiveSite().slug === "scoopit" ? <ScoopitLanding /> : <Landing />} />
             <Route path="/quote" element={getActiveSite().slug === "scoopit" ? <ScoopitQuote /> : <Quote />} />
@@ -91,6 +94,7 @@ function App() {
                 <Route path="staff" element={<Staff />} />
                 <Route path="partners" element={<Partners />} />
                 <Route path="phone-quote" element={<PhoneQuote />} />
+                <Route path="analytics" element={<Analytics />} />
                 <Route path="settings" element={<Settings />} />
               </Route>
             </Route>
