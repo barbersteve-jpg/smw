@@ -77,7 +77,7 @@ export default function PricingAdmin() {
 
   useEffect(() => { api.get("/pricing/config").then((r) => setDoc(r.data)); }, []);
 
-  if (activeTenant?.id === "scoopit") return <ScoopitPricingAdmin />;
+  if (activeTenant?.id === "scoopit" || activeTenant?.slug === "scoopit") return <ScoopitPricingAdmin />;
   if (!doc) return <div className="p-10 text-firefox-deep/60">Loading...</div>;
 
   const updateService = (idx, patch) => {
