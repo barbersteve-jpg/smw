@@ -27,7 +27,7 @@ def _email_signature(tenant_id: str = "smw") -> str:
         if hst_value else ""
     )
     return f"""
-    <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:28px;border-top:1px solid #E5E7EB;padding-top:18px;width:100%;font-family:-apple-system,Segoe UI,Arial,sans-serif">
+    <table role="presentation" data-smw-signature="1" cellpadding="0" cellspacing="0" style="margin-top:28px;border-top:1px solid #E5E7EB;padding-top:18px;width:100%;font-family:-apple-system,Segoe UI,Arial,sans-serif">
       <tr>
         <td valign="middle" style="width:72px;padding-right:14px">
           <img src="{logo}" alt="{name}" width="60" height="60" style="display:block;border-radius:10px">
@@ -66,7 +66,9 @@ def _with_signature(html_body: str) -> str:
         return _email_signature()
     if "data-smw-signature" in html_body:
         return html_body
-    sig = _email_signature().replace("<table ", "<table data-smw-signature=\"1\" ", 1)
+    sig = _email_signature()
+    if "data-smw-signature" not in sig:
+        sig = sig.replace("<table ", "<table data-smw-signature=\"1\" ", 1)
     if "</body>" in html_body:
         return html_body.replace("</body>", sig + "</body>", 1)
     return html_body + sig
