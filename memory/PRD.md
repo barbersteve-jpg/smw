@@ -1,6 +1,14 @@
 # Simcoe Mobile Wash — Product Notes
 
-## Latest changes (2026-07-03 — Phone Quote address auto-fill fix)
+## Latest changes (2026-07-03 — Website analytics: GA4 + built-in tracker)
+- **New**: Cookie-consent-gated GA4 for both brands (SMW `G-SW3XEWGXHS`, Scoop It `G-GY2D080B55`) + a first-party analytics stack (`pageviews`, `analytics_events` collections) that runs regardless of consent (aggregate, no PII).
+- **New**: Public endpoints `POST /api/analytics/pageview`, `POST /api/analytics/event`. Admin endpoints `GET /api/analytics/{overview,timeseries,funnel,sources,session/:sid}` — tenant scoped by slug (`smw`|`scoopit`).
+- **Conversion attribution**: `analytics_session_id` added to `ResidentialQuoteIn`, `CommercialQuoteIn`, `DemoRequestIn`; stamped on the lead so `/analytics/sources` shows per-source conversion rate ("Organic Search: 50%") and single sessions can be replayed via `/analytics/session/{sid}`.
+- **New page**: `/dashboard/analytics` — KPI cards, daily/weekly area chart, top landing pages, source list with top referrer hosts, and a 5-step conversion funnel (visited → quote page → started → submitted → approved). Tenant toggle + 7d/30d/90d date range. All wired with `data-testid`s.
+- **Cookie banner** (`CookieBanner.jsx`) shows only on public routes, never on `/dashboard`, `/tech`, `/login`, `/register`. Accept injects the GA4 script; Decline blocks it. Choice persists in localStorage.
+- **Verified iter 30**: 20/20 backend pytests + all frontend flows PASS.
+
+## Previous changes (2026-07-03 — Phone Quote address auto-fill fix)
 - **Bug fixed**: Phone Quote (`/dashboard/phone-quote`) — selecting an address from the Google Places dropdown was not auto-filling the City / Postal Code fields, and could wipe previously-typed contact fields.
 - **Root cause**: `AddressAutocomplete` registers `gmp-select` + `input` listeners inside a one-time `useEffect(() => {}, [])`, so it captured stale `onSelect`/`onChange` closures over the initial `contact` object. Every subsequent selection called `setContact({...contact, ...})` with stale `contact` data.
 - **Fix**: In `PhoneQuote.jsx` `ContactFields`, switched to functional updater form `setContact(prev => ({ ...prev, street_address, city, postal_code }))` on both `onSelect` and `onChange`, and on the City / Postal input handlers. The stale closure no longer matters because `prev` is always the latest state.

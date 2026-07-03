@@ -46,7 +46,9 @@ _OWN_HOSTS = ("simcoemobilewash.com", "scoopit.dog", "preview.emergentagent.com"
 
 def _classify_referrer(referrer_host: str, utm_source: str, utm_medium: str) -> str:
     """Turn a referrer host + UTM into a coarse channel label."""
-    host = (referrer_host or "").lower().lstrip("www.")
+    host = (referrer_host or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
     src = (utm_source or "").lower()
     med = (utm_medium or "").lower()
     if med in ("cpc", "ppc", "paid", "paidsearch") or src in ("google_ads", "adwords"):
