@@ -136,6 +136,12 @@ class EstimateIn(BaseModel):
     markup_percent: float = 0.0
     notes: Optional[str] = ""
     tiers: Optional[List[EstimateTier]] = None  # if set, public page renders picker
+    # Promo code snapshot (populated when admin applies a code in the editor).
+    # `discount_code_amount` is frozen at time of application so later edits
+    # to the code definition don't retroactively change the estimate/invoice.
+    discount_code: Optional[str] = ""
+    discount_code_type: Optional[str] = ""     # "percent" | "amount"
+    discount_code_value: Optional[float] = 0.0
 
 
 class EstimateApproveIn(BaseModel):

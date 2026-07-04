@@ -1541,7 +1541,8 @@ async def _next_work_order_no(tenant_id: str = DEFAULT_TENANT_ID) -> str:
     return f"WO-{n}"
 
 
-def _compute_estimate_totals(line_items: List[Dict[str, Any]], adjustment: float, markup_percent: float) -> Dict[str, float]:
+def _compute_estimate_totals(line_items: List[Dict[str, Any]], adjustment: float, markup_percent: float,
+                             discount_code_type: str = "", discount_code_value: float = 0.0) -> Dict[str, float]:
     subtotal_pre_tax = 0.0
     tax_total = 0.0
     for li in line_items or []:
@@ -1556,12 +1557,23 @@ def _compute_estimate_totals(line_items: List[Dict[str, Any]], adjustment: float
         subtotal_pre_tax += line_pre_tax
         tax_total += line_tax
     markup_amount = round(subtotal_pre_tax * float(markup_percent or 0) / 100.0, 2)
-    subtotal = round(subtotal_pre_tax + markup_amount, 2)
+    subtotal_before_discount = round(subtotal_pre_tax + markup_amount, 2)
+    # Promo code discount applies to the pre-tax subtotal AFTER markup so admins
+    # get their markup while still honouring the promo.
+    from routes.discount_codes import compute_discount_amount
+    discount_code_amount = compute_discount_amount(
+        subtotal_before_discount, (discount_code_type or "").lower(), float(discount_code_value or 0),
+    )
+    subtotal = round(subtotal_before_discount - discount_code_amount, 2)
+    # Recompute tax on the discounted subtotal proportionally when a code is applied.
+    if discount_code_amount > 0 and subtotal_before_discount > 0:
+        tax_total = round(tax_total * (subtotal / subtotal_before_discount), 2)
     grand_total = round(subtotal + tax_total + float(adjustment or 0), 2)
     return {
         "subtotal": subtotal,
         "tax_total": round(tax_total, 2),
         "markup_amount": markup_amount,
+        "discount_code_amount": discount_code_amount,
         "grand_total": grand_total,
     }
 
@@ -2000,25 +2012,21 @@ async def approve_public_estimate(eid: str, body: EstimateApproveIn, background:
     }
     if tiers and isinstance(sel_idx, int) and 0 <= sel_idx < len(tiers):
         tier = tiers[sel_idx]
-        tier_items = list(tier.get("line_items") or [])
-        # Recompute totals on the server (never trust client math)
-        subtotal = sum(
-            float(li.get("qty") or 1) * float(li.get("price") or 0) - float(li.get("discount_amount") or 0)
-            for li in tier_items
+        tier_items = [{**li} for li in (tier.get("line_items") or [])]
+        # Recompute totals on the server (never trust client math). Reuse the
+        # shared helper so any promo code on the estimate is applied here too.
+        totals = _compute_estimate_totals(
+            tier_items,
+            float(est.get("adjustment") or 0),
+            float(est.get("markup_percent") or 0),
+            (est.get("discount_code_type") or ""),
+            float(est.get("discount_code_value") or 0),
         )
-        markup_pct = float(est.get("markup_percent") or 0)
-        adjustment = float(est.get("adjustment") or 0)
-        tax_subtotal = sum(
-            ((float(li.get("qty") or 1) * float(li.get("price") or 0) - float(li.get("discount_amount") or 0)) * float(li.get("tax_percent") or 0) / 100.0)
-            for li in tier_items
-        )
-        grand_total = round(subtotal * (1 + markup_pct / 100.0) + adjustment + tax_subtotal, 2)
         update_set.update({
             "line_items": tier_items,
-            "subtotal": round(subtotal, 2),
-            "grand_total": grand_total,
             "selected_tier_index": sel_idx,
             "selected_tier_label": tier.get("label") or "",
+            **totals,
         })
     elif tiers and sel_idx is None:
         raise HTTPException(status_code=400, detail="Please select an option before approving.")
@@ -2087,6 +2095,11 @@ async def convert_estimate_to_invoice(eid: str, background: BackgroundTasks, use
         "due_date": None,
         "notes": f"Converted from estimate {est.get('estimate_no','')}",
         "created_at": datetime.now(timezone.utc).isoformat(),
+        # Carry promo code snapshot so the invoice PDF/email/UI can render it
+        "discount_code": est.get("discount_code") or "",
+        "discount_code_type": est.get("discount_code_type") or "",
+        "discount_code_value": float(est.get("discount_code_value") or 0),
+        "discount_code_amount": float(est.get("discount_code_amount") or 0),
     }
     # If a work order was created off this estimate, link it so the invoice PDF
     # surfaces the WO# cross-reference automatically.
@@ -2098,6 +2111,13 @@ async def convert_estimate_to_invoice(eid: str, background: BackgroundTasks, use
         invoice["job_id"] = linked_job["id"]
     await db.invoices.insert_one(invoice)
     invoice.pop("_id", None)
+    # Bump discount code usage counter now that a real conversion happened
+    if invoice.get("discount_code"):
+        try:
+            from routes.discount_codes import bump_code_usage
+            await bump_code_usage(user["id"], tid, invoice["discount_code"])
+        except Exception:
+            pass  # best-effort; never block the conversion
     # Stamp linkage + flip estimate to 'converted'
     await db.estimates.update_one(
         {"id": eid},
@@ -3180,6 +3200,7 @@ from routes.partners import router as partners_router
 from routes.tech import router as tech_router
 from routes.phone_quote import router as phone_quote_router
 from routes.analytics import router as analytics_router
+from routes.discount_codes import router as discount_codes_router
 api.include_router(auth_router)
 api.include_router(items_router)
 api.include_router(staff_router)
@@ -3187,6 +3208,7 @@ api.include_router(partners_router)
 api.include_router(tech_router)
 api.include_router(phone_quote_router)
 api.include_router(analytics_router)
+api.include_router(discount_codes_router)
 
 
 @api.put("/users/me/active-tenant")

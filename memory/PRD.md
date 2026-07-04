@@ -1,6 +1,16 @@
 # Simcoe Mobile Wash — Product Notes
 
-## Latest changes (2026-07-03 — UTM share links per city)
+## Latest changes (2026-07-04 — Discount code system)
+- **New collection `discount_codes`** (tenant-scoped) with fields: `code` (uppercase, unique per tenant), `discount_type` (percent|amount), `discount_value`, `expiry_date`, `max_uses`, `used_count`, `active`.
+- **New router `/api/discount-codes`**: `GET`, `POST`, `PUT`, `DELETE`, plus `POST /validate` returning `{valid, reason}` for `unknown`/`expired`/`inactive`/`maxed`/`invalid`.
+- **Estimates**: accept `discount_code`/`discount_code_type`/`discount_code_value`; `_compute_estimate_totals()` applies the discount to the pre-tax subtotal (after markup, before tax), prorates tax on the discounted subtotal, and stores a frozen `discount_code_amount` so later code edits never mutate historical estimates.
+- **Convert-to-invoice**: promo snapshot travels through to the invoice; `used_count` is bumped on the code.
+- **PDFs**: both Estimate and Invoice PDFs now include a `Promo <CODE> (10% off)  -$XX.XX` line above the grand total.
+- **Frontend**: New admin page `/dashboard/discount-codes` (list + editor). New inline "Promo code" input in the Estimate editor totals sidebar with Apply/Remove buttons. Applied code shows a chip with reason detail and live-updated dollar reduction.
+- **Nav**: Promo Codes added under Share Links in the sidebar.
+- **Verified**: 9/9 pytest pass — `compute_discount_amount` math (percent/amount/clamps), `_compute_estimate_totals` proration, POST /discount-codes shape validation, duplicate rejection, full validate lifecycle (unknown/expired/inactive).
+
+## Previous changes (2026-07-03 — UTM share links per city)
 - **New page**: `/dashboard/share-links` — pick a landing page (any SMW city, any Scoop It city, or Homepage) and get 11 pre-built UTM-tagged URLs ready to paste into Google Business posts, Facebook / Instagram / Google Ads / Meta Ads, email signature / newsletter, yard signs, truck wraps, and print flyers. Plus a "Custom channel" builder.
 - **Campaign name auto-default**: `{brand}_{city}_{yyyy_mm}` (editable). Optional `utm_content` field for A/B-testing (`hero_cta`, `post_1`, etc.).
 - **QR codes**: One-click QR modal for offline media (yard signs, truck wraps) with SVG download.

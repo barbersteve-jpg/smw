@@ -220,15 +220,27 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
     story.append(items_t)
     story.append(Spacer(1, 12))
 
-    # ---- Amount due ----
+    # ---- Amount due (with optional promo code line above the total) ----
     amt_due = float(inv.get("amount") or 0)
-    totals_t = Table([[
+    rows = []
+    if float(inv.get("discount_code_amount") or 0):
+        code_label = str(inv.get("discount_code") or "").upper()
+        code_type = (inv.get("discount_code_type") or "").lower()
+        code_value = float(inv.get("discount_code_value") or 0)
+        detail = f"{code_value:.0f}% off" if code_type == "percent" else f"${code_value:.2f} off"
+        rows.append([
+            Paragraph(f"Promo <b>{code_label}</b> ({detail})", ParagraphStyle("pc", parent=value, textColor=MUTED, alignment=2)),
+            Paragraph(f"-{_money(inv.get('discount_code_amount'))}", ParagraphStyle("pcv", parent=value, textColor=colors.HexColor('#0EA5E9'), alignment=2)),
+        ])
+    rows.append([
         Paragraph("Amount due" + (" (paid)" if (inv.get("status") or "").lower() == "paid" else ""), grand_label),
         Paragraph(_money(amt_due) + f" <font size=10 color='#6B7280'>{(inv.get('currency') or 'CAD').upper()}</font>", big_total),
-    ]], colWidths=[5.2 * inch, 2.0 * inch], hAlign="RIGHT")
+    ])
+    totals_t = Table(rows, colWidths=[5.2 * inch, 2.0 * inch], hAlign="RIGHT")
     totals_t.setStyle(TableStyle([
-        ("LINEABOVE", (0, 0), (-1, 0), 1.2, NAVY),
-        ("TOPPADDING", (0, 0), (-1, 0), 10),
+        ("LINEABOVE", (0, -1), (-1, -1), 1.2, NAVY),
+        ("TOPPADDING", (0, -1), (-1, -1), 10),
+        ("BOTTOMPADDING", (0, 0), (-1, -2), 3),
     ]))
     story.append(totals_t)
     story.append(Spacer(1, 18))

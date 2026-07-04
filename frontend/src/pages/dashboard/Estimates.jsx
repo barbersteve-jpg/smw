@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Plus, Trash2, Pencil, FileDown, Send, ArrowLeft, ExternalLink, MapPin, KeyRound, Repeat } from "lucide-react";
-import { toast } from "sonner";
-import { useBulkSelection } from "@/hooks/useBulkSelection";
+import { toast } from "sonner";import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 import ViewActivity from "@/components/ViewActivity";
 
@@ -190,6 +189,7 @@ export function EstimateEditor() {
     line_items: [{ ...EMPTY_LI }],
     adjustment: 0, markup_percent: 0, notes: "",
     tiers: null,
+    discount_code: "", discount_code_type: "", discount_code_value: 0,
   });
   const [saved, setSaved] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -218,6 +218,9 @@ export function EstimateEditor() {
       markup_percent: data.markup_percent || 0,
       notes: data.notes || "",
       tiers: data.tiers || null,
+      discount_code: data.discount_code || "",
+      discount_code_type: data.discount_code_type || "",
+      discount_code_value: data.discount_code_value || 0,
     });
   }, [id, isNew]);
   useEffect(() => { loadEst(); }, [loadEst]);
@@ -266,9 +269,17 @@ export function EstimateEditor() {
       tax += sub * (parseFloat(li.tax_percent) || 0) / 100;
     });
     const markup = preTax * (parseFloat(form.markup_percent) || 0) / 100;
-    const subtotal = preTax + markup;
-    const grand = subtotal + tax + (parseFloat(form.adjustment) || 0);
-    return { subtotal, tax, markup, grand };
+    const subtotalBeforeCode = preTax + markup;
+    let codeDiscount = 0;
+    const cv = Number(form.discount_code_value) || 0;
+    if (form.discount_code && cv > 0) {
+      codeDiscount = form.discount_code_type === "percent" ? subtotalBeforeCode * (cv / 100) : cv;
+      codeDiscount = Math.max(0, Math.min(codeDiscount, subtotalBeforeCode));
+    }
+    const subtotal = subtotalBeforeCode - codeDiscount;
+    const taxOnDiscounted = subtotalBeforeCode > 0 ? tax * (subtotal / subtotalBeforeCode) : 0;
+    const grand = subtotal + taxOnDiscounted + (parseFloat(form.adjustment) || 0);
+    return { subtotal, tax: taxOnDiscounted, markup, codeDiscount, grand };
   }, [form]);
 
   const updLi = (idx, next) => setForm((s) => ({ ...s, line_items: s.line_items.map((li, i) => i === idx ? next : li) }));
@@ -448,6 +459,7 @@ export function EstimateEditor() {
               <span className="text-firefox-deep/65">Markup %</span>
               <input type="number" step="0.01" value={form.markup_percent} onChange={(e) => setForm((s) => ({ ...s, markup_percent: e.target.value }))} className="w-28 px-2 py-1.5 rounded border border-firefox-deep/15 text-right text-sm" data-testid="estimate-markup" />
             </div>
+            <PromoCodeRow form={form} setForm={setForm} totals={totals} />
             <div className="flex justify-between"><span className="text-firefox-deep/65">Tax</span><span className="font-semibold">${totals.tax.toFixed(2)}</span></div>
             <div className="flex justify-between pt-2 mt-2 border-t border-firefox-deep/15">
               <span className="font-display font-bold text-firefox-deep">Grand Total ($)</span>
@@ -484,6 +496,66 @@ export function EstimateEditor() {
 }
 
 export default function Estimates() { return <EstimatesList />; }
+
+
+/** Compact promo-code input embedded in the totals sidebar. Validates against
+ *  the server on Apply and snapshots (code, type, value) into the form so the
+ *  frozen amount travels through to the invoice on convert. */
+function PromoCodeRow({ form, setForm, totals }) {
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const applied = !!form.discount_code;
+  const apply = async () => {
+    const raw = (input || "").trim().toUpperCase();
+    if (!raw) return;
+    setBusy(true);
+    try {
+      const { data } = await api.post("/discount-codes/validate", { code: raw });
+      if (!data.valid) {
+        const reasons = { unknown: "Code not found", expired: "This code has expired", inactive: "Code is inactive", maxed: "This code has reached its usage limit", invalid: "Invalid code format" };
+        toast.error(reasons[data.reason] || "Code cannot be applied");
+        return;
+      }
+      setForm((s) => ({ ...s, discount_code: data.code, discount_code_type: data.discount_type, discount_code_value: data.discount_value }));
+      toast.success(`Promo ${data.code} applied — ${data.discount_type === "percent" ? `${data.discount_value}% off` : `$${Number(data.discount_value).toFixed(2)} off`}`);
+      setInput("");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not validate code");
+    } finally { setBusy(false); }
+  };
+  const clear = () => setForm((s) => ({ ...s, discount_code: "", discount_code_type: "", discount_code_value: 0 }));
+
+  if (applied) {
+    const detail = form.discount_code_type === "percent"
+      ? `${Number(form.discount_code_value).toFixed(0)}% off`
+      : `$${Number(form.discount_code_value).toFixed(2)} off`;
+    return (
+      <div className="flex justify-between items-center gap-3 py-1" data-testid="estimate-promo-applied">
+        <span className="text-firefox-deep/65 inline-flex items-center gap-2">
+          Promo <span className="font-mono font-bold text-firefox-deep bg-firefox-orange/10 text-firefox-orange px-1.5 py-0.5 rounded">{form.discount_code}</span>
+          <span className="text-xs text-firefox-deep/55">({detail})</span>
+          <button type="button" onClick={clear} data-testid="estimate-promo-clear" className="text-xs text-red-500 hover:text-red-700 ml-1">Remove</button>
+        </span>
+        <span className="font-semibold text-sky-600">-${(totals.codeDiscount || 0).toFixed(2)}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="flex justify-between items-center gap-3">
+      <span className="text-firefox-deep/65">Promo code</span>
+      <div className="flex items-center gap-1">
+        <input value={input} onChange={(e) => setInput(e.target.value.toUpperCase().replace(/\s+/g, ""))}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } }}
+          placeholder="SPRING10"
+          data-testid="estimate-promo-input"
+          className="w-28 px-2 py-1.5 rounded border border-firefox-deep/15 text-right text-sm font-mono" />
+        <button type="button" onClick={apply} disabled={busy || !input}
+          data-testid="estimate-promo-apply"
+          className="px-3 py-1.5 rounded text-xs font-bold bg-firefox-orange text-white disabled:opacity-40">Apply</button>
+      </div>
+    </div>
+  );
+}
 
 
 /**

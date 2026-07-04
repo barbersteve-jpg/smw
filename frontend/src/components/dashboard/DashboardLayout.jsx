@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Users, Briefcase, Receipt, CalendarDays, CreditCard, Settings, LogOut, Droplets, Inbox, Tag, HardHat, ClipboardList, Package, ScrollText, Handshake, Phone, LineChart, Share2 } from "lucide-react";
+import { LayoutDashboard, Users, Briefcase, Receipt, CalendarDays, CreditCard, Settings, LogOut, Droplets, Inbox, Tag, HardHat, ClipboardList, Package, ScrollText, Handshake, Phone, LineChart, Share2, BadgePercent } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { DASH, AUTH } from "@/constants/testIds";
 import { Toaster } from "@/components/ui/sonner";
@@ -24,6 +24,7 @@ const NAV = [
   { to: "/dashboard/partners", label: "Partners", icon: Handshake, key: "partners" },
   { to: "/dashboard/analytics", label: "Analytics", icon: LineChart, key: "analytics" },
   { to: "/dashboard/share-links", label: "Share Links", icon: Share2, key: "share-links" },
+  { to: "/dashboard/discount-codes", label: "Promo Codes", icon: BadgePercent, key: "discount-codes" },
   { to: "/dashboard/settings", label: "Settings", icon: Settings, key: "settings" },
 ];
 

@@ -250,6 +250,15 @@ def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "",
             Paragraph(f"Markup ({float(est.get('markup_percent') or 0):.1f}%)", ParagraphStyle("mu", parent=value, textColor=MUTED, alignment=2)),
             Paragraph(_money(est.get("markup_amount")), ParagraphStyle("muv", parent=value, alignment=2)),
         ])
+    if float(est.get("discount_code_amount") or 0):
+        code_label = str(est.get("discount_code") or "").upper()
+        code_type = (est.get("discount_code_type") or "").lower()
+        code_value = float(est.get("discount_code_value") or 0)
+        detail = f"{code_value:.0f}% off" if code_type == "percent" else f"${code_value:.2f} off"
+        totals_rows.append([
+            Paragraph(f"Promo <b>{code_label}</b> ({detail})", ParagraphStyle("pc", parent=value, textColor=MUTED, alignment=2)),
+            Paragraph(f"-{_money(est.get('discount_code_amount'))}", ParagraphStyle("pcv", parent=value, textColor=colors.HexColor('#0EA5E9'), alignment=2)),
+        ])
     totals_rows.append([
         Paragraph("Taxes", ParagraphStyle("tx", parent=value, textColor=MUTED, alignment=2)),
         Paragraph(_money(est.get("tax_total")), ParagraphStyle("txv", parent=value, alignment=2)),
