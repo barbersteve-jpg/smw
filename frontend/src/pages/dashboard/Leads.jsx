@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent, Handshake, PhoneCall, CalendarPlus, X } from "lucide-react";
+import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent, Handshake, PhoneCall, CalendarPlus, X, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate, Link } from "react-router-dom";
 import {
@@ -13,9 +13,18 @@ import {
 import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 
-const STATUSES = ["new", "contacted", "quoted", "booked", "lost"];
+const STATUSES = ["new", "contact_only", "contacted", "quoted", "booked", "lost"];
+const STATUS_LABEL = {
+  new: "NEW",
+  contact_only: "ABANDONED",
+  contacted: "CONTACTED",
+  quoted: "QUOTED",
+  booked: "BOOKED",
+  lost: "LOST",
+};
 const STATUS_TONE = {
   new: "bg-firefox-orange/15 text-firefox-orange",
+  contact_only: "bg-amber-500/20 text-amber-800",
   contacted: "bg-firefox-blue/15 text-firefox-blue",
   quoted: "bg-amber-500/15 text-amber-700",
   booked: "bg-emerald-500/15 text-emerald-700",
@@ -71,6 +80,14 @@ export default function Leads() {
   const visible = filter === "all" ? items : items.filter((x) => (x.status || "new") === filter);
   const sel = useBulkSelection(visible);
 
+  // Per-status counts drive the filter chip badges (so "ABANDONED · 3" screams
+  // for attention on the leads page whenever a visitor bails mid-quote).
+  const counts = items.reduce((m, x) => {
+    const s = x.status || "new";
+    m[s] = (m[s] || 0) + 1;
+    return m;
+  }, { all: items.length });
+
   return (
     <div className="p-8 max-w-7xl mx-auto">
       <div className="flex items-end justify-between mb-6 flex-wrap gap-4">
@@ -87,16 +104,32 @@ export default function Leads() {
           >
             <PhoneCall size={14} /> New phone quote
           </button>
-          {["all", ...STATUSES].map((s) => (
-            <button
-              key={s}
-              onClick={() => setFilter(s)}
-              data-testid={`leads-filter-${s}`}
-              className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition ${filter === s ? "bg-firefox-deep text-white border-firefox-deep" : "border-firefox-deep/15 text-firefox-deep/65 hover:border-firefox-orange hover:text-firefox-orange"}`}
-            >
-              {s.toUpperCase()}
-            </button>
-          ))}
+          {["all", ...STATUSES].map((s) => {
+            const label = s === "all" ? "ALL" : (STATUS_LABEL[s] || s.toUpperCase());
+            const n = counts[s] || 0;
+            const active = filter === s;
+            const isAbandoned = s === "contact_only";
+            return (
+              <button
+                key={s}
+                onClick={() => setFilter(s)}
+                data-testid={`leads-filter-${s}`}
+                className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition inline-flex items-center gap-1.5 ${
+                  active
+                    ? "bg-firefox-deep text-white border-firefox-deep"
+                    : isAbandoned && n > 0
+                      ? "border-amber-400 text-amber-800 bg-amber-50 hover:border-amber-500"
+                      : "border-firefox-deep/15 text-firefox-deep/65 hover:border-firefox-orange hover:text-firefox-orange"
+                }`}
+              >
+                {isAbandoned && n > 0 && <AlertTriangle size={12} />}
+                {label}
+                {n > 0 && (
+                  <span className={`inline-flex items-center justify-center min-w-[18px] px-1 h-4 rounded-full text-[10px] font-bold ${active ? "bg-white/25 text-white" : isAbandoned ? "bg-amber-500 text-white" : "bg-firefox-deep/10 text-firefox-deep/70"}`}>{n}</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -113,7 +146,7 @@ export default function Leads() {
 
       {visible.length === 0 ? (
         <div className="rounded-xl border border-dashed border-firefox-deep/20 bg-white p-10 text-center text-firefox-deep/55">
-          No leads {filter !== "all" ? `with status "${filter}"` : "yet"}.
+          No leads {filter !== "all" ? `with status "${(STATUS_LABEL[filter] || filter).toLowerCase()}"` : "yet"}.
         </div>
       ) : (
         <>
@@ -159,8 +192,15 @@ export default function Leads() {
                     )}
                   </div>
                 </div>
-                <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_TONE[l.status || "new"] || STATUS_TONE.new}`}>{(l.status || "new").toUpperCase()}</span>
+                <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_TONE[l.status || "new"] || STATUS_TONE.new}`}>{STATUS_LABEL[l.status || "new"] || (l.status || "new").toUpperCase()}</span>
               </div>
+
+              {l.status === "contact_only" && (
+                <div className="mt-2 flex items-center gap-2 px-3 py-2 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-900" data-testid={`lead-abandoned-hint-${l.id}`}>
+                  <AlertTriangle size={13} className="shrink-0" />
+                  <span><b>Abandoned mid-quote.</b> Visitor left before picking services — perfect follow-up opportunity.</span>
+                </div>
+              )}
 
               <div className="mt-3 space-y-1.5 text-sm">
                 <div className="flex items-center gap-2 text-firefox-deep/75"><Mail size={14} className="text-firefox-blue" /> <a className="hover:text-firefox-orange" href={`mailto:${l.email}`}>{l.email}</a></div>
