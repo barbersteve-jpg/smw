@@ -1855,6 +1855,145 @@ async def get_public_estimate_pdf(eid: str, token: str):
     )
 
 
+# ---------------------------- Public promo code application ------------
+class ApplyPublicPromoIn(BaseModel):
+    token: str
+    code: str
+
+
+@api.post("/public/estimate/{eid}/apply-promo")
+async def apply_public_promo(eid: str, body: ApplyPublicPromoIn):
+    """Customer-facing promo code apply. Validates against the estimate's own
+    tenant + owner (no auth), and if valid, snapshots the code onto the
+    estimate + recomputes totals so the customer sees the discounted grand
+    total before they hit Approve."""
+    est = await db.estimates.find_one({"id": eid})
+    if not est or est.get("public_token") != body.token:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    if (est.get("status") or "").lower() in ("approved", "converted"):
+        raise HTTPException(status_code=400, detail="This estimate is already approved and cannot be edited.")
+
+    from routes.discount_codes import _normalize_code, compute_discount_amount
+    try:
+        code = _normalize_code(body.code)
+    except HTTPException:
+        return {"valid": False, "reason": "invalid"}
+
+    doc = await db.discount_codes.find_one({
+        "owner_id": est.get("owner_id"),
+        "tenant_id": est.get("tenant_id") or DEFAULT_TENANT_ID,
+        "code": code,
+    }, {"_id": 0})
+    if not doc:
+        return {"valid": False, "reason": "unknown"}
+    if not doc.get("active", True):
+        return {"valid": False, "reason": "inactive"}
+    if doc.get("expiry_date"):
+        try:
+            from datetime import date as _date
+            if _date.fromisoformat(doc["expiry_date"]) < _date.today():
+                return {"valid": False, "reason": "expired"}
+        except Exception:
+            pass
+    if doc.get("max_uses") is not None and int(doc.get("used_count", 0)) >= int(doc["max_uses"]):
+        return {"valid": False, "reason": "maxed"}
+
+    # Recompute totals with the promo applied and persist the snapshot on the estimate.
+    line_items = [{**li} for li in est.get("line_items") or []]
+    totals = _compute_estimate_totals(
+        line_items,
+        float(est.get("adjustment") or 0),
+        float(est.get("markup_percent") or 0),
+        doc["discount_type"],
+        float(doc["discount_value"]),
+    )
+    upd = {
+        "discount_code": doc["code"],
+        "discount_code_type": doc["discount_type"],
+        "discount_code_value": float(doc["discount_value"]),
+        "discount_code_amount": totals["discount_code_amount"],
+        "subtotal": totals["subtotal"],
+        "tax_total": totals["tax_total"],
+        "markup_amount": totals["markup_amount"],
+        "grand_total": totals["grand_total"],
+        "line_items": line_items,
+    }
+    await db.estimates.update_one({"id": eid}, {"$set": upd})
+    return {"valid": True, **upd}
+
+
+@api.post("/public/estimate/{eid}/clear-promo")
+async def clear_public_promo(eid: str, body: ApplyPublicPromoIn):
+    """Let the customer remove a promo before approving (in case they mis-typed
+    or added one they didn't actually receive). Ignores the `code` field."""
+    est = await db.estimates.find_one({"id": eid})
+    if not est or est.get("public_token") != body.token:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    if (est.get("status") or "").lower() in ("approved", "converted"):
+        raise HTTPException(status_code=400, detail="Cannot edit an approved estimate")
+    line_items = [{**li} for li in est.get("line_items") or []]
+    totals = _compute_estimate_totals(
+        line_items,
+        float(est.get("adjustment") or 0),
+        float(est.get("markup_percent") or 0),
+        "", 0,
+    )
+    upd = {
+        "discount_code": "",
+        "discount_code_type": "",
+        "discount_code_value": 0.0,
+        "discount_code_amount": 0.0,
+        "subtotal": totals["subtotal"],
+        "tax_total": totals["tax_total"],
+        "grand_total": totals["grand_total"],
+        "line_items": line_items,
+    }
+    await db.estimates.update_one({"id": eid}, {"$set": upd})
+    return {"ok": True, **upd}
+
+
+class PublicValidatePromoIn(BaseModel):
+    code: str
+    tenant: Optional[str] = ""     # "smw" | "scoopit"
+
+
+@api.post("/public/promo-codes/validate")
+async def public_validate_promo(body: PublicValidatePromoIn, request: Request):
+    """Public promo validation for the /quote form. Since public marketing
+    pages have no logged-in owner, we look up by (tenant, code) and return the
+    first active/valid match. Returns the same shape as the admin validate."""
+    from routes.discount_codes import _normalize_code
+    from datetime import date as _date
+    try:
+        code = _normalize_code(body.code)
+    except HTTPException:
+        return {"valid": False, "reason": "invalid"}
+    tenant = (body.tenant or "").strip().lower()
+    if tenant not in ("smw", "scoopit"):
+        host = (request.headers.get("host") or "").lower()
+        tenant = "scoopit" if "scoopit.dog" in host else DEFAULT_TENANT_ID
+    doc = await db.discount_codes.find_one({"tenant_id": tenant, "code": code}, {"_id": 0})
+    if not doc:
+        return {"valid": False, "reason": "unknown"}
+    if not doc.get("active", True):
+        return {"valid": False, "reason": "inactive"}
+    if doc.get("expiry_date"):
+        try:
+            if _date.fromisoformat(doc["expiry_date"]) < _date.today():
+                return {"valid": False, "reason": "expired"}
+        except Exception:
+            pass
+    if doc.get("max_uses") is not None and int(doc.get("used_count", 0)) >= int(doc["max_uses"]):
+        return {"valid": False, "reason": "maxed"}
+    return {
+        "valid": True,
+        "code": doc["code"],
+        "discount_type": doc["discount_type"],
+        "discount_value": float(doc["discount_value"]),
+        "expiry_date": doc.get("expiry_date"),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Doc view tracking (estimates + invoices) — "did the customer open the link?"
 # ---------------------------------------------------------------------------
@@ -2792,6 +2931,8 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
     lead_doc["tenant_id"] = DEFAULT_TENANT_ID  # public marketing site is SMW-only
     if req.analytics_session_id:
         lead_doc["analytics_session_id"] = req.analytics_session_id
+    if req.promo_code:
+        lead_doc["promo_code"] = req.promo_code.strip().upper()
 
     # Ensure a Customer record exists and link it to the lead so every public
     # quote produces a CRM-ready profile from the moment of submission.
@@ -2923,6 +3064,8 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
     lead_doc["tenant_id"] = DEFAULT_TENANT_ID  # public marketing site is SMW-only
     if req.analytics_session_id:
         lead_doc["analytics_session_id"] = req.analytics_session_id
+    if req.promo_code:
+        lead_doc["promo_code"] = req.promo_code.strip().upper()
     lead_doc["customer_id"] = await ensure_customer_for_lead(
         customer_id="",
         name=lead_doc["name"],

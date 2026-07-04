@@ -255,6 +255,7 @@ class ResidentialQuoteIn(BaseModel):
     notes: Optional[str] = ""
     referral_slug: Optional[str] = ""
     analytics_session_id: Optional[str] = ""
+    promo_code: Optional[str] = ""
 
 
 class CommercialQuoteIn(BaseModel):
@@ -275,6 +276,7 @@ class CommercialQuoteIn(BaseModel):
     referral_slug: Optional[str] = ""
     email_ok: bool = True
     analytics_session_id: Optional[str] = ""
+    promo_code: Optional[str] = ""
 
 
 class ApproveQuoteIn(BaseModel):

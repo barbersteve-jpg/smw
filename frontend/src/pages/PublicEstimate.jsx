@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams, Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
-import { Check, Phone, Download, AlertCircle, Loader2 } from "lucide-react";
+import { Check, Phone, Download, AlertCircle, Loader2, Tag, X } from "lucide-react";
 import { BIZ } from "@/constants/business";
 import BrandMark from "@/components/BrandMark";
 import { toast } from "sonner";
@@ -178,12 +178,15 @@ export default function PublicEstimate() {
             )}
 
             {!approved && (
-              <div className="mt-8 pt-6 border-t border-firefox-deep/10 max-w-md">
-                <p className="text-sm text-firefox-deep/70 mb-3">Type your name to digitally sign and approve.</p>
-                <input value={sigName} onChange={(e) => setSigName(e.target.value)} placeholder="Your full name" className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 mb-3" data-testid="signature-name" />
-                <button onClick={approve} disabled={approving} data-testid="approve-estimate-btn" className="btn-primary px-6 py-3 rounded-md font-bold text-lg inline-flex items-center gap-2 disabled:opacity-40">
-                  {approving ? <><Loader2 className="animate-spin" size={18} /> Approving…</> : <><Check size={18} /> Approve Now</>}
-                </button>
+              <div className="mt-8 pt-6 border-t border-firefox-deep/10 max-w-md space-y-4">
+                <PublicPromoRow est={est} setEst={setEst} id={id} token={token} />
+                <div>
+                  <p className="text-sm text-firefox-deep/70 mb-3">Type your name to digitally sign and approve.</p>
+                  <input value={sigName} onChange={(e) => setSigName(e.target.value)} placeholder="Your full name" className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 mb-3" data-testid="signature-name" />
+                  <button onClick={approve} disabled={approving} data-testid="approve-estimate-btn" className="btn-primary px-6 py-3 rounded-md font-bold text-lg inline-flex items-center gap-2 disabled:opacity-40">
+                    {approving ? <><Loader2 className="animate-spin" size={18} /> Approving…</> : <><Check size={18} /> Approve Now</>}
+                  </button>
+                </div>
               </div>
             )}
             {approved && (
@@ -197,6 +200,87 @@ export default function PublicEstimate() {
           </section>
         )}
       </main>
+    </div>
+  );
+}
+
+
+/** Public promo-code input shown above the signature field on the customer-
+ *  facing estimate page. On apply, we hit `POST /public/estimate/:id/apply-promo`
+ *  which validates + recomputes totals on the server and returns the new
+ *  numbers so the total tile updates immediately. */
+function PublicPromoRow({ est, setEst, id, token }) {
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const applied = !!est?.discount_code;
+  const apply = async () => {
+    const code = (input || "").trim().toUpperCase();
+    if (!code) return;
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/public/estimate/${id}/apply-promo`, { token, code });
+      if (!data.valid) {
+        const reasons = { unknown: "This code isn't valid.", expired: "This code has expired.", inactive: "This code isn't active.", maxed: "This code is no longer available.", invalid: "Invalid code format." };
+        toast.error(reasons[data.reason] || "Code cannot be applied");
+        return;
+      }
+      setEst((s) => ({ ...s, ...data }));
+      toast.success(`Promo ${data.discount_code} applied`);
+      setInput("");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not apply code");
+    } finally { setBusy(false); }
+  };
+  const clear = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/public/estimate/${id}/clear-promo`, { token, code: "" });
+      setEst((s) => ({ ...s, ...data }));
+      toast.success("Promo removed");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not remove code");
+    } finally { setBusy(false); }
+  };
+  if (applied) {
+    const detail = est.discount_code_type === "percent"
+      ? `${Number(est.discount_code_value).toFixed(0)}% off`
+      : `$${Number(est.discount_code_value).toFixed(2)} off`;
+    return (
+      <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center gap-3" data-testid="public-promo-applied">
+        <Tag size={16} className="text-emerald-700" />
+        <div className="flex-1 min-w-0 text-sm">
+          <div className="font-bold text-emerald-800">Promo <span className="font-mono">{est.discount_code}</span> applied</div>
+          <div className="text-emerald-700/80 text-xs">{detail} · you save ${Number(est.discount_code_amount || 0).toFixed(2)}</div>
+        </div>
+        <button onClick={clear} disabled={busy} data-testid="public-promo-clear" className="text-emerald-700 hover:text-emerald-900 p-1 rounded" title="Remove">
+          <X size={14} />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <div className="text-sm text-firefox-deep/70 mb-2 inline-flex items-center gap-1.5">
+        <Tag size={14} className="text-firefox-orange" /> Have a promo code?
+      </div>
+      <div className="flex items-center gap-2">
+        <input
+          value={input}
+          onChange={(e) => setInput(e.target.value.toUpperCase().replace(/\s+/g, ""))}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } }}
+          placeholder="Enter code"
+          data-testid="public-promo-input"
+          className="flex-1 px-3 py-2 rounded-md border border-firefox-deep/15 font-mono uppercase text-sm"
+        />
+        <button
+          onClick={apply}
+          disabled={busy || !input}
+          data-testid="public-promo-apply"
+          className="btn-secondary px-4 py-2 rounded-md text-sm font-bold disabled:opacity-40"
+        >
+          {busy ? "…" : "Apply"}
+        </button>
+      </div>
     </div>
   );
 }
