@@ -866,6 +866,7 @@ async def _notify_customer_job_scheduled(
 @api.post("/jobs")
 async def create_job(body: JobIn, notify: bool = True, user: dict = Depends(get_current_user), background: BackgroundTasks = None):
     doc = body.model_dump()
+    _validate_job_lines(doc)
     customer = await db.customers.find_one({"id": doc.get("customer_id"), "owner_id": user["id"]}) if doc.get("customer_id") else None
     doc = _normalize_job_address(doc, customer)
     doc["id"] = str(uuid.uuid4())
@@ -898,6 +899,7 @@ async def update_job(job_id: str, body: JobIn, notify: bool = True, user: dict =
     if not existing:
         raise HTTPException(status_code=404, detail="Not found")
     new_data = body.model_dump()
+    _validate_job_lines(new_data)
     customer = await db.customers.find_one({"id": new_data.get("customer_id"), "owner_id": user["id"]}) if new_data.get("customer_id") else None
     new_data = _normalize_job_address(new_data, customer)
     # If recurrence/scheduled changed AND this is a parent (not a child), regenerate future children
