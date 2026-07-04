@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
-import { CheckCircle2, PawPrint, ArrowLeft } from "lucide-react";
+import { CheckCircle2, PawPrint, ArrowLeft, Lock } from "lucide-react";
 import { SITES } from "@/lib/site";
 import { getAnalyticsSessionId, trackEvent } from "@/lib/analytics";
 
@@ -132,7 +132,7 @@ export default function ScoopitQuote() {
             <PawPrint size={12} /> Instant Estimate
           </div>
           <h1 className="font-extrabold text-3xl sm:text-4xl text-emerald-950 mb-2">Get Your Free Quote</h1>
-          <p className="text-emerald-900/70">Tell us about your yard — we&apos;ll show your price instantly.</p>
+          <p className="text-emerald-900/70">Tell us about your yard — we&apos;ll send your exact price the moment you submit.</p>
         </div>
 
         {/* Stepper */}
@@ -230,16 +230,18 @@ export default function ScoopitQuote() {
             )}
 
             <div className="rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-700 text-white p-6 text-center" data-testid="scoopit-estimate-display">
-              <div className="text-xs font-bold uppercase tracking-widest opacity-80 mb-1">Your Estimate</div>
+              <div className="text-xs font-bold uppercase tracking-widest opacity-80 mb-1 inline-flex items-center gap-1.5 justify-center">
+                <Lock size={12} /> Your Estimate
+              </div>
               {effectiveBilling === "monthly" ? (
                 <>
-                  <div className="font-extrabold text-5xl mb-1">${estimate.monthly}<span className="text-2xl font-bold opacity-80">/mo</span></div>
-                  <div className="text-sm opacity-90">~{estimate.visitsPerMonth} visits/month · works out to ${estimate.perVisit}/visit</div>
+                  <div className="font-extrabold text-5xl mb-1 opacity-70">$??<span className="text-2xl font-bold opacity-80">/mo</span></div>
+                  <div className="text-sm opacity-90">~{estimate.visitsPerMonth} visits/month · unlock exact price on the next step</div>
                 </>
               ) : (
                 <>
-                  <div className="font-extrabold text-5xl mb-1">${estimate.perVisit}</div>
-                  <div className="text-sm opacity-90">{estimate.period === "/visit" ? "per visit · billed each visit" : "one-time deep clean"}</div>
+                  <div className="font-extrabold text-5xl mb-1 opacity-70">$??</div>
+                  <div className="text-sm opacity-90">{estimate.period === "/visit" ? "per visit · unlock exact price on the next step" : "one-time deep clean · unlock exact price on the next step"}</div>
                 </>
               )}
             </div>
@@ -283,16 +285,9 @@ export default function ScoopitQuote() {
               </div>
             </div>
 
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 flex items-center justify-between gap-4">
-              <div>
-                <div className="text-xs font-bold uppercase tracking-widest text-emerald-700/70">Your estimate</div>
-                {effectiveBilling === "monthly" ? (
-                  <div className="font-extrabold text-2xl text-emerald-900">${estimate.monthly}<span className="text-sm font-normal text-emerald-700/80 ml-1">/month</span></div>
-                ) : (
-                  <div className="font-extrabold text-2xl text-emerald-900">${estimate.perVisit}<span className="text-sm font-normal text-emerald-700/80 ml-1">{estimate.period === "/visit" ? "/visit" : "one-time"}</span></div>
-                )}
-              </div>
-              <button onClick={() => setStep(1)} className="text-sm font-bold text-emerald-700 hover:text-emerald-900" data-testid="scoopit-step2-edit">Edit</button>
+            <div className="rounded-xl bg-emerald-50 border-2 border-dashed border-emerald-300 p-4 flex items-center gap-3" data-testid="scoopit-contact-locked">
+              <Lock size={18} className="text-emerald-700 shrink-0" />
+              <div className="text-sm text-emerald-900/80">Your exact rate — {effectiveBilling === "monthly" ? "monthly total including all add-ons" : "per-visit price including any add-ons"} — unlocks the moment you submit this form.</div>
             </div>
 
             <button

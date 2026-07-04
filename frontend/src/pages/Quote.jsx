@@ -339,15 +339,15 @@ export default function Quote() {
           <section>
             <span className="label-eyebrow text-firefox-orange">Step 1 of 4</span>
             <h1 className="font-display font-black text-4xl sm:text-5xl text-firefox-deep mt-3">Get a free online quote</h1>
-            <p className="text-firefox-deep/65 mt-3 text-lg">Residential customers get an instant price. Commercial bids are reviewed and sent within 48 hours.</p>
+            <p className="text-firefox-deep/65 mt-3 text-lg">Residential customers get a fast, no-obligation price the moment they submit their contact info. Commercial bids are reviewed and sent within 48 hours.</p>
 
             <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-6">
               <button data-testid="quote-residential-btn" onClick={() => { setKind("residential"); setStep(1); }}
                 className="text-left rounded-2xl border-2 border-firefox-deep/10 bg-white p-8 card-lift hover:border-firefox-orange transition">
                 <div className="w-14 h-14 rounded-md bg-firefox-orange/15 text-firefox-orange flex items-center justify-center"><Home size={26} /></div>
                 <h3 className="font-display font-black text-2xl text-firefox-deep mt-5">Residential Quote</h3>
-                <p className="text-firefox-deep/65 mt-2">House, cottage, decks, gutters, concrete and more. Instant online pricing.</p>
-                <div className="mt-6 inline-flex items-center gap-2 font-bold text-firefox-orange">Get instant price <ArrowRight size={16} /></div>
+                <p className="text-firefox-deep/65 mt-2">House, cottage, decks, gutters, concrete and more. Fast online pricing.</p>
+                <div className="mt-6 inline-flex items-center gap-2 font-bold text-firefox-orange">Start my quote <ArrowRight size={16} /></div>
               </button>
 
               <button data-testid="quote-commercial-btn" onClick={() => { setKind("commercial"); setStep(2); }}
