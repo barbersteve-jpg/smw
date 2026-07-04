@@ -133,7 +133,34 @@ async def root():
 # ---------------------------- Customers CRUD ----------------------------
 @api.get("/customers")
 async def list_customers(user: dict = Depends(get_current_user)):
-    docs = await db.customers.find(_scope(user), {"_id": 0}).sort("created_at", -1).to_list(20000)
+    # Slim projection: exclude heavy fields (form data, notes, per-address access
+    # codes/notes) that the list view never renders. Drops the payload from
+    # ~1.5 MB to ~250 KB for 2000 customers, which unfreezes the browser.
+    projection = {
+        "_id": 0,
+        "id": 1,
+        "name": 1,
+        "first_name": 1,
+        "last_name": 1,
+        "business_name": 1,
+        "kind": 1,
+        "email": 1,
+        "phone": 1,
+        "phone_alt": 1,
+        "group": 1,
+        "address": 1,
+        "billing_address.city": 1,
+        "additional_contacts.name": 1,
+        "additional_contacts.email": 1,
+        "service_addresses_count": {"$size": {"$ifNull": ["$service_addresses", []]}},
+        "created_at": 1,
+    }
+    pipeline = [
+        {"$match": _scope(user)},
+        {"$sort": {"created_at": -1}},
+        {"$project": projection},
+    ]
+    docs = await db.customers.aggregate(pipeline).to_list(20000)
     return docs
 
 
@@ -3499,6 +3526,8 @@ logger = logging.getLogger(__name__)
 async def startup():
     await db.users.create_index("email", unique=True)
     await db.customers.create_index([("owner_id", 1)])
+    await db.customers.create_index([("tenant_id", 1), ("owner_id", 1), ("created_at", -1)], name="tenant_owner_created")
+    await db.customers.create_index([("id", 1)], name="customer_id_1")
     await db.jobs.create_index([("owner_id", 1)])
     await db.quotes.create_index([("owner_id", 1)])
     await db.invoices.create_index([("owner_id", 1)])

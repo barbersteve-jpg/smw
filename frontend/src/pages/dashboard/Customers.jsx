@@ -307,7 +307,15 @@ export default function Customers() {
   const [editing, setEditing] = useState(null);
   const [importing, setImporting] = useState(false);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const fileRef = useRef(null);
+
+  // Debounce search input so typing doesn't re-filter/re-render 2000 rows on
+  // every keystroke — the previous behavior froze the browser.
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 180);
+    return () => clearTimeout(t);
+  }, [search]);
 
   const load = () => api.get("/customers").then((r) => setItems(r.data));
   useEffect(() => { load(); }, []);
@@ -389,7 +397,7 @@ export default function Customers() {
 
       <CustomersTable
         items={items}
-        search={search}
+        search={debouncedSearch}
         onEdit={setEditing}
         onRemoveOne={remove}
         onReload={load}
@@ -399,6 +407,9 @@ export default function Customers() {
 }
 
 function CustomersTable({ items, search, onEdit, onRemoveOne, onReload }) {
+  const PAGE_SIZE = 200;
+  const [renderLimit, setRenderLimit] = useState(PAGE_SIZE);
+
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return items;
@@ -407,14 +418,21 @@ function CustomersTable({ items, search, onEdit, onRemoveOne, onReload }) {
         .some((v) => (v || "").toLowerCase().includes(q))
     );
   }, [items, search]);
-  const sel = useBulkSelection(visible);
+
+  // Reset the render window whenever the filter changes so the user sees the
+  // top of the (freshly narrowed) result set — otherwise they'd be scrolled
+  // past their new matches.
+  useEffect(() => { setRenderLimit(PAGE_SIZE); }, [search]);
+
+  const rendered = useMemo(() => visible.slice(0, renderLimit), [visible, renderLimit]);
+  const sel = useBulkSelection(rendered);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [keeperId, setKeeperId] = useState(null);
   const [merging, setMerging] = useState(false);
 
   const selectedCustomers = useMemo(
-    () => visible.filter((c) => sel.selectedIds.includes(c.id)),
-    [visible, sel.selectedIds]
+    () => rendered.filter((c) => sel.selectedIds.includes(c.id)),
+    [rendered, sel.selectedIds]
   );
 
   const openMerge = () => {
@@ -499,9 +517,9 @@ function CustomersTable({ items, search, onEdit, onRemoveOne, onReload }) {
             </tr>
           </thead>
           <tbody>
-            {visible.length === 0 ? (
+            {rendered.length === 0 ? (
               <tr><td colSpan={7} className="p-10 text-center text-firefox-deep/55">{items.length === 0 ? "No customers yet. Click \u201cNew customer\u201d to add one, or import a CSV." : "No customers match your search."}</td></tr>
-            ) : visible.map((c) => {
+            ) : rendered.map((c) => {
               const kind = c.kind || "residential";
               const isCom = kind === "commercial" || kind === "fleet";
               const checked = sel.isSelected(c.id);
@@ -540,9 +558,12 @@ function CustomersTable({ items, search, onEdit, onRemoveOne, onReload }) {
                   <td className="p-4 text-firefox-deep/75">{c.phone || c.phone_alt || "—"}</td>
                   <td className="p-4 text-firefox-deep/75">{c.billing_address?.city || (c.address || "").split(",")[1]?.trim() || "—"}</td>
                   <td className="p-4 text-firefox-deep/75">
-                    {(c.service_addresses?.length || 0) > 0
-                      ? `${c.service_addresses.length} location${c.service_addresses.length === 1 ? "" : "s"}`
-                      : <span className="text-firefox-deep/45">Same as billing</span>}
+                    {(() => {
+                      const cnt = c.service_addresses_count ?? c.service_addresses?.length ?? 0;
+                      return cnt > 0
+                        ? `${cnt} location${cnt === 1 ? "" : "s"}`
+                        : <span className="text-firefox-deep/45">Same as billing</span>;
+                    })()}
                   </td>
                   <td className="p-4 flex gap-2">
                     <button data-testid={DASH.editBtn(c.id)} onClick={() => onEdit(c)} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
@@ -554,6 +575,23 @@ function CustomersTable({ items, search, onEdit, onRemoveOne, onReload }) {
           </tbody>
         </table>
       </div>
+
+      {visible.length > renderLimit && (
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-firefox-deep/10 bg-white/60 px-4 py-3" data-testid="customers-load-more-bar">
+          <span className="text-sm text-firefox-deep/65">
+            Showing <strong>{rendered.length}</strong> of <strong>{visible.length}</strong> customers.
+            {!search && <span className="ml-1">Use search to find any customer.</span>}
+          </span>
+          <button
+            type="button"
+            onClick={() => setRenderLimit((n) => n + PAGE_SIZE)}
+            className="px-4 py-2 rounded-md bg-firefox-orange text-white font-bold text-xs uppercase tracking-widest hover:bg-firefox-orange/85"
+            data-testid="customers-load-more-btn"
+          >
+            Load {Math.min(PAGE_SIZE, visible.length - renderLimit)} more
+          </button>
+        </div>
+      )}
 
       {/* Merge Customers dialog — user picks which record is the "keeper";
           the other is hard-deleted after all dependent records are reassigned. */}

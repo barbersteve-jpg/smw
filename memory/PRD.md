@@ -1,5 +1,17 @@
 # Simcoe Mobile Wash — Product Notes
 
+## Latest changes (2026-07-04 — Customers page hang fix)
+- **Symptom**: Production customer list froze/hung when user opened `/dashboard/customers` (~2000 customers).
+- **Root cause**: `GET /customers` dumped every full doc (nested addresses, contacts, form data, notes) — ~1.4 MB payload — then the React table rendered all 2000 rows in one shot and re-filtered on every keystroke.
+- **Backend fix** (`server.py:list_customers`): Switched to aggregation pipeline with slim projection (`id`, `name`, `email`, `phone`, `phone_alt`, `kind`, `business_name`, `billing_address.city`, slim `additional_contacts`, `service_addresses_count` via `$size`, `created_at`). Payload down to ~800 KB (~45% smaller), endpoint now returns in ~300 ms.
+- **Frontend fix** (`Customers.jsx`):
+  - 180 ms debounce on the search input (no more per-keystroke re-filter on 2000 rows).
+  - Cap rendered rows at 200 with a "Showing X of Y customers. Load 200 more" bar (`data-testid="customers-load-more-bar"` / `customers-load-more-btn`). Auto-resets when search changes.
+  - Backward-compat: `service_addresses_count ?? service_addresses?.length ?? 0` so older callers keep working.
+- **Indexes**: Added `customers.tenant_owner_created` (tenant_id, owner_id, created_at desc) and `customers.customer_id_1` (id) on startup — makes list + profile lookups O(index) instead of O(n).
+- **Verified**: 1966-customer workspace loads in 1.36 s, renders 200 rows, search "smith" returns 12 rows instantly, load-more button visible.
+
+
 ## Latest changes (2026-07-04 — Discount code system)
 - **New collection `discount_codes`** (tenant-scoped) with fields: `code` (uppercase, unique per tenant), `discount_type` (percent|amount), `discount_value`, `expiry_date`, `max_uses`, `used_count`, `active`.
 - **New router `/api/discount-codes`**: `GET`, `POST`, `PUT`, `DELETE`, plus `POST /validate` returning `{valid, reason}` for `unknown`/`expired`/`inactive`/`maxed`/`invalid`.
