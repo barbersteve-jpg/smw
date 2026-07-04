@@ -366,6 +366,46 @@ async def analytics_sources(tenant: str = "smw", days: int = 30, _user: dict = D
     return {"tenant": t, "days": days, "sources": out}
 
 
+# --- Admin: revenue by promo code ---------------------------------------
+@router.get("/analytics/promo-codes")
+async def analytics_promo_codes(tenant: str = "smw", days: int = 30, _user: dict = Depends(get_current_user)):
+    """Attribute revenue and discount dollars to each promo code from invoices
+    within the window. `invoices.amount` already reflects the discounted total,
+    so we surface both the revenue delivered and the discount given."""
+    t = _tenant_filter(tenant)
+    since = _since_iso(days)
+    match = {"tenant_id": t, "created_at": {"$gte": since}, "discount_code": {"$exists": True, "$ne": ""}}
+    pipe = [
+        {"$match": match},
+        {"$group": {
+            "_id": "$discount_code",
+            "invoices": {"$sum": 1},
+            "revenue": {"$sum": {"$ifNull": ["$amount", 0]}},
+            "discount_given": {"$sum": {"$ifNull": ["$discount_code_amount", 0]}},
+            "paid": {"$sum": {"$cond": [{"$eq": ["$status", "paid"]}, 1, 0]}},
+            "paid_revenue": {"$sum": {"$cond": [{"$eq": ["$status", "paid"]}, {"$ifNull": ["$amount", 0]}, 0]}},
+        }},
+        {"$sort": {"revenue": -1}},
+        {"$limit": 25},
+    ]
+    rows = [d async for d in db.invoices.aggregate(pipe)]
+    return {
+        "tenant": t,
+        "days": days,
+        "codes": [
+            {
+                "code": r["_id"],
+                "invoices": r["invoices"],
+                "paid": r["paid"],
+                "revenue": round(float(r["revenue"] or 0), 2),
+                "paid_revenue": round(float(r["paid_revenue"] or 0), 2),
+                "discount_given": round(float(r["discount_given"] or 0), 2),
+            }
+            for r in rows
+        ],
+    }
+
+
 # --- Admin: single-session journey --------------------------------------
 @router.get("/analytics/session/{sid}")
 async def analytics_session(sid: str, _user: dict = Depends(get_current_user)):

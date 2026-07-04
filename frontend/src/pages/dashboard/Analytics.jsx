@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import { Users, Eye, MousePointerClick, TrendingUp, Globe, Search, Facebook, Mail, ArrowUpRight } from "lucide-react";
+import { Users, Eye, MousePointerClick, TrendingUp, Globe, Search, Facebook, Mail, ArrowUpRight, BadgePercent } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Area, AreaChart } from "recharts";
 
 const RANGES = [
@@ -32,6 +32,7 @@ export default function Analytics() {
   const [series, setSeries] = useState([]);
   const [funnel, setFunnel] = useState(null);
   const [sources, setSources] = useState([]);
+  const [promoCodes, setPromoCodes] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -39,17 +40,19 @@ export default function Analytics() {
     setLoading(true);
     (async () => {
       try {
-        const [ov, ts, fn, sr] = await Promise.all([
+        const [ov, ts, fn, sr, pc] = await Promise.all([
           api.get(`/analytics/overview?tenant=${tenant}&days=${days}`),
           api.get(`/analytics/timeseries?tenant=${tenant}&days=${days}&granularity=${granularity}`),
           api.get(`/analytics/funnel?tenant=${tenant}&days=${days}`),
           api.get(`/analytics/sources?tenant=${tenant}&days=${days}`),
+          api.get(`/analytics/promo-codes?tenant=${tenant}&days=${days}`),
         ]);
         if (cancelled) return;
         setOverview(ov.data);
         setSeries(ts.data.series || []);
         setFunnel(fn.data);
         setSources(sr.data.sources || []);
+        setPromoCodes(pc.data.codes || []);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -206,8 +209,7 @@ export default function Analytics() {
           </div>
 
           {/* Funnel */}
-          <Card title={`Conversion funnel — last ${days} days`} testid="analytics-funnel">
-            {!funnel || funnel.steps?.[0]?.count === 0 ? (
+          <Card title={`Conversion funnel — last ${days} days`} testid="analytics-funnel">            {!funnel || funnel.steps?.[0]?.count === 0 ? (
               <Empty>Funnel populates once visitors land on the site.</Empty>
             ) : (
               <div className="space-y-2">
@@ -232,6 +234,59 @@ export default function Analytics() {
               </div>
             )}
           </Card>
+
+          {/* Revenue by promo code */}
+          <div className="mt-6">
+            <Card title={`Revenue by promo code — last ${days} days`} testid="analytics-promo-codes">
+              {promoCodes.length === 0 ? (
+                <Empty>No invoices tagged with a promo code yet. Codes attach automatically when an estimate with a code converts to an invoice.</Empty>
+              ) : (
+                <div className="overflow-x-auto -mx-2">
+                  <table className="w-full text-sm" data-testid="analytics-promo-table">
+                    <thead>
+                      <tr className="text-firefox-deep/50 text-xs uppercase tracking-widest">
+                        <th className="text-left px-2 py-2 font-semibold">Code</th>
+                        <th className="text-right px-2 py-2 font-semibold">Invoices</th>
+                        <th className="text-right px-2 py-2 font-semibold">Paid</th>
+                        <th className="text-right px-2 py-2 font-semibold">Revenue</th>
+                        <th className="text-right px-2 py-2 font-semibold">Paid revenue</th>
+                        <th className="text-right px-2 py-2 font-semibold">Discount given</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {promoCodes.map((c) => {
+                        const paidPct = c.invoices ? Math.round((c.paid / c.invoices) * 100) : 0;
+                        return (
+                          <tr key={c.code} className="border-t border-slate-100" data-testid={`analytics-promo-row-${c.code}`}>
+                            <td className="px-2 py-2">
+                              <span className="inline-flex items-center gap-1.5 font-mono font-bold text-firefox-deep">
+                                <BadgePercent size={13} className="text-firefox-orange" /> {c.code}
+                              </span>
+                            </td>
+                            <td className="px-2 py-2 text-right tabular-nums text-firefox-deep">{c.invoices}</td>
+                            <td className="px-2 py-2 text-right tabular-nums text-firefox-deep/70 text-xs">{c.paid} <span className="text-slate-400">({paidPct}%)</span></td>
+                            <td className="px-2 py-2 text-right tabular-nums font-semibold text-firefox-deep">${c.revenue.toFixed(2)}</td>
+                            <td className="px-2 py-2 text-right tabular-nums text-emerald-700 font-semibold">${c.paid_revenue.toFixed(2)}</td>
+                            <td className="px-2 py-2 text-right tabular-nums text-sky-600">-${c.discount_given.toFixed(2)}</td>
+                          </tr>
+                        );
+                      })}
+                      {promoCodes.length > 1 && (
+                        <tr className="border-t-2 border-slate-200 font-bold" data-testid="analytics-promo-total">
+                          <td className="px-2 py-2 text-firefox-deep uppercase text-xs tracking-widest">Total</td>
+                          <td className="px-2 py-2 text-right tabular-nums text-firefox-deep">{promoCodes.reduce((s, c) => s + c.invoices, 0)}</td>
+                          <td className="px-2 py-2 text-right tabular-nums text-firefox-deep/70">{promoCodes.reduce((s, c) => s + c.paid, 0)}</td>
+                          <td className="px-2 py-2 text-right tabular-nums text-firefox-deep">${promoCodes.reduce((s, c) => s + c.revenue, 0).toFixed(2)}</td>
+                          <td className="px-2 py-2 text-right tabular-nums text-emerald-700">${promoCodes.reduce((s, c) => s + c.paid_revenue, 0).toFixed(2)}</td>
+                          <td className="px-2 py-2 text-right tabular-nums text-sky-600">-${promoCodes.reduce((s, c) => s + c.discount_given, 0).toFixed(2)}</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          </div>
 
           <div className="mt-8 text-xs text-slate-400" data-testid="analytics-ga-info">
             Google Analytics 4 property: <span className="font-mono">{tenant === "smw" ? process.env.REACT_APP_GA4_ID_SMW : process.env.REACT_APP_GA4_ID_SCOOPIT}</span>
