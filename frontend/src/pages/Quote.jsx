@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Home, Building2, ArrowLeft, ArrowRight, Check, Phone, Droplets, Mail, Sparkles, Square, Wind, Trees, Shrub, Lock } from "lucide-react";
+import { Home, Building2, ArrowLeft, ArrowRight, Check, Phone, Droplets, Mail, Sparkles, Square, Wind, Trees, Shrub } from "lucide-react";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { BIZ } from "@/constants/business";
@@ -85,9 +85,31 @@ export default function Quote() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
   const [promo, setPromo] = useState({ code: "", status: "" });   // status: "" | "valid" | "invalid" | reason
+  const [leadId, setLeadId] = useState("");                        // from /public/quote/lead-start on residential contact step
 
   useEffect(() => { api.get("/pricing/config").then((r) => setPricing(r.data)); }, []);
   useEffect(() => { trackEvent("quote_started", { kind: "web" }); }, []);
+
+  // Residential: save the visitor as a lead the MOMENT they finish contact info,
+  // before they've picked any services. Prevents dupes on final submit by
+  // sending leadId back with the residential POST.
+  const startLead = async () => {
+    if (leadId) return leadId;  // idempotent — don't re-create if already started
+    try {
+      const { data } = await api.post("/public/quote/lead-start", {
+        ...contact,
+        referral_slug: referralSlug,
+        analytics_session_id: getAnalyticsSessionId(),
+        promo_code: promo.status === "valid" ? promo.code : "",
+      });
+      setLeadId(data.lead_id || "");
+      trackEvent("quote_contact_saved", {});
+      return data.lead_id || "";
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not save your info — please try again.");
+      return "";
+    }
+  };
 
   const enabledServices = pricing?.services || [];
   const toggleService = (key) => setServices((s) => s.includes(key) ? s.filter((k) => k !== key) : [...s, key]);
@@ -212,6 +234,7 @@ export default function Quote() {
           services, measurements, bundle_key: bundleKey, referral_slug: referralSlug, ...contact,
           analytics_session_id: getAnalyticsSessionId(),
           promo_code: promo.status === "valid" ? promo.code : "",
+          lead_id: leadId,   // upgrade the same lead created at contact step
         });
         setResult({ kind, ...data });
         trackEvent("quote_submitted", { kind: "residential", total: data.total });
@@ -267,9 +290,10 @@ export default function Quote() {
       setStep(2);
       return;
     }
-    setStep(3);
+    // Contact info was already captured up-front — submit the full quote now.
+    submit();
   };
-  const skipBundle = () => { setBundleKey(null); setStep(3); };
+  const skipBundle = () => { setBundleKey(null); submit(); };
 
   // Approve from the success page → triggers backend to flip to "booked" and auto-create work order
   const [approving, setApproving] = useState(false);
@@ -318,13 +342,13 @@ export default function Quote() {
           <div className="mb-8 flex items-center gap-4 flex-wrap">
             {kind === "residential" && (
               <>
-                <Step n={1} label="Services" active={step === 1} done={step > 1} />
+                <Step n={1} label="Contact" active={step === 3} done={step !== 3 && step > 0} />
                 <div className="h-px w-8 bg-firefox-deep/15" />
-                <Step n={2} label="Property" active={step === 2} done={step > 2} />
+                <Step n={2} label="Services" active={step === 1} done={step === 2 || step === 25} />
                 <div className="h-px w-8 bg-firefox-deep/15" />
-                <Step n={3} label="Bundle" active={step === 25} done={step > 25 && step !== 2} />
+                <Step n={3} label="Property" active={step === 2} done={step === 25} />
                 <div className="h-px w-8 bg-firefox-deep/15" />
-                <Step n={4} label="Contact" active={step === 3} done={step > 3} />
+                <Step n={4} label="Bundle" active={step === 25} done={false} />
               </>
             )}
             {kind === "commercial" && (
@@ -345,7 +369,7 @@ export default function Quote() {
             <p className="text-firefox-deep/65 mt-3 text-lg">Residential customers get a fast, no-obligation price the moment they submit their contact info. Commercial bids are reviewed and sent within 48 hours.</p>
 
             <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-6">
-              <button data-testid="quote-residential-btn" onClick={() => { setKind("residential"); setStep(1); }}
+              <button data-testid="quote-residential-btn" onClick={() => { setKind("residential"); setStep(3); }}
                 className="text-left rounded-2xl border-2 border-firefox-deep/10 bg-white p-8 card-lift hover:border-firefox-orange transition">
                 <div className="w-14 h-14 rounded-md bg-firefox-orange/15 text-firefox-orange flex items-center justify-center"><Home size={26} /></div>
                 <h3 className="font-display font-black text-2xl text-firefox-deep mt-5">Residential Quote</h3>
@@ -364,11 +388,11 @@ export default function Quote() {
           </section>
         )}
 
-        {/* STEP 1 — services */}
+        {/* STEP 1 — services (residential) — reached after contact form */}
         {step === 1 && (
           <section className="rounded-2xl border border-firefox-deep/10 bg-white p-7">
             <div className="flex items-center justify-between mb-5">
-              <button onClick={() => setStep(0)} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
+              <button onClick={() => setStep(3)} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
               <span className="label-eyebrow text-firefox-blue">{kind === "residential" ? "Residential" : "Commercial"} quote</span>
             </div>
             <h2 className="font-display font-black text-3xl text-firefox-deep">Select services</h2>
@@ -457,8 +481,8 @@ export default function Quote() {
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-[10px] uppercase tracking-widest text-firefox-deep/50">Your price</div>
-                        <div data-testid={`svc-price-${k}`} className="font-display font-black text-xl text-firefox-orange/40">$??</div>
+                        <div className="text-[10px] uppercase tracking-widest text-firefox-deep/50">Live price</div>
+                        <div data-testid={`svc-price-${k}`} className="font-display font-black text-xl text-firefox-orange">${livePrice.toFixed(2)}</div>
                       </div>
                     </div>
                     {sep && (
@@ -488,27 +512,27 @@ export default function Quote() {
             </div>
 
             {livePreview && livePreview.items.length > 0 && (
-              <div className="mt-7 p-5 rounded-xl bg-firefox-deep/[0.03] border-2 border-dashed border-firefox-orange/40" data-testid="quote-locked-preview">
-                <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-full bg-firefox-orange/15 text-firefox-orange flex items-center justify-center shrink-0 mt-0.5">
-                    <Lock size={16} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="label-eyebrow text-firefox-orange">Your quote</div>
-                    <div className="mt-1 font-display font-black text-2xl text-firefox-deep">$?? <span className="text-firefox-deep/40 text-base font-bold">— hidden</span></div>
-                    <p className="text-sm text-firefox-deep/65 mt-1.5">Enter your contact info on the next step to reveal your exact quote (including HST).</p>
-                    <ul className="mt-3 space-y-1 text-xs text-firefox-deep/55">
-                      {livePreview.items.map((i) => (
-                        <li key={i.label} className="flex justify-between"><span>{i.label}</span><span className="font-mono">$??.??</span></li>
-                      ))}
-                    </ul>
-                  </div>
+              <div className="mt-7 p-5 rounded-xl bg-firefox-deep/[0.03] border border-firefox-deep/10" data-testid="quote-live-estimate-property">
+                <div className="label-eyebrow text-firefox-orange">Live estimate</div>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {livePreview.items.map((i) => (
+                    <li key={i.label} className="flex justify-between"><span className="text-firefox-deep/75">{i.label}</span><span className="font-semibold text-firefox-deep">${i.price.toFixed(2)}</span></li>
+                  ))}
+                </ul>
+                <div className="mt-3 pt-3 border-t border-firefox-deep/10 flex justify-between items-baseline">
+                  <span className="text-sm text-firefox-deep/65">Estimated total (incl. HST)</span>
+                  <span className="font-display font-black text-2xl text-firefox-orange">${livePreview.total.toFixed(2)}</span>
                 </div>
+                <p className="text-xs text-firefox-deep/50 mt-2">Final price confirmed after a quick site visit or photos.</p>
               </div>
             )}
 
             <div className="mt-7 flex justify-end">
-              <button data-testid="quote-step2-next" disabled={!canProceed2} onClick={() => setStep(kind === "residential" && matchingBundles.length > 0 ? 25 : 3)}
+              <button data-testid="quote-step2-next" disabled={!canProceed2 || submitting}
+                onClick={() => {
+                  if (kind === "residential" && matchingBundles.length > 0) setStep(25);
+                  else submit();
+                }}
                 className="btn-primary disabled:opacity-40 disabled:cursor-not-allowed px-6 py-3 rounded-md font-bold inline-flex items-center gap-2">
                 Continue <ArrowRight size={16} />
               </button>
@@ -534,8 +558,8 @@ export default function Quote() {
                       {b.badge}
                     </span>
                   )}
-                  <div className="inline-flex items-center self-start bg-firefox-orange/15 text-firefox-orange text-xs font-bold uppercase tracking-widest rounded-full px-3 py-1 gap-1">
-                    <Lock size={10} /> Bundle savings
+                  <div className="inline-flex items-center self-start bg-firefox-orange/15 text-firefox-orange text-xs font-bold uppercase tracking-widest rounded-full px-3 py-1">
+                    You save ${b.discount.toFixed(2)}
                   </div>
                   <h3 className="font-display font-black text-xl text-firefox-deep mt-4">{b.label}</h3>
 
@@ -546,17 +570,21 @@ export default function Quote() {
                           <Check size={14} className="text-firefox-orange" />
                           {it.label}
                         </span>
-                        <span className="text-firefox-deep/40 text-xs font-mono">$??.??</span>
+                        <span className="text-firefox-deep/55 text-xs">{it.from_min ? "from " : ""}${it.price.toFixed(2)}</span>
                       </li>
                     ))}
                   </ul>
 
                   <div className="mt-5 pt-4 border-t border-firefox-deep/10">
                     <div className="flex items-baseline justify-between">
-                      <span className="text-sm font-semibold text-firefox-deep">Bundle price</span>
-                      <span className="font-display font-black text-3xl text-firefox-orange/50">$??</span>
+                      <span className="text-xs text-firefox-deep/55">Original</span>
+                      <span className="text-firefox-deep/55 text-sm line-through">${b.original.toFixed(2)}</span>
                     </div>
-                    <p className="text-[10px] uppercase tracking-widest text-firefox-deep/45 mt-1">Revealed after contact info</p>
+                    <div className="flex items-baseline justify-between mt-1">
+                      <span className="text-sm font-semibold text-firefox-deep">Bundle price</span>
+                      <span className="font-display font-black text-3xl text-firefox-orange">{b.items.some((it) => it.from_min) ? "from " : ""}${b.bundle_total.toFixed(2)}</span>
+                    </div>
+                    <p className="text-[10px] uppercase tracking-widest text-firefox-deep/45 mt-1">Before tax</p>
                   </div>
 
                   <button data-testid={`bundle-select-${b.key}`} onClick={() => acceptBundle(b)}
@@ -695,10 +723,19 @@ export default function Quote() {
         {step === 3 && (
           <section className="rounded-2xl border border-firefox-deep/10 bg-white p-7">
             <div className="flex items-center justify-between mb-5">
-              <button onClick={() => setStep(kind === "residential" && matchingBundles.length > 0 ? 25 : 2)} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
+              {kind === "residential" ? (
+                <button onClick={() => { setStep(0); setKind(null); }} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
+              ) : (
+                <button onClick={() => setStep(2)} className="text-sm font-semibold text-firefox-orange inline-flex items-center gap-1"><ArrowLeft size={14} /> Back</button>
+              )}
               <span className="label-eyebrow text-firefox-blue">Contact information</span>
             </div>
-            <h2 className="font-display font-black text-3xl text-firefox-deep">Where should we send the quote?</h2>
+            <h2 className="font-display font-black text-3xl text-firefox-deep">
+              {kind === "residential" ? "First, tell us how to reach you" : "Where should we send the quote?"}
+            </h2>
+            {kind === "residential" && (
+              <p className="text-firefox-deep/65 mt-2 text-sm">We&apos;ll save your info now so you can jump straight to your quote — no waiting, no risk.</p>
+            )}
 
             <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
               <input data-testid="contact-first_name" required placeholder="First name *" value={contact.first_name} onChange={(e) => setContact({ ...contact, first_name: e.target.value })} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
@@ -736,19 +773,35 @@ export default function Quote() {
             </div>
 
             {kind === "residential" && livePreview && livePreview.items.length > 0 && (
-              <div className="mt-6 p-4 rounded-xl bg-firefox-orange/5 border-2 border-dashed border-firefox-orange/40 flex items-center gap-3" data-testid="quote-contact-locked">
-                <Lock size={18} className="text-firefox-orange shrink-0" />
-                <div className="text-sm text-firefox-deep/80">Your exact quote — including any bundle savings and HST — unlocks the moment you submit this form.</div>
+              <div className="mt-6 p-4 rounded-xl bg-firefox-orange/5 border border-firefox-orange/20 flex items-center justify-between" data-testid="quote-contact-preview">
+                <span className="text-sm text-firefox-deep/75">Selected services live estimate (incl. HST)</span>
+                <span className="font-display font-black text-2xl text-firefox-orange">${livePreview.total.toFixed(2)}</span>
               </div>
             )}
 
             <QuotePromoField promo={promo} setPromo={setPromo} />
 
             <div className="mt-7 flex justify-end">
-              <button data-testid="quote-submit" disabled={!canProceed3 || submitting} onClick={submit}
-                className="btn-primary disabled:opacity-40 disabled:cursor-not-allowed px-6 py-3 rounded-md font-bold inline-flex items-center gap-2">
-                {submitting ? "Sending..." : kind === "residential" ? "Get my quote" : "Request my quote"} <ArrowRight size={16} />
-              </button>
+              {kind === "residential" ? (
+                <button
+                  data-testid="quote-contact-continue"
+                  disabled={!canProceed3 || submitting}
+                  onClick={async () => {
+                    setSubmitting(true);
+                    const lid = await startLead();
+                    setSubmitting(false);
+                    if (lid) setStep(1);
+                  }}
+                  className="btn-primary disabled:opacity-40 disabled:cursor-not-allowed px-6 py-3 rounded-md font-bold inline-flex items-center gap-2"
+                >
+                  {submitting ? "Saving..." : "Continue to services"} <ArrowRight size={16} />
+                </button>
+              ) : (
+                <button data-testid="quote-submit" disabled={!canProceed3 || submitting} onClick={submit}
+                  className="btn-primary disabled:opacity-40 disabled:cursor-not-allowed px-6 py-3 rounded-md font-bold inline-flex items-center gap-2">
+                  {submitting ? "Sending..." : "Request my quote"} <ArrowRight size={16} />
+                </button>
+              )}
             </div>
           </section>
         )}

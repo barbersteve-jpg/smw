@@ -239,6 +239,22 @@ class DemoRequestIn(BaseModel):
     analytics_session_id: Optional[str] = ""
 
 
+class LeadStartIn(BaseModel):
+    first_name: str
+    last_name: str
+    email: EmailStr
+    phone: str
+    street_address: str
+    city: str
+    postal_code: str
+    email_ok: bool = True
+    notes: Optional[str] = ""
+    referral_slug: Optional[str] = ""
+    analytics_session_id: Optional[str] = ""
+    promo_code: Optional[str] = ""
+
+
+
 class ResidentialQuoteIn(BaseModel):
     services: List[str]
     sqft: Optional[int] = Field(default=None, ge=0, le=20000)
@@ -256,6 +272,7 @@ class ResidentialQuoteIn(BaseModel):
     referral_slug: Optional[str] = ""
     analytics_session_id: Optional[str] = ""
     promo_code: Optional[str] = ""
+    lead_id: Optional[str] = ""   # if set, upgrade an existing contact-only lead
 
 
 class CommercialQuoteIn(BaseModel):

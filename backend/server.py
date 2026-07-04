@@ -100,6 +100,7 @@ from models import (
     InvoicePayIn,
     PaymentRequestIn,
     DemoRequestIn,
+    LeadStartIn,
     ResidentialQuoteIn,
     CommercialQuoteIn,
     ApproveQuoteIn,
@@ -2845,6 +2846,77 @@ def _quote_html(title: str, fields: List[tuple], line_items: Optional[List[Dict[
     </div>
     """
 
+@api.post("/public/quote/lead-start")
+async def lead_start(req: LeadStartIn, background: BackgroundTasks):
+    """Contact-first lead capture. Saves the visitor's name/address/phone/email
+    as a lead with `status='contact_only'` before they've picked services, so
+    the business always has their info even if they abandon the wizard. Returns
+    `lead_id` which the frontend sends back on the final `/residential` submit
+    to upgrade the same lead in place (no dupes)."""
+    referral_slug = (req.referral_slug or "").strip().lower()
+    referral_name = ""
+    if referral_slug:
+        try:
+            p = await db.partners.find_one({"slug": referral_slug, "active": True}, {"_id": 0, "name": 1})
+            if p:
+                referral_name = p.get("name", "")
+        except Exception:
+            pass
+    lead_doc = {
+        "id": str(uuid.uuid4()),
+        "type": "residential",
+        "status": "contact_only",   # upgraded to "new" once the wizard is completed
+        "approve_token": secrets.token_urlsafe(24),
+        "name": f"{req.first_name} {req.last_name}".strip(),
+        "first_name": req.first_name,
+        "email": req.email,
+        "phone": req.phone,
+        "business_name": "",
+        "address": f"{req.street_address}, {req.city}, {req.postal_code}",
+        "city": req.city,
+        "sqft": 0,
+        "measurements": {},
+        "services": [],
+        "line_items": [],
+        "subtotal": 0.0, "tax": 0.0, "total": 0.0, "discount": 0.0,
+        "currency": "CAD",
+        "email_ok": bool(req.email_ok),
+        "message": req.notes or "",
+        "referral_slug": referral_slug,
+        "referral_name": referral_name,
+        "tenant_id": DEFAULT_TENANT_ID,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if req.analytics_session_id:
+        lead_doc["analytics_session_id"] = req.analytics_session_id
+    if req.promo_code:
+        lead_doc["promo_code"] = req.promo_code.strip().upper()
+    lead_doc["customer_id"] = await ensure_customer_for_lead(
+        customer_id="", name=lead_doc["name"], email=req.email or "", phone=req.phone or "",
+        street=req.street_address or "", city=req.city or "", postal=req.postal_code or "",
+        notes=req.notes or "", tenant_id=DEFAULT_TENANT_ID, source="web_quote_contact_first",
+        kind="residential",
+    )
+    await db.demo_requests.insert_one(lead_doc)
+
+    # Fire-and-forget owner alert so the phone rings before the visitor even
+    # finishes picking services.
+    fields = [
+        ("Name", lead_doc["name"]),
+        ("Email", req.email),
+        ("Phone", req.phone),
+        ("Address", lead_doc["address"]),
+        ("Status", "contact only — visitor still picking services"),
+        ("Notes", req.notes or "—"),
+    ]
+    background.add_task(
+        _send_owner_email,
+        f"New lead started (contact only) — {lead_doc['name']}",
+        _quote_html("Contact-first lead", fields, [], 0),
+    )
+    return {"ok": True, "lead_id": lead_doc["id"]}
+
+
 @api.post("/public/quote/residential")
 async def submit_residential_quote(req: ResidentialQuoteIn, background: BackgroundTasks):
     pricing = await get_pricing_doc()
@@ -2949,7 +3021,22 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         source="web_quote_residential",
         kind="residential",
     )
-    await db.demo_requests.insert_one(lead_doc)
+    # If the visitor did a contact-first lead-start, upgrade THAT lead in place
+    # instead of creating a duplicate. Preserves the lead_id so partner /
+    # analytics attribution links survive.
+    if req.lead_id:
+        existing = await db.demo_requests.find_one({"id": req.lead_id}, {"_id": 0, "id": 1, "approve_token": 1, "created_at": 1, "customer_id": 1})
+        if existing:
+            lead_doc["id"] = existing["id"]
+            lead_doc["approve_token"] = existing.get("approve_token") or lead_doc["approve_token"]
+            lead_doc["created_at"] = existing.get("created_at") or lead_doc["created_at"]
+            if existing.get("customer_id"):
+                lead_doc["customer_id"] = existing["customer_id"]
+            await db.demo_requests.replace_one({"id": existing["id"]}, lead_doc)
+        else:
+            await db.demo_requests.insert_one(lead_doc)
+    else:
+        await db.demo_requests.insert_one(lead_doc)
 
     # fire-and-forget owner email
     measurement_lines = ", ".join(
