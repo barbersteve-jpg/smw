@@ -1748,6 +1748,15 @@ async def _auto_create_estimate_from_quote_lead(
             "billing_address": {"street": street, "city": city, "province": "ON", "postal_code": postal},
         }
         notes_prefix = "Auto-imported from phone quote" if lead_doc.get("source") == "phone_call" else "Auto-imported from public quote"
+        # Carry the promo through so the office copy matches what the customer
+        # saw (and so `used_count` bumps on conversion to invoice).
+        promo_kwargs: Dict[str, Any] = {}
+        if lead_doc.get("promo_applied") and lead_doc.get("promo_code"):
+            promo_kwargs = {
+                "discount_code": lead_doc.get("promo_code") or "",
+                "discount_code_type": lead_doc.get("promo_discount_type") or "",
+                "discount_code_value": float(lead_doc.get("promo_discount_value") or 0),
+            }
         est_body = EstimateIn(
             customer_id=lead_doc.get("customer_id") or "",
             customer_name=lead_doc.get("name") or "",
@@ -1757,6 +1766,7 @@ async def _auto_create_estimate_from_quote_lead(
             line_items=est_line_items,
             status="draft",
             notes=f"{notes_prefix} {lead_doc['id'][:8].upper()}.",
+            **promo_kwargs,
         )
         tid = lead_doc.get("tenant_id") or DEFAULT_TENANT_ID
         est_doc = await _build_estimate_doc(est_body, admin["id"], tenant_id=tid)
@@ -2823,6 +2833,48 @@ def apply_bundle_discount(subtotal: float, bundle: Optional[Dict[str, Any]]) -> 
     return disc, round(subtotal - disc, 2)
 
 
+async def _resolve_promo_for_public(tenant_id: str, code_raw: str, subtotal_pre_tax: float) -> Dict[str, Any]:
+    """Look up a promo code on the public site (no logged-in owner). Returns
+    a dict describing the resolved discount or an empty dict if the code is
+    missing/invalid/expired/maxed/inactive. Used by /public/quote/residential
+    to actually reduce the customer's total when a code was applied at contact
+    step. Mirrors the shape of `public_validate_promo` so both endpoints agree.
+    """
+    from routes.discount_codes import _normalize_code, compute_discount_amount
+    from datetime import date as _date
+    empty = {"applied": False, "code": "", "amount": 0.0}
+    if not code_raw:
+        return empty
+    try:
+        code = _normalize_code(code_raw)
+    except HTTPException:
+        return empty
+    doc = await db.discount_codes.find_one({"tenant_id": tenant_id, "code": code}, {"_id": 0})
+    if not doc or not doc.get("active", True):
+        return empty
+    if doc.get("expiry_date"):
+        try:
+            if _date.fromisoformat(doc["expiry_date"]) < _date.today():
+                return empty
+        except Exception:
+            pass
+    if doc.get("max_uses") is not None and int(doc.get("used_count", 0)) >= int(doc["max_uses"]):
+        return empty
+    amount = compute_discount_amount(
+        subtotal_pre_tax, doc["discount_type"], float(doc["discount_value"])
+    )
+    if amount <= 0:
+        return empty
+    return {
+        "applied": True,
+        "code": doc["code"],
+        "discount_type": doc["discount_type"],
+        "discount_value": float(doc["discount_value"]),
+        "amount": amount,
+        "owner_id": doc.get("owner_id"),
+    }
+
+
 def find_bundle(pricing: Dict[str, Any], key: Optional[str]) -> Optional[Dict[str, Any]]:
     if not key:
         return None
@@ -2860,7 +2912,7 @@ def _sms_safe_for_lead(lead: dict, message: str) -> None:
     if not result.get("ok"):
         logging.info("SMS skipped/queued for %s: %s", phone, result.get("reason"))
 
-def _customer_quote_html(first_name: str, lead_id: str, approve_token: str, line_items: list, subtotal: float, tax: float, total: float, bundle_label: Optional[str], discount: float, currency: str = "CAD") -> str:
+def _customer_quote_html(first_name: str, lead_id: str, approve_token: str, line_items: list, subtotal: float, tax: float, total: float, bundle_label: Optional[str], discount: float, currency: str = "CAD", discount_label: Optional[str] = None) -> str:
     frontend = os.environ.get("FRONTEND_URL", "")
     approve_url = f"{frontend.rstrip('/')}/quote/approve/{lead_id}?token={approve_token}"
     rows = ""
@@ -2871,8 +2923,15 @@ def _customer_quote_html(first_name: str, lead_id: str, approve_token: str, line
             qty_html = f"<span style='color:#6B7280;font-size:12px;margin-left:6px'>({int(li['qty']):,} {unit_label})</span>"
         rows += f"<tr><td style='padding:10px 0;border-bottom:1px solid #E5E7EB'><span style='color:#0A192F;font-weight:600'>{li['label']}</span>{qty_html}</td><td style='padding:10px 0;border-bottom:1px solid #E5E7EB;text-align:right;color:#0A192F;font-weight:600'>${li['price']:.2f}</td></tr>"
     bundle_row = ""
-    if bundle_label and discount > 0:
-        bundle_row = f"<tr><td style='padding:8px 0;color:#FF7139;font-weight:600'>Bundle applied — {bundle_label}</td><td style='padding:8px 0;text-align:right;color:#FF7139;font-weight:700'>− ${discount:.2f}</td></tr>"
+    if discount > 0:
+        # Prefer an explicit label ("Promo NB2026" or "Homeowner combo") from
+        # the caller; fall back to legacy bundle-only label + "Bundle applied"
+        # prefix so existing call sites stay pixel-identical.
+        if discount_label:
+            _prefix = "" if discount_label.lower().startswith("promo") else "Bundle applied — "
+            bundle_row = f"<tr><td style='padding:8px 0;color:#FF7139;font-weight:600'>{_prefix}{discount_label}</td><td style='padding:8px 0;text-align:right;color:#FF7139;font-weight:700'>− ${discount:.2f}</td></tr>"
+        elif bundle_label:
+            bundle_row = f"<tr><td style='padding:8px 0;color:#FF7139;font-weight:600'>Bundle applied — {bundle_label}</td><td style='padding:8px 0;text-align:right;color:#FF7139;font-weight:700'>− ${discount:.2f}</td></tr>"
     return f"""
     <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
       <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E5E7EB">
@@ -3024,16 +3083,41 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
     if line_items:
         subtotal = max(subtotal, float(pricing.get("min_quote") or 0))
 
-    # Bundle discount if applicable + bundle services fully covered by selection
+    # ---- Compute bundle discount candidate ----
     bundle = find_bundle(pricing, req.bundle_key) if req.bundle_key else None
     bundle_valid = False
-    discount = 0.0
+    bundle_discount_candidate = 0.0
     if bundle:
         needed = set(bundle.get("service_keys") or [])
         chosen = set(req.services)
         if needed.issubset(chosen) and needed:
             bundle_valid = True
-            discount, subtotal = apply_bundle_discount(subtotal, bundle)
+            bundle_discount_candidate, _ = apply_bundle_discount(subtotal, bundle)
+
+    # ---- Compute promo code candidate (public lookup, no auth) ----
+    promo_info = await _resolve_promo_for_public(
+        DEFAULT_TENANT_ID, (req.promo_code or "").strip(), subtotal
+    )
+    promo_discount_candidate = float(promo_info.get("amount") or 0.0)
+
+    # ---- Only apply the larger of the two — never stack (per business rule) ----
+    if promo_discount_candidate > bundle_discount_candidate and promo_discount_candidate > 0:
+        discount = round(promo_discount_candidate, 2)
+        subtotal = round(subtotal - discount, 2)
+        applied_source = "promo"
+        # Bundle offer wasn't taken because promo beat it
+        bundle_valid = False
+    elif bundle_valid and bundle_discount_candidate > 0:
+        discount = round(bundle_discount_candidate, 2)
+        subtotal = round(subtotal - discount, 2)
+        applied_source = "bundle"
+        # Promo wasn't applied — record it as "not applied" so the estimate
+        # doesn't quietly ignore the customer's intent, and so the code isn't
+        # marked used later.
+        promo_info = {**promo_info, "applied": False, "amount": 0.0}
+    else:
+        discount = 0.0
+        applied_source = ""
 
     tax = round(subtotal * float(pricing.get("tax_rate") or 0), 2)
     total = round(subtotal + tax, 2)
@@ -3067,6 +3151,11 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         "bundle_key": bundle.get("key") if bundle_valid else None,
         "bundle_label": bundle.get("label") if bundle_valid else None,
         "discount": round(discount, 2),
+        "discount_source": applied_source,   # "bundle" | "promo" | ""
+        "discount_label": (
+            (bundle.get("label") if bundle_valid else "")
+            or (f"Promo {promo_info['code']}" if promo_info.get("applied") else "")
+        ),
         "line_items": line_items,
         "subtotal": round(subtotal, 2),
         "tax": tax,
@@ -3083,6 +3172,15 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         lead_doc["analytics_session_id"] = req.analytics_session_id
     if req.promo_code:
         lead_doc["promo_code"] = req.promo_code.strip().upper()
+        # Snapshot the applied promo (only present if it actually reduced the total).
+        if promo_info.get("applied"):
+            lead_doc["promo_applied"] = True
+            lead_doc["promo_amount"] = float(promo_info.get("amount") or 0)
+            lead_doc["promo_discount_type"] = promo_info.get("discount_type")
+            lead_doc["promo_discount_value"] = float(promo_info.get("discount_value") or 0)
+        else:
+            lead_doc["promo_applied"] = False
+            lead_doc["promo_amount"] = 0.0
 
     # Ensure a Customer record exists and link it to the lead so every public
     # quote produces a CRM-ready profile from the moment of submission.
@@ -3157,6 +3255,7 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
                 bundle_label=lead_doc["bundle_label"],
                 discount=lead_doc["discount"],
                 currency=pricing.get("currency", "CAD"),
+                discount_label=lead_doc.get("discount_label"),
             ),
             pdf_bytes,
             f"SimcoeMobileWash-Quote-{lead_doc['id'][:8].upper()}.pdf",
@@ -3185,6 +3284,10 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
         "bundle_key": lead_doc["bundle_key"],
         "bundle_label": lead_doc["bundle_label"],
         "discount": lead_doc["discount"],
+        "discount_source": lead_doc.get("discount_source", ""),
+        "discount_label": lead_doc.get("discount_label", ""),
+        "promo_code": lead_doc.get("promo_code", "") if lead_doc.get("promo_applied") else "",
+        "promo_amount": float(lead_doc.get("promo_amount") or 0),
         "subtotal": round(subtotal, 2),
         "tax": tax,
         "total": total,

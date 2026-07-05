@@ -847,9 +847,14 @@ export default function Quote() {
                   <>
                     <p className="text-firefox-deep/65 mt-2">Estimated total based on the measurements you provided. We&apos;ll confirm during a quick site visit.</p>
                     <div className="mt-7 max-w-md mx-auto text-left">
-                      {result.bundle_label && (
-                        <div className="mb-4 rounded-md bg-firefox-orange/10 border border-firefox-orange/30 px-3 py-2 text-sm font-semibold text-firefox-orange">
+                      {result.discount > 0 && result.discount_source === "bundle" && result.bundle_label && (
+                        <div className="mb-4 rounded-md bg-firefox-orange/10 border border-firefox-orange/30 px-3 py-2 text-sm font-semibold text-firefox-orange" data-testid="quote-bundle-applied">
                           Bundle applied: {result.bundle_label} (saved ${(result.discount || 0).toFixed(2)})
+                        </div>
+                      )}
+                      {result.discount > 0 && result.discount_source === "promo" && result.promo_code && (
+                        <div className="mb-4 rounded-md bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm font-semibold text-emerald-800" data-testid="quote-promo-applied-summary">
+                          Promo <span className="font-mono">{result.promo_code}</span> applied — saved ${(result.discount || 0).toFixed(2)}
                         </div>
                       )}
                       <div className="space-y-2">
@@ -867,7 +872,14 @@ export default function Quote() {
                       </div>
                       <div className="mt-4 pt-4 border-t border-firefox-deep/10 space-y-1">
                         {result.discount > 0 && (
-                          <div className="flex justify-between text-sm text-firefox-orange font-semibold"><span>Bundle discount</span><span>− ${result.discount.toFixed(2)}</span></div>
+                          <div className="flex justify-between text-sm text-firefox-orange font-semibold" data-testid="quote-discount-row">
+                            <span>
+                              {result.discount_source === "promo" && result.promo_code
+                                ? <>Promo <span className="font-mono">{result.promo_code}</span></>
+                                : (result.discount_label || "Discount")}
+                            </span>
+                            <span>− ${result.discount.toFixed(2)}</span>
+                          </div>
                         )}
                         <div className="flex justify-between text-sm text-firefox-deep/65"><span>Subtotal</span><span>${result.subtotal.toFixed(2)}</span></div>
                         <div className="flex justify-between text-sm text-firefox-deep/65"><span>HST</span><span>${result.tax.toFixed(2)}</span></div>

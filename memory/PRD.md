@@ -1,5 +1,20 @@
 # Simcoe Mobile Wash — Product Notes
 
+## Latest changes (2026-07-05 — Online quote promo/bundle discount fix)
+- **Symptoms** (production):
+  1. Promo code accepted on Step 1 ("NB2026 — will be applied to your quote") but the final estimate never reflects any reduction.
+  2. Bundle discount never applied either.
+  3. Business rule: only ONE discount should apply — the LARGEST — never both.
+- **Root cause**: `POST /public/quote/residential` stored `promo_code` on the lead but **never applied the discount** to subtotal/tax/total. Bundle discount only applied when `bundle_key` was passed AND all bundle services were chosen — the customer never got that state without accepting the bundle offer.
+- **Fix (server.py)**:
+  - New helper `_resolve_promo_for_public(tenant, code, subtotal)` — public lookup that returns the dollar amount for a valid, active, unexpired, non-maxed code.
+  - Residential quote now computes BOTH candidates (bundle discount, promo discount) against the pre-tax subtotal, applies **only the larger**, then recomputes tax + total. The losing candidate is discarded (`bundle_valid=False` or `promo_applied=False`).
+  - Lead doc now stores: `discount`, `discount_source` (`"bundle"|"promo"|""`), `discount_label`, `promo_code`, `promo_applied`, `promo_amount`, `promo_discount_type`, `promo_discount_value`.
+  - Auto-created draft estimate + customer email carry the promo snapshot through so office copy and PDF match what the customer saw.
+- **Fix (Quote.jsx)**: Result screen now renders the actual discount source — "Promo NB2026 — saved $X" for promo, "Bundle applied: …" for bundle. New test IDs `quote-promo-applied-summary`, `quote-bundle-applied`, `quote-discount-row`.
+- **Regression tests**: `tests/test_public_quote_discount.py` (4 cases) covers: promo actually reduces total, bundle beats smaller promo, promo beats smaller bundle, invalid promo silently ignored. **13/13 pass** (with existing discount code suite).
+
+
 ## Latest changes (2026-07-04 — Work Order save "Something went wrong" fix)
 - **Symptom**: On production, saving a new work order (even with valid line items) errored with "Something went wrong. Please try again."
 - **Root cause**: The previous session added `_validate_job_lines(doc)` calls in `create_job` and `update_job` but **never defined the helper**. Every save hit `NameError: name '_validate_job_lines' is not defined` → FastAPI returned HTTP 500 → the frontend's `formatApiError(null)` fell back to the generic "Something went wrong" toast.
