@@ -1,5 +1,15 @@
 # Simcoe Mobile Wash — Product Notes
 
+## Latest changes (2026-07-04 — Work Order save "Something went wrong" fix)
+- **Symptom**: On production, saving a new work order (even with valid line items) errored with "Something went wrong. Please try again."
+- **Root cause**: The previous session added `_validate_job_lines(doc)` calls in `create_job` and `update_job` but **never defined the helper**. Every save hit `NameError: name '_validate_job_lines' is not defined` → FastAPI returned HTTP 500 → the frontend's `formatApiError(null)` fell back to the generic "Something went wrong" toast.
+- **Fix**: Implemented `_validate_job_lines(doc)` in `server.py`:
+  - If `line_items` is provided, require at least one entry with a non-empty label AND positive computed total (`line_total` or `qty*price`); otherwise 400 with a clear "add at least one priced line item…" message.
+  - Backward compat: if `line_items` is empty/missing but the flat `price > 0`, allow it — keeps the recurring-generator and lead-approval paths working (they pass a lump-sum `price`, not itemized lines).
+- **Regression tests**: New `tests/test_job_line_items_validation.py` (5 cases) + all existing `tests/test_workorders.py` (15 cases) → **20/20 pass**. Covers: valid item ok, empty items rejected, unpriced item rejected, legacy flat price allowed, PUT enforces same rule.
+- **Verified in preview**: POST /jobs with real payload → 200, empty → 400 with helpful detail, delete → 200.
+
+
 ## Latest changes (2026-07-04 — Customers page hang fix)
 - **Symptom**: Production customer list froze/hung when user opened `/dashboard/customers` (~2000 customers).
 - **Root cause**: `GET /customers` dumped every full doc (nested addresses, contacts, form data, notes) — ~1.4 MB payload — then the React table rendered all 2000 rows in one shot and re-filtered on every keystroke.

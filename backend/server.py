@@ -749,6 +749,55 @@ def _format_job_address(job: dict) -> str:
     return job.get("address", "") or ""
 
 
+def _validate_job_lines(doc: dict) -> None:
+    """Work orders (Jobs) must have at least one priced line item so they can
+    cleanly convert to an invoice with real amounts. Raises HTTP 400 otherwise.
+
+    A line item counts as "priced" when it has a non-empty label/name AND a
+    positive computed total (either an explicit `line_total`, or `qty * price`).
+
+    Backward compat: legacy work orders that only set the flat `price` field
+    (no `line_items` array — e.g. programmatic recurring jobs, older lead
+    approvals) are still accepted. The invariant "items required" is enforced
+    at the point where the UI actively builds a line-items array.
+    """
+    items = doc.get("line_items") or []
+    if not items:
+        # Legacy path: allow a flat non-zero price with no itemized breakdown.
+        try:
+            flat_price = float(doc.get("price") or 0)
+        except (TypeError, ValueError):
+            flat_price = 0.0
+        if flat_price > 0:
+            return
+        raise HTTPException(
+            status_code=400,
+            detail="Please add at least one line item with a description and a price before saving. Work orders must have priced items so they can convert into invoices later.",
+        )
+    priced = []
+    for li in items:
+        label = str(li.get("label") or li.get("name") or "").strip()
+        try:
+            qty = float(li.get("qty") or 0)
+        except (TypeError, ValueError):
+            qty = 0.0
+        try:
+            price = float(li.get("price") or 0)
+        except (TypeError, ValueError):
+            price = 0.0
+        try:
+            line_total = float(li.get("line_total")) if li.get("line_total") is not None else qty * price
+        except (TypeError, ValueError):
+            line_total = qty * price
+        if label and line_total > 0:
+            priced.append(li)
+    if not priced:
+        raise HTTPException(
+            status_code=400,
+            detail="Please add at least one line item with a description and a price before saving. Work orders must have priced items so they can convert into invoices later.",
+        )
+
+
 def _normalize_job_address(doc: dict, customer: Optional[dict]) -> dict:
     """Sync the flat `address` field with the chosen service location.
 
