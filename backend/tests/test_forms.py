@@ -68,10 +68,9 @@ def test_form_template_crud_roundtrip():
     assert r.json()["title"] == "Daily Fleet Wash Log"
     assert len(r.json()["sections"]) == 3
 
-    # Customer doc now carries the form
-    cust = s.get(f"{API}/api/customers", timeout=15).json()
-    me = next((c for c in cust if c["id"] == cid), None)
-    assert me is not None
+    # Customer doc now carries the form (detail endpoint — the list payload is
+    # intentionally trimmed for performance and excludes `form`)
+    me = s.get(f"{API}/api/customers/{cid}", timeout=15).json()
     assert me["form"]["title"] == "Daily Fleet Wash Log"
     assert me["form_recipient_email"] == "dispatch@pyfleet.test"
 

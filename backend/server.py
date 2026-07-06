@@ -248,7 +248,10 @@ async def create_customer(body: CustomerIn, background: BackgroundTasks, user: d
 
 @api.put("/customers/{customer_id}")
 async def update_customer(customer_id: str, body: CustomerIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
-    payload = _normalize_customer_payload(body.model_dump())
+    # exclude_unset: only update fields the caller actually sent. Prevents
+    # partial updates (e.g. Forms page saving form_recipient_email) from
+    # resetting billing_address / service_addresses to model defaults.
+    payload = _normalize_customer_payload(body.model_dump(exclude_unset=True))
     res = await db.customers.update_one(
         {"id": customer_id, "owner_id": user["id"]},
         {"$set": payload},

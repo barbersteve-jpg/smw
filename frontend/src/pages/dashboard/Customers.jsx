@@ -320,14 +320,25 @@ export default function Customers() {
   const load = () => api.get("/customers").then((r) => setItems(r.data));
   useEffect(() => { load(); }, []);
 
+  // The list payload is trimmed for performance (no full billing/service
+  // addresses), so ALWAYS fetch the complete record before editing —
+  // otherwise saving would overwrite the profile with empty addresses.
+  const openEdit = async (c) => {
+    if (!c?.id) { setEditing({}); return; }
+    try {
+      const { data } = await api.get(`/customers/${c.id}`);
+      setEditing(data);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not load customer details");
+    }
+  };
+
   // Allow ?edit={id} deep-link from CustomerProfile's "Edit details" button.
   useEffect(() => {
     const editId = new URLSearchParams(window.location.search).get("edit");
-    if (editId && items.length) {
-      const found = items.find((c) => c.id === editId);
-      if (found) setEditing(found);
-    }
-  }, [items]);
+    if (editId) openEdit({ id: editId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const onImportFile = async (e) => {
     const file = e.target.files?.[0];
@@ -398,7 +409,7 @@ export default function Customers() {
       <CustomersTable
         items={items}
         search={debouncedSearch}
-        onEdit={setEditing}
+        onEdit={openEdit}
         onRemoveOne={remove}
         onReload={load}
       />
