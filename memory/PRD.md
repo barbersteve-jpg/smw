@@ -1,5 +1,15 @@
 # Simcoe Mobile Wash — Product Notes
 
+## Latest changes (2026-07-06 — Work Order "not scheduled" status)
+- **Symptom**: WOs auto-created from approved leads without a date (`scheduled_at=None`) were showing status="scheduled" in the WO list — misleading, since they still need a date + staff assigned.
+- **Fix**:
+  - Frontend (`Jobs.jsx`): new `"unscheduled"` status pill (amber "not scheduled" label). Display derives from `!scheduled_at && status==="scheduled"` so **existing** rows in the DB display correctly without a data migration. `STATUSES` dropdown now offers "unscheduled" as a manual option too.
+  - Backend (`server.py`): `_create_work_order_from_lead` and `_create_work_order_from_estimate` now stamp `status="unscheduled"` when there's no `scheduled_at`.
+  - `PUT /jobs/{id}` auto-flips `unscheduled ↔ scheduled` when the admin adds/removes a date (completed/cancelled states are preserved).
+  - Copy update: WO page subtitle now reads *"Approved quotes land here as **not scheduled** — assign staff, set a date, and they flip to **scheduled**."*
+- **Verified in preview**: 6 undated approved WOs correctly show the amber "not scheduled" pill; 16 dated WOs still show "scheduled". All 24 existing workorder tests pass.
+
+
 ## Latest changes (2026-07-06 — Discount flow-through: Quote PDF, Work Order PDF, WO line-items)
 - **Symptoms** (from user PDFs):
   1. **Quote PDF** (SimcoeMobileWash-Quote-*.pdf): subtotal was reduced by the promo but **no "Discount − $X"** line was rendered — customer sees a mystery reduction.

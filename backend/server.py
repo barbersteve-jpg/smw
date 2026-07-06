@@ -978,6 +978,13 @@ async def update_job(job_id: str, body: JobIn, notify: bool = True, user: dict =
     _validate_job_lines(new_data)
     customer = await db.customers.find_one({"id": new_data.get("customer_id"), "owner_id": user["id"]}) if new_data.get("customer_id") else None
     new_data = _normalize_job_address(new_data, customer)
+    # Auto-flip "unscheduled" → "scheduled" as soon as the admin drops a date in,
+    # and back to "unscheduled" if they clear the date (unless it was already
+    # completed/cancelled — those stay).
+    if new_data.get("scheduled_at") and existing.get("status") == "unscheduled" and new_data.get("status") in (None, "unscheduled"):
+        new_data["status"] = "scheduled"
+    elif not new_data.get("scheduled_at") and new_data.get("status") == "scheduled":
+        new_data["status"] = "unscheduled"
     # If recurrence/scheduled changed AND this is a parent (not a child), regenerate future children
     is_parent = not existing.get("parent_job_id")
     recurrence_changed = existing.get("recurrence") != new_data.get("recurrence") or existing.get("scheduled_at") != new_data.get("scheduled_at") or existing.get("recurrence_until") != new_data.get("recurrence_until")
@@ -1159,7 +1166,11 @@ async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: 
         "line_items": normalized_lines,
         "staff_ids": staff_ids or [],
         "scheduled_at": scheduled_at,
-        "status": "scheduled",
+        # Approved-but-not-yet-dated work orders start as "unscheduled" so the
+        # office sees a clear "needs a date" pill in the WO list. Once the
+        # admin fills in a scheduled_at, the PUT /jobs handler flips it to
+        # "scheduled".
+        "status": "scheduled" if scheduled_at else "unscheduled",
         "recurrence": recurrence or "none",
         "recurrence_until": recurrence_until,
         "parent_job_id": None,
@@ -1211,7 +1222,9 @@ async def _create_work_order_from_estimate(est: dict) -> Optional[dict]:
         "line_items": est.get("line_items") or [],
         "staff_ids": [],
         "scheduled_at": None,
-        "status": "scheduled",
+        # Estimates approved without a date go to "unscheduled" so the office
+        # can filter them out of the "actually booked" list at a glance.
+        "status": "unscheduled",
         "recurrence": "none",
         "recurrence_until": None,
         "parent_job_id": None,

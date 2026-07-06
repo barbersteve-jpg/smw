@@ -13,7 +13,7 @@ import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 import { toDatetimeLocalInput, toDateInput } from "@/lib/dates";
 
 const EMPTY = { title: "", customer_id: "", customer_name: "", description: "", scheduled_at: "", status: "scheduled", price: 0, address: "", service_address: null, service_address_key: "", staff_ids: [], recurrence: "none", recurrence_until: "", lead_id: "", line_items: [] };
-const STATUSES = ["scheduled", "in_progress", "completed", "cancelled"];
+const STATUSES = ["unscheduled", "scheduled", "in_progress", "completed", "cancelled"];
 const RECURRENCES = [
   { id: "none", label: "One-time" },
   { id: "weekly", label: "Weekly" },
@@ -135,9 +135,24 @@ export default function Jobs() {
   };
   const sel = useBulkSelection(visible);
 
+  // Approved-from-lead work orders that haven't been given a date yet should
+  // read "not scheduled" even if their stored status is still "scheduled" —
+  // avoids the misleading "scheduled" pill when no date/staff exists.
+  const effectiveStatus = (j) =>
+    (!j.scheduled_at && (j.status === "scheduled" || !j.status))
+      ? "unscheduled"
+      : (j.status || "scheduled");
+
   const statusBadge = (s) => {
-    const map = { scheduled: "bg-firefox-blue/15 text-firefox-blue", in_progress: "bg-firefox-orange/15 text-firefox-orange", completed: "bg-emerald-500/15 text-emerald-700", cancelled: "bg-firefox-deep/10 text-firefox-deep/55" };
-    return <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${map[s] || ""}`}>{s.replace("_", " ")}</span>;
+    const map = {
+      unscheduled: "bg-amber-500/15 text-amber-700",
+      scheduled: "bg-firefox-blue/15 text-firefox-blue",
+      in_progress: "bg-firefox-orange/15 text-firefox-orange",
+      completed: "bg-emerald-500/15 text-emerald-700",
+      cancelled: "bg-firefox-deep/10 text-firefox-deep/55",
+    };
+    const label = s === "unscheduled" ? "not scheduled" : s.replace("_", " ");
+    return <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${map[s] || ""}`} data-testid={`job-status-${s}`}>{label}</span>;
   };
 
   return (
@@ -146,7 +161,7 @@ export default function Jobs() {
         <div>
           <span className="label-eyebrow text-firefox-orange">Work Orders</span>
           <h1 className="font-display font-black text-3xl text-firefox-deep mt-1">Scheduled work</h1>
-          <p className="text-sm text-firefox-deep/60 mt-1">Approved quotes land here automatically. Assign staff, schedule a date, set recurrence.</p>
+          <p className="text-sm text-firefox-deep/60 mt-1">Approved quotes land here as <span className="font-semibold text-amber-700">not scheduled</span> — assign staff, set a date, and they flip to <span className="font-semibold text-firefox-blue">scheduled</span>.</p>
         </div>
         <div className="flex items-center gap-2">
           <label className="text-xs font-semibold text-firefox-deep/65 inline-flex items-center gap-2 select-none">
@@ -358,7 +373,7 @@ export default function Jobs() {
                         : <span className="text-firefox-deep/45">—</span>}
                     </td>
                     <td className="p-4 font-semibold text-firefox-deep">${(j.price || 0).toFixed(2)}</td>
-                    <td className="p-4">{statusBadge(j.status)}</td>
+                    <td className="p-4">{statusBadge(effectiveStatus(j))}</td>
                     <td className="p-4 flex gap-2">
                       <a
                         href={`${process.env.REACT_APP_BACKEND_URL}/api/jobs/${j.id}/pdf`}
