@@ -102,6 +102,14 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-06 — Owner-side estimate approval → unscheduled WO)
+- **Feature/gap fix**: Setting an estimate's status to "approved" in the dashboard (or creating one already approved) now auto-creates an **unscheduled** work order — mirroring the customer's public approve link. Previously only the public flow created the WO.
+- **Backend** (`server.py`): `PUT /estimates/{eid}` detects the draft/sent→approved flip, stamps `approved_at`, and calls the idempotent `_create_work_order_from_estimate` (returns `work_order_id`/`work_order_no` in the response only when newly created). `POST /estimates` handles status=approved on create. Also `_build_estimate_doc` now preserves `lead_id`, `invoice_id`, `approved_at`, `signature_name`, `selected_tier_*`, `source`, `sent_at` on edit (replace_one previously dropped them).
+- **Frontend** (`Estimates.jsx`): toast "Work order WO-XXXX created — find it under Work Orders (not scheduled)." when approval creates the WO.
+- **Verified**: `/app/backend/tests/test_estimate_owner_approval_wo.py` 4/4 (PUT approve creates unscheduled WO with correct price; no duplicate on re-save; approved_at preserved; POST-approved creates WO; sent/declined don't) + 40/40 estimates/WO/invoice/numbering regression + Playwright e2e (toast + "not scheduled" pill in WO list).
+- Cleaned all leftover TEST_* work orders/estimates from the preview DB.
+- NOTE: user must **redeploy to production** for this to take effect.
+
 ## Latest changes (2026-07-06 — Service address pickers empty on new quotes/estimates/WOs)
 - **Bug (production)**: When creating a new estimate the "Job Location" dropdown only showed the billing address (city only) — no service addresses could be chosen. Same trimmed-list regression as the customer-edit bug, affecting three pages that built address pickers/prefills from the slim `GET /api/customers` list row.
 - **Fixes (frontend only)**:

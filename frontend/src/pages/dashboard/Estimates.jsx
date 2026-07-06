@@ -347,6 +347,9 @@ export function EstimateEditor() {
       const { data } = isNew ? await api.post("/estimates", payload) : await api.put(`/estimates/${id}`, payload);
       setSaved(data);
       toast.success(isNew ? `Created ${data.estimate_no}` : "Estimate saved");
+      if (data.work_order_id) {
+        toast.success(`Work order ${data.work_order_no || ""} created — find it under Work Orders (not scheduled).`.replace("  ", " "));
+      }
       if (action === "send") {
         await api.post(`/estimates/${data.id}/send`);
         toast.success(`Sent to ${data.customer_snapshot?.email || "customer"}`);

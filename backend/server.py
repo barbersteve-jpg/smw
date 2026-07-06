@@ -1763,8 +1763,11 @@ async def _build_estimate_doc(body: EstimateIn, user_id: str, existing: Optional
         doc["public_token"] = secrets.token_urlsafe(24)
         doc["created_at"] = datetime.now(timezone.utc).isoformat()
     else:
-        # preserve immutable fields
-        for k in ("id", "owner_id", "estimate_no", "public_token", "created_at"):
+        # preserve immutable fields + stamps set by other flows (public approve,
+        # convert-to-invoice, lead auto-import) that the edit form never sends
+        for k in ("id", "owner_id", "estimate_no", "public_token", "created_at",
+                  "lead_id", "invoice_id", "approved_at", "signature_name",
+                  "selected_tier_index", "selected_tier_label", "source", "sent_at"):
             if existing.get(k) is not None:
                 doc[k] = existing[k]
     return doc
@@ -1860,8 +1863,15 @@ async def create_estimate(body: EstimateIn, user: dict = Depends(get_current_use
     tid = user.get("active_tenant_id") or DEFAULT_TENANT_ID
     doc = await _build_estimate_doc(body, user["id"], tenant_id=tid)
     doc["tenant_id"] = tid
+    if doc.get("status") == "approved" and not doc.get("approved_at"):
+        doc["approved_at"] = datetime.now(timezone.utc).isoformat()
     await db.estimates.insert_one(doc)
     doc.pop("_id", None)
+    if doc.get("status") == "approved":
+        work_order = await _create_work_order_from_estimate(doc)
+        if work_order:
+            doc["work_order_id"] = work_order["id"]
+            doc["work_order_no"] = work_order.get("work_order_no")
     return doc
 
 
@@ -1873,8 +1883,19 @@ async def update_estimate(eid: str, body: EstimateIn, user: dict = Depends(get_c
     tid = existing.get("tenant_id") or DEFAULT_TENANT_ID
     doc = await _build_estimate_doc(body, user["id"], existing=existing, tenant_id=tid)
     doc["tenant_id"] = tid
+    newly_approved = doc.get("status") == "approved" and existing.get("status") != "approved"
+    if newly_approved and not doc.get("approved_at"):
+        doc["approved_at"] = datetime.now(timezone.utc).isoformat()
     await db.estimates.replace_one({"id": eid, "owner_id": user["id"]}, doc)
-    return await db.estimates.find_one({"id": eid}, {"_id": 0})
+    saved = await db.estimates.find_one({"id": eid}, {"_id": 0})
+    # Owner-side approval mirrors the customer's public approve flow: an
+    # approved estimate always gets an unscheduled work order (idempotent).
+    if saved.get("status") == "approved":
+        work_order = await _create_work_order_from_estimate(saved)
+        if work_order and newly_approved:
+            saved["work_order_id"] = work_order["id"]
+            saved["work_order_no"] = work_order.get("work_order_no")
+    return saved
 
 
 @api.delete("/estimates/{eid}")
