@@ -170,14 +170,55 @@ def build_work_order_pdf(
         story.append(Paragraph("SERVICES / LINE ITEMS", label))
         data = [["Description", "Qty", "Price", "Line total"]]
         for li in line_items:
+            # Support both invoice-shape (`name`) and legacy quote-shape (`label`).
+            desc_main = li.get("name") or li.get("label") or ""
+            desc_sub = li.get("description") or ""
+            if not desc_sub:
+                # Fallback: synthesize a "1,850 sqft" hint from unit/qty if present.
+                _unit = li.get("unit") or "none"
+                _q = li.get("qty") or 0
+                try:
+                    _q_i = int(float(_q))
+                except (TypeError, ValueError):
+                    _q_i = 0
+                if _unit != "none" and _q_i > 0:
+                    _unit_lbl = "sqft" if _unit == "sqft" else ("linear ft" if _unit == "linear_ft" else _unit)
+                    desc_sub = f"{_q_i:,} {_unit_lbl}"
+            desc_html = desc_main + (f"<br/><font color='#6B7280' size='8'>{desc_sub}</font>" if desc_sub else "")
+            # Compute a sensible line total. If explicit `line_total` was set, honor
+            # it (may be negative for a discount row). Otherwise fall back to
+            # qty × price ONLY when qty looks like a countable unit (not a raw
+            # sqft measurement) — quote-flow items have `qty=1` after normalization
+            # so this stays correct for both shapes.
+            try:
+                _p = float(li.get("price") or 0)
+                _q = float(li.get("qty") or 1)
+            except (TypeError, ValueError):
+                _p, _q = 0.0, 1.0
+            explicit = li.get("line_total")
+            line_total_val = float(explicit) if explicit is not None else round(_q * _p, 2)
             data.append([
-                Paragraph(li.get("name", "") + (f"<br/><font color='#6B7280' size='8'>{li.get('description', '')}</font>" if li.get("description") else ""), body),
-                str(li.get("qty") or 1),
-                _money(li.get("price")),
-                _money(li.get("line_total") or (float(li.get("qty") or 1) * float(li.get("price") or 0))),
+                Paragraph(desc_html, body),
+                str(int(_q)) if _q == int(_q) else f"{_q:g}",
+                _money(_p),
+                _money(line_total_val),
             ])
-        if job.get("price"):
-            data.append(["", "", Paragraph("<b>Total</b>", value), Paragraph(f"<b>{_money(job.get('price'))}</b>", value)])
+        # ---- Totals block: Subtotal + Discount + Tax + Total when available ----
+        _subtotal = float(job.get("subtotal") or 0)
+        _tax = float(job.get("tax") or 0)
+        _disc = float(job.get("discount") or 0)
+        _price = float(job.get("price") or 0)
+        if _subtotal or _tax:
+            if _subtotal:
+                data.append(["", "", Paragraph("Subtotal", value), Paragraph(_money(_subtotal), value)])
+            if _disc > 0:
+                _dlbl = job.get("discount_label") or "Discount"
+                data.append(["", "", Paragraph(f"<font color='#FF7139'>{_dlbl}</font>", value), Paragraph(f"<font color='#FF7139'>− {_money(_disc)}</font>", value)])
+            if _tax:
+                data.append(["", "", Paragraph("HST", value), Paragraph(_money(_tax), value)])
+            data.append(["", "", Paragraph("<b>Total</b>", value), Paragraph(f"<b>{_money(_price or (_subtotal + _tax))}</b>", value)])
+        elif _price:
+            data.append(["", "", Paragraph("<b>Total</b>", value), Paragraph(f"<b>{_money(_price)}</b>", value)])
         tbl = Table(data, colWidths=[3.8 * inch, 0.7 * inch, 1.1 * inch, 1.4 * inch])
         tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), NAVY),

@@ -1087,6 +1087,13 @@ async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: 
     When `scheduled_at` / `staff_ids` are provided (e.g. the admin booked the job
     directly from the lead card mid-call), they're stamped on the new job and
     triggers the same notify-tech SMS path as the regular job-create flow.
+
+    Quote-shape line items (`{label, unit, qty, price=line_total}`) are normalized
+    into invoice-shape lines (`{name, description, qty=1, price, line_total}`)
+    so the Work Order PDF renders correct amounts (previously `qty * price`
+    inflated line totals — e.g. 1850 sqft × $370 = $684,500). Any promo/bundle
+    discount is appended as an explicit line so the WO PDF matches the quote
+    the customer saw.
     """
     if not lead:
         return None
@@ -1094,7 +1101,46 @@ async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: 
     if existing:
         return existing
     now = datetime.now(timezone.utc)
-    services_summary = ", ".join(li.get("label", "") for li in (lead.get("line_items") or []))
+    raw_lines = lead.get("line_items") or []
+    services_summary = ", ".join(li.get("label", "") for li in raw_lines)
+    # Normalize each quote line into invoice-shape so downstream WO / Invoice
+    # PDFs use one canonical field set.
+    normalized_lines: List[Dict[str, Any]] = []
+    for li in raw_lines:
+        unit = li.get("unit") or "none"
+        try:
+            qty = float(li.get("qty") or 0)
+        except (TypeError, ValueError):
+            qty = 0.0
+        try:
+            line_total = float(li.get("price") or 0)  # Quote shape stores line total in `price`
+        except (TypeError, ValueError):
+            line_total = 0.0
+        desc_bits = []
+        if unit != "none" and qty > 0:
+            unit_lbl = "sqft" if unit == "sqft" else ("linear ft" if unit == "linear_ft" else unit)
+            desc_bits.append(f"{int(qty):,} {unit_lbl}")
+        normalized_lines.append({
+            "name": li.get("label") or li.get("name") or "Service",
+            "description": " · ".join(desc_bits),
+            "qty": 1.0,
+            "price": round(line_total, 2),
+            "line_total": round(line_total, 2),
+        })
+    # Carry any promo/bundle discount as its own line item (negative amount)
+    disc_amt = float(lead.get("discount") or 0)
+    if disc_amt > 0:
+        disc_label = lead.get("discount_label") or (
+            f"Bundle: {lead.get('bundle_label')}" if lead.get("bundle_label")
+            else (f"Promo {lead.get('promo_code')}" if lead.get("promo_code") else "Discount")
+        )
+        normalized_lines.append({
+            "name": disc_label,
+            "description": "",
+            "qty": 1.0,
+            "price": -round(disc_amt, 2),
+            "line_total": -round(disc_amt, 2),
+        })
     job = {
         "id": str(uuid.uuid4()),
         "owner_id": owner_id,
@@ -1106,7 +1152,11 @@ async def _create_work_order_from_lead(lead: dict, owner_id: str, scheduled_at: 
         "description": lead.get("message") or lead.get("notes") or "",
         "address": lead.get("address") or "",
         "price": float(lead.get("total") or lead.get("monthly_total") or lead.get("per_visit_price") or 0),
-        "line_items": lead.get("line_items") or [],
+        "subtotal": float(lead.get("subtotal") or 0),
+        "tax": float(lead.get("tax") or 0),
+        "discount": disc_amt,
+        "discount_label": lead.get("discount_label") or "",
+        "line_items": normalized_lines,
         "staff_ids": staff_ids or [],
         "scheduled_at": scheduled_at,
         "status": "scheduled",
@@ -2898,6 +2948,7 @@ def _build_lead_pdf_bytes(lead: dict) -> bytes:
         total=float(lead.get("total") or 0),
         discount=float(lead.get("discount") or 0),
         bundle_label=lead.get("bundle_label"),
+        discount_label=lead.get("discount_label"),
         currency=lead.get("currency", "CAD"),
         created_at=lead.get("created_at"),
     )

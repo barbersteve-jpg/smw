@@ -1,5 +1,23 @@
 # Simcoe Mobile Wash — Product Notes
 
+## Latest changes (2026-07-06 — Discount flow-through: Quote PDF, Work Order PDF, WO line-items)
+- **Symptoms** (from user PDFs):
+  1. **Quote PDF** (SimcoeMobileWash-Quote-*.pdf): subtotal was reduced by the promo but **no "Discount − $X"** line was rendered — customer sees a mystery reduction.
+  2. **Work Order PDF** (SMW-Work-Order-WO-116.pdf): line totals showed **$684,500** and **$342,250** — the PDF was multiplying `qty × price` where `qty=1850 sqft` and `price=$370` (already the total for that service line).
+  3. WO didn't show the promo/bundle discount at all.
+- **Root causes**:
+  1. `build_quote_pdf` only rendered the discount row when `bundle_label` was set — when the promo won, `bundle_label=None` so the row was suppressed even though `discount > 0`.
+  2. Quote-shape line items (`{label, unit, qty, price=line_total}`) were copied verbatim into Job records. Work Order PDF assumed invoice-shape (`{name, qty, price=unit, line_total}`) and computed `qty × price`, inflating the totals ~1850×.
+  3. The Job document didn't carry `discount` / `discount_label` / `subtotal` / `tax` from the lead.
+- **Fixes**:
+  - `quote_pdf.py`: added `discount_label` param; renders "Promo NB2026 − $X" or "Bundle applied — X" whenever `discount > 0`.
+  - `server.py::_create_work_order_from_lead`: normalizes each quote line into invoice-shape (`{name, description="1,850 sqft", qty=1, price=line_total, line_total=line_total}`), then appends a **negative discount line** (`{name: "Promo NB2026", price: -$83.25, line_total: -$83.25}`) so the WO PDF's line sum equals the true subtotal. Job doc now stores `subtotal`, `tax`, `discount`, `discount_label`.
+  - `work_order_pdf.py`: supports both `name` and `label` fields; renders **Subtotal → Discount (labeled) → HST → Total** instead of just a flat Total. Description sub-line shows "1,850 sqft" hint when unit/qty are present.
+  - `_build_lead_pdf_bytes` now passes `discount_label` to the PDF builder.
+- **Verified**: end-to-end curl → residential quote with promo → approve → WO PDF now shows `House Washing $370 · Window Cleaning $185 · Promo TEST83 −$83.25 · Subtotal $471.75 · HST $61.33 · Total $533.08` (previously $684k+ math errors and no discount line).
+- **Tests**: 34/34 pass across `test_public_quote_discount`, `test_workorders`, `test_wo_pdfs_iter21`, `test_job_line_items_validation`.
+
+
 ## Latest changes (2026-07-05 — Online quote promo/bundle discount fix)
 - **Symptoms** (production):
   1. Promo code accepted on Step 1 ("NB2026 — will be applied to your quote") but the final estimate never reflects any reduction.

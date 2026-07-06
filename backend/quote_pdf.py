@@ -47,6 +47,7 @@ def build_quote_pdf(
     total: float,
     discount: float = 0.0,
     bundle_label: Optional[str] = None,
+    discount_label: Optional[str] = None,
     currency: str = "CAD",
     business_name: str = "Simcoe Mobile Wash",
     business_phone: str = "705-431-6653",
@@ -169,9 +170,13 @@ def build_quote_pdf(
 
     # Totals
     totals_rows: List[List[Any]] = []
-    if bundle_label and discount:
+    if discount and discount > 0:
+        # Prefer an explicit label (e.g. "Promo NB2026") from the caller, then
+        # legacy `bundle_label`, then a generic fallback so the customer always
+        # sees WHY their subtotal was reduced.
+        _lbl = discount_label or (f"Bundle applied — {bundle_label}" if bundle_label else "Discount")
         totals_rows.append([
-            Paragraph(f"Bundle applied — {bundle_label}", ParagraphStyle("bd", parent=value, textColor=ORANGE, fontName="Helvetica-Bold", alignment=2)),
+            Paragraph(_lbl, ParagraphStyle("bd", parent=value, textColor=ORANGE, fontName="Helvetica-Bold", alignment=2)),
             Paragraph(f"− {_money(discount, currency)}", ParagraphStyle("bdv", parent=value, textColor=ORANGE, fontName="Helvetica-Bold", alignment=2)),
         ])
     totals_rows.append([
