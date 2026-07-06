@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Plus, Trash2, Pencil, FileDown, Send, ArrowLeft, ExternalLink, MapPin, KeyRound, Repeat } from "lucide-react";
@@ -199,6 +199,30 @@ export function EstimateEditor() {
     api.get("/items").then((r) => setItems(r.data));
   }, []);
 
+  // The customers list payload is trimmed for performance (no service_addresses,
+  // partial billing_address), so fetch the full record whenever a customer is
+  // selected — the Job Location dropdown needs the complete address book.
+  const [customerDetail, setCustomerDetail] = useState(null);
+  // When set (by onCustomer / ?customer_id prefill), default the location to
+  // the billing address once the full record arrives.
+  const pendingDefaultRef = useRef(null);
+  useEffect(() => {
+    if (!form.customer_id) { setCustomerDetail(null); return; }
+    let alive = true;
+    api.get(`/customers/${form.customer_id}`).then((r) => {
+      if (!alive) return;
+      setCustomerDetail(r.data);
+      if (pendingDefaultRef.current === r.data.id) {
+        pendingDefaultRef.current = null;
+        const b = r.data.billing_address;
+        if (b?.street || b?.city) {
+          setForm((s) => (s.customer_id === r.data.id ? { ...s, service_address_key: "billing", service_address: b } : s));
+        }
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [form.customer_id]);
+
   const loadEst = useCallback(async () => {
     if (isNew) return;
     const { data } = await api.get(`/estimates/${id}`);
@@ -233,12 +257,11 @@ export function EstimateEditor() {
     if (!cid || customers.length === 0 || form.customer_id) return;
     const c = customers.find((x) => x.id === cid);
     if (!c) return;
+    pendingDefaultRef.current = cid; // billing default applied once full record loads
     setForm((s) => ({
       ...s,
       customer_id: cid,
       customer_name: c.name || s.customer_name,
-      service_address_key: c.billing_address?.street ? "billing" : "",
-      service_address: c.billing_address?.street ? c.billing_address : null,
     }));
     // Clean the URL so a manual customer switch afterwards doesn't get re-clobbered
     const next = new URLSearchParams(searchParams);
@@ -246,7 +269,9 @@ export function EstimateEditor() {
     setSearchParams(next, { replace: true });
   }, [customers, isNew, searchParams, setSearchParams, form.customer_id]);
 
-  const customer = customers.find((c) => c.id === form.customer_id);
+  const customer = (customerDetail && customerDetail.id === form.customer_id)
+    ? customerDetail
+    : customers.find((c) => c.id === form.customer_id);
   const locations = useMemo(() => {
     if (!customer) return [];
     const locs = [];
@@ -288,12 +313,13 @@ export function EstimateEditor() {
 
   const onCustomer = (cid) => {
     const c = customers.find((x) => x.id === cid);
+    pendingDefaultRef.current = cid || null; // billing default applied once full record loads
     setForm((s) => ({
       ...s,
       customer_id: cid,
       customer_name: c?.name || s.customer_name,
-      service_address_key: cid && c?.billing_address?.street ? "billing" : "",
-      service_address: cid && c?.billing_address?.street ? c.billing_address : null,
+      service_address_key: "",
+      service_address: null,
     }));
   };
 

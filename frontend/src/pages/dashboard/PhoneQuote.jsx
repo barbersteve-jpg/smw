@@ -78,20 +78,24 @@ function CustomerPicker({ value, onChange }) {
       .slice(0, 6);
   }, [query, list]);
 
-  const pick = (c) => {
-    const [first, ...rest] = (c.name || "").split(" ");
+  const pick = async (c) => {
+    // List payload is trimmed (partial billing_address) — get the full record
+    // so street/postal prefill correctly.
+    let full = c;
+    try { full = (await api.get(`/customers/${c.id}`)).data; } catch { /* fall back to list row */ }
+    const [first, ...rest] = (full.name || "").split(" ");
     onChange({
-      customer_id: c.id,
-      first_name: c.first_name || first || "",
-      last_name: c.last_name || rest.join(" ") || "",
-      email: c.email || "",
-      phone: c.phone || c.mobile_phone || "",
-      street_address: c.billing_address?.street || c.address || "",
-      city: c.billing_address?.city || "",
-      postal_code: c.billing_address?.postal_code || "",
-      address: c.address || c.billing_address?.street || "",
+      customer_id: full.id,
+      first_name: full.first_name || first || "",
+      last_name: full.last_name || rest.join(" ") || "",
+      email: full.email || "",
+      phone: full.phone || full.mobile_phone || "",
+      street_address: full.billing_address?.street || full.address || "",
+      city: full.billing_address?.city || "",
+      postal_code: full.billing_address?.postal_code || "",
+      address: full.address || full.billing_address?.street || "",
     });
-    setQuery(c.name || "");
+    setQuery(full.name || "");
     setShowResults(false);
   };
 

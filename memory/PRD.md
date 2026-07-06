@@ -102,6 +102,15 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-06 — Service address pickers empty on new quotes/estimates/WOs)
+- **Bug (production)**: When creating a new estimate the "Job Location" dropdown only showed the billing address (city only) — no service addresses could be chosen. Same trimmed-list regression as the customer-edit bug, affecting three pages that built address pickers/prefills from the slim `GET /api/customers` list row.
+- **Fixes (frontend only)**:
+  - `Estimates.jsx` — fetches full record (`GET /customers/{id}`) whenever `form.customer_id` changes; `locations` dropdown built from that. `onCustomer` + `?customer_id=` prefill use a `pendingDefaultRef` so the billing address is auto-selected only after the full record arrives (never clobbers a saved location when editing an existing estimate).
+  - `Jobs.jsx` — same pattern for the work-order modal's Service location picker + `?new=1&customer_id=` prefill; address field auto-fills from full billing address.
+  - `PhoneQuote.jsx` — `pick()` now awaits the full record so street/postal prefill correctly.
+- **Verified via Playwright**: new estimate shows "Billing — Tiny / Cottage — Innisfil / Shop — Barrie" with billing auto-selected; WO modal same + flat address auto-filled; editing an existing estimate keeps its saved location key. Note: workspace tenancy is `localStorage.active_tenant_id` → `X-Tenant-Id` header.
+- NOTE: user must **redeploy to production** for this fix to take effect.
+
 ## Latest changes (2026-07-06 — Customer address save bug fix)
 - **Bug (production)**: Saving billing / extra service addresses did not persist to the customer profile. Root cause was two-fold, both regressions of the earlier list-payload performance trim:
   1. The edit form (`Customers.jsx`) was populated from the **trimmed** `GET /api/customers` list row (no full `billing_address`, no `service_addresses`), so it opened empty and `PUT` overwrote the profile with blanks. **Fix**: `openEdit()` now always fetches the full record via `GET /api/customers/{id}` before opening the editor (both the pencil button and the `?edit={id}` deep-link).

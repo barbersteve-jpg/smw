@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -36,6 +36,29 @@ export default function Jobs() {
   };
   useEffect(() => { load(); }, []);
 
+  // The customers list payload is trimmed for performance (no service_addresses,
+  // partial billing_address) — fetch the full record for the selected customer
+  // so the Service location picker shows every saved address.
+  const [customerDetail, setCustomerDetail] = useState(null);
+  const pendingDefaultRef = useRef(null); // apply billing default once full record loads
+  useEffect(() => {
+    if (!form.customer_id) { setCustomerDetail(null); return; }
+    let alive = true;
+    api.get(`/customers/${form.customer_id}`).then((r) => {
+      if (!alive) return;
+      setCustomerDetail(r.data);
+      if (pendingDefaultRef.current === r.data.id) {
+        pendingDefaultRef.current = null;
+        const b = r.data.billing_address;
+        if (b?.street || b?.city) {
+          const flat = [b.street, b.city, b.province, b.postal_code].filter(Boolean).join(", ");
+          setForm((s) => (s.customer_id === r.data.id ? { ...s, service_address_key: "billing", service_address: b, address: flat } : s));
+        }
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [form.customer_id]);
+
   // Auto-open the "New work order" modal with a prefilled customer when we
   // arrive from a customer profile via ?new=1&customer_id=X.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -46,13 +69,11 @@ export default function Jobs() {
     const cid = searchParams.get("customer_id") || "";
     const c = cid ? customers.find((x) => x.id === cid) : null;
     setEditing(null);
+    pendingDefaultRef.current = cid || null; // billing default applied once full record loads
     setForm({
       ...EMPTY,
       customer_id: c?.id || "",
       customer_name: c?.name || "",
-      service_address_key: c?.billing_address?.street ? "billing" : "",
-      service_address: c?.billing_address?.street ? c.billing_address : null,
-      address: c?.billing_address?.street ? [c.billing_address.street, c.billing_address.city, c.billing_address.province, c.billing_address.postal_code].filter(Boolean).join(", ") : "",
     });
     setOpen(true);
     // Clean the URL so refreshing doesn't re-open the modal
@@ -179,13 +200,13 @@ export default function Jobs() {
                 <select data-testid="job-customer-picker" value={form.customer_id} onChange={(e) => {
                   const cid = e.target.value;
                   const c = customers.find((x) => x.id === cid);
+                  pendingDefaultRef.current = cid || null; // billing default applied once full record loads
                   setForm((s) => ({
                     ...s,
                     customer_id: cid,
                     customer_name: c?.name || s.customer_name,
-                    service_address_key: cid && c?.billing_address?.street ? "billing" : "",
-                    service_address: cid && c?.billing_address?.street ? c.billing_address : null,
-                    address: cid && c?.billing_address?.street ? [c.billing_address.street, c.billing_address.city, c.billing_address.province, c.billing_address.postal_code].filter(Boolean).join(", ") : s.address,
+                    service_address_key: "",
+                    service_address: null,
                   }));
                 }} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
                   <option value="">— Customer (optional) —</option>
@@ -193,7 +214,9 @@ export default function Jobs() {
                 </select>
                 <input placeholder="Or type customer name" value={form.customer_name} onChange={upd("customer_name")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
                 {(() => {
-                  const c = customers.find((x) => x.id === form.customer_id);
+                  const c = (customerDetail && customerDetail.id === form.customer_id)
+                    ? customerDetail
+                    : customers.find((x) => x.id === form.customer_id);
                   if (!c) return null;
                   const locations = [];
                   if (c.billing_address?.street || c.billing_address?.city) {
