@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Plus, Trash2, Pencil, Send, ExternalLink, FileDown } from "lucide-react";
@@ -23,6 +23,10 @@ export default function Invoices() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
+  const nav = useNavigate();
+  // Set when the modal was opened from a customer profile (?new=1&customer_id=X):
+  // after saving, return to that profile instead of staying on the invoice list.
+  const [returnToProfileId, setReturnToProfileId] = useState(null);
 
   const load = async () => {
     const [i, c] = await Promise.all([api.get("/invoices"), api.get("/customers")]);
@@ -40,6 +44,7 @@ export default function Invoices() {
     const cid = searchParams.get("customer_id") || "";
     const c = cid ? customers.find((x) => x.id === cid) : null;
     setEditing(null);
+    setReturnToProfileId(cid || null);
     setForm({
       ...EMPTY,
       customer_id: c?.id || "",
@@ -70,7 +75,9 @@ export default function Invoices() {
       if (editing) await api.put(`/invoices/${editing.id}`, payload);
       else await api.post("/invoices", payload);
       toast.success(editing ? "Invoice updated" : "Invoice created");
-      setOpen(false); setEditing(null); setForm(EMPTY); load();
+      setOpen(false); setEditing(null); setForm(EMPTY);
+      if (returnToProfileId) { nav(`/dashboard/customers/${returnToProfileId}`); return; }
+      load();
     } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
   };
   const startEdit = (it) => { setEditing(it); setForm({ ...EMPTY, ...it }); setOpen(true); };
@@ -102,7 +109,7 @@ export default function Invoices() {
           <span className="label-eyebrow text-firefox-orange">Invoices</span>
           <h1 className="font-display font-black text-3xl text-firefox-deep mt-1">Get paid</h1>
         </div>
-        <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setEditing(null); setForm(EMPTY); } }}>
+        <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setEditing(null); setForm(EMPTY); setReturnToProfileId(null); } }}>
           <DialogTrigger asChild>
             <button data-testid={DASH.newInvoiceBtn} className="btn-primary px-4 py-2.5 rounded-md text-sm inline-flex items-center gap-2"><Plus size={16} /> New invoice</button>
           </DialogTrigger>

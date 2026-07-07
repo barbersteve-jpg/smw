@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Plus, Trash2, Pencil, RepeatIcon, Users, MapPin, KeyRound, Printer, Receipt, X } from "lucide-react";
@@ -29,6 +29,10 @@ export default function Jobs() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [showOccurrences, setShowOccurrences] = useState(false);
+  const nav = useNavigate();
+  // Set when the modal was opened from a customer profile (?new=1&customer_id=X):
+  // after saving, return to that profile instead of staying on the WO list.
+  const [returnToProfileId, setReturnToProfileId] = useState(null);
 
   const load = async () => {
     const [j, c, st] = await Promise.all([api.get("/jobs"), api.get("/customers"), api.get("/staff")]);
@@ -69,6 +73,7 @@ export default function Jobs() {
     const cid = searchParams.get("customer_id") || "";
     const c = cid ? customers.find((x) => x.id === cid) : null;
     setEditing(null);
+    setReturnToProfileId(cid || null);
     pendingDefaultRef.current = cid || null; // billing default applied once full record loads
     setForm({
       ...EMPTY,
@@ -139,7 +144,9 @@ export default function Jobs() {
         : await api.post("/jobs", payload);
       const childCount = data?.children_created;
       toast.success(editing ? "Work order updated" : (childCount ? `Work order + ${childCount} recurring occurrences created` : "Work order created"));
-      setOpen(false); setEditing(null); setForm(EMPTY); load();
+      setOpen(false); setEditing(null); setForm(EMPTY);
+      if (returnToProfileId) { nav(`/dashboard/customers/${returnToProfileId}`); return; }
+      load();
     } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
   };
 
@@ -189,7 +196,7 @@ export default function Jobs() {
             <input type="checkbox" checked={showOccurrences} onChange={(e) => setShowOccurrences(e.target.checked)} className="accent-firefox-orange" />
             Show recurring occurrences
           </label>
-          <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setEditing(null); setForm(EMPTY); } }}>
+          <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setEditing(null); setForm(EMPTY); setReturnToProfileId(null); } }}>
             <DialogTrigger asChild>
               <button data-testid={DASH.newJobBtn} className="btn-primary px-4 py-2.5 rounded-md text-sm inline-flex items-center gap-2"><Plus size={16} /> New work order</button>
             </DialogTrigger>

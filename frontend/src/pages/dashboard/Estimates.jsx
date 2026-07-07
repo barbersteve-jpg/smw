@@ -251,12 +251,15 @@ export function EstimateEditor() {
 
   // Prefill from ?customer_id=X (linked from the customer profile "New estimate" button)
   const [searchParams, setSearchParams] = useSearchParams();
+  // Set when arriving from a customer profile: after saving, return there.
+  const [returnToProfileId, setReturnToProfileId] = useState(null);
   useEffect(() => {
     if (!isNew) return;
     const cid = searchParams.get("customer_id");
     if (!cid || customers.length === 0 || form.customer_id) return;
     const c = customers.find((x) => x.id === cid);
     if (!c) return;
+    setReturnToProfileId(cid);
     pendingDefaultRef.current = cid; // billing default applied once full record loads
     setForm((s) => ({
       ...s,
@@ -354,7 +357,8 @@ export function EstimateEditor() {
         await api.post(`/estimates/${data.id}/send`);
         toast.success(`Sent to ${data.customer_snapshot?.email || "customer"}`);
       }
-      nav(`/dashboard/estimates/${data.id}`, { replace: true });
+      if (returnToProfileId) nav(`/dashboard/customers/${returnToProfileId}`);
+      else nav(`/dashboard/estimates/${data.id}`, { replace: true });
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || "Save failed");
     } finally { setSaving(false); }

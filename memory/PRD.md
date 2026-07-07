@@ -102,6 +102,12 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-07 — Return to profile after WO/estimate/invoice creation)
+- **UX consistency**: Creating a **work order**, **estimate**, or **invoice** from a customer profile ("New work order" / "New estimate" / "New invoice" buttons) now returns to that customer's profile after saving, instead of leaving you on the respective list page. Creating from the list pages directly is unchanged.
+- Implementation: `Jobs.jsx` + `Invoices.jsx` track `returnToProfileId` when the modal opens via `?new=1&customer_id=X` (cleared on modal close); `Estimates.jsx` tracks it from the `?customer_id=` prefill; each navigates to `/dashboard/customers/{id}` on save success.
+- **Verified via Playwright**: all three flows land back on the profile after save; new records visible in profile tabs. Test records cleaned up.
+- NOTE: user must **redeploy to production** for this to take effect.
+
 ## Latest changes (2026-07-07 — Stay on customer profile after edit)
 - **UX fix**: Editing a customer from their profile ("Edit details" → add address/contact → Save) now returns to the **customer profile** instead of dumping the user back on the customer list. Cancel/back does the same, and the back button reads "Back to customer". Edits started from the list's pencil icon still return to the list.
 - Implementation: `Customers.jsx` tracks `returnToProfileId` when opened via the `?edit={id}` deep-link and navigates to `/dashboard/customers/{id}` on save/close; `Editor` accepts a `backLabel` prop.
