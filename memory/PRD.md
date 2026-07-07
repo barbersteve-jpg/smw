@@ -102,6 +102,12 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-07 — Stay on customer profile after edit)
+- **UX fix**: Editing a customer from their profile ("Edit details" → add address/contact → Save) now returns to the **customer profile** instead of dumping the user back on the customer list. Cancel/back does the same, and the back button reads "Back to customer". Edits started from the list's pencil icon still return to the list.
+- Implementation: `Customers.jsx` tracks `returnToProfileId` when opened via the `?edit={id}` deep-link and navigates to `/dashboard/customers/{id}` on save/close; `Editor` accepts a `backLabel` prop.
+- **Verified via Playwright**: profile → Edit → add service address → Save lands on profile with new address visible; Cancel also returns to profile.
+- NOTE: user must **redeploy to production** for this to take effect.
+
 ## Latest changes (2026-07-06 — Owner-side estimate approval → unscheduled WO)
 - **Feature/gap fix**: Setting an estimate's status to "approved" in the dashboard (or creating one already approved) now auto-creates an **unscheduled** work order — mirroring the customer's public approve link. Previously only the public flow created the WO.
 - **Backend** (`server.py`): `PUT /estimates/{eid}` detects the draft/sent→approved flip, stamps `approved_at`, and calls the idempotent `_create_work_order_from_estimate` (returns `work_order_id`/`work_order_no` in the response only when newly created). `POST /estimates` handles status=approved on create. Also `_build_estimate_doc` now preserves `lead_id`, `invoice_id`, `approved_at`, `signature_name`, `selected_tier_*`, `source`, `sent_at` on edit (replace_one previously dropped them).

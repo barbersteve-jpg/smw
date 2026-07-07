@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Plus, Trash2, Pencil, ArrowLeft, MapPin, Mail, Phone, Building2, Home, UserPlus, Upload, Loader2, GitMerge } from "lucide-react";
 import { DASH } from "@/constants/testIds";
@@ -90,7 +90,7 @@ function AddressBlock({ value, onChange, prefix = "billing" }) {
   );
 }
 
-function Editor({ initial, onClose, onSaved }) {
+function Editor({ initial, onClose, onSaved, backLabel = "Back to customers" }) {
   const [form, setForm] = useState(initial);
   const [saving, setSaving] = useState(false);
   const set = (k, v) => setForm((s) => ({ ...s, [k]: v }));
@@ -139,7 +139,7 @@ function Editor({ initial, onClose, onSaved }) {
   return (
     <form onSubmit={save} className="space-y-10">
       <div>
-        <button type="button" onClick={onClose} className="text-sm font-semibold text-firefox-deep/65 hover:text-firefox-orange inline-flex items-center gap-1 mb-4" data-testid="customer-back-btn"><ArrowLeft size={14} /> Back to customers</button>
+        <button type="button" onClick={onClose} className="text-sm font-semibold text-firefox-deep/65 hover:text-firefox-orange inline-flex items-center gap-1 mb-4" data-testid="customer-back-btn"><ArrowLeft size={14} /> {backLabel}</button>
         <h1 className="font-display font-extrabold text-3xl text-firefox-deep">{form.id ? "Edit customer" : "New customer"}</h1>
       </div>
 
@@ -309,6 +309,10 @@ export default function Customers() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const fileRef = useRef(null);
+  const nav = useNavigate();
+  // When the editor was opened from the customer profile ("Edit details"),
+  // return to that profile after save/cancel instead of the customer list.
+  const [returnToProfileId, setReturnToProfileId] = useState(null);
 
   // Debounce search input so typing doesn't re-filter/re-render 2000 rows on
   // every keystroke — the previous behavior froze the browser.
@@ -336,7 +340,10 @@ export default function Customers() {
   // Allow ?edit={id} deep-link from CustomerProfile's "Edit details" button.
   useEffect(() => {
     const editId = new URLSearchParams(window.location.search).get("edit");
-    if (editId) openEdit({ id: editId });
+    if (editId) {
+      setReturnToProfileId(editId);
+      openEdit({ id: editId });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -371,11 +378,19 @@ export default function Customers() {
   };
 
   if (editing) {
+    const closeToProfile = () => nav(`/dashboard/customers/${returnToProfileId}`);
     return (
       <Editor
         initial={editing.id ? fromExisting(editing) : newCustomer()}
-        onClose={() => setEditing(null)}
-        onSaved={() => { setEditing(null); load(); }}
+        backLabel={returnToProfileId ? "Back to customer" : "Back to customers"}
+        onClose={() => {
+          if (returnToProfileId) closeToProfile();
+          else setEditing(null);
+        }}
+        onSaved={() => {
+          if (returnToProfileId) closeToProfile();
+          else { setEditing(null); load(); }
+        }}
       />
     );
   }
