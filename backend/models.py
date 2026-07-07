@@ -55,6 +55,27 @@ class CustomerIn(BaseModel):
     service_addresses: List[Address] = []
 
 
+class ExternalCustomerIn(BaseModel):
+    """Payload for the API-key-secured external customer creation endpoint.
+    Same shape as CustomerIn but `name` is optional — callers may send
+    first/last or business_name instead."""
+    name: Optional[str] = ""
+    first_name: Optional[str] = ""
+    last_name: Optional[str] = ""
+    business_name: Optional[str] = ""
+    email: Optional[str] = ""
+    phone: Optional[str] = ""
+    phone_alt: Optional[str] = ""
+    kind: Optional[str] = "residential"
+    notes: Optional[str] = ""
+    notify_email: bool = True
+    notify_sms: bool = True
+    additional_contacts: List[ContactPerson] = []
+    billing_address: Optional[Address] = None
+    service_addresses: List[Address] = []
+    source: Optional[str] = ""
+
+
 # ---------------------------- Forms ----------------------------
 class FormField(BaseModel):
     id: str

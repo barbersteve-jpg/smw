@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { DASH } from "@/constants/testIds";
 import ZohoIntegrationCard from "@/components/dashboard/ZohoIntegrationCard";
 import CompaniesCard from "@/components/dashboard/CompaniesCard";
+import ApiAccessCard from "@/components/dashboard/ApiAccessCard";
 
 export default function Settings() {
   const { user } = useAuth();
@@ -80,6 +81,7 @@ export default function Settings() {
       </section>
 
       <ZohoIntegrationCard />
+      <ApiAccessCard />
       <CompaniesCard />
 
       <section className="rounded-xl border border-firefox-deep/10 bg-white p-6 mt-6">

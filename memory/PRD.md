@@ -102,6 +102,14 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-07 — External API: create customers from other programs)
+- **Feature**: API-key-secured endpoint `POST /api/external/customers` lets outside programs (user's custom Nexel Automation) create customers. Per-workspace keys (`{tenant}_live_<token>` in `api_keys` collection) decide which business the customer lands in; sent via `X-API-Key` header.
+- **Dedupe**: matches existing customers by email (case-insensitive) or phone (last-10-digits, format-agnostic) within the tenant — returns the existing record with `"created": false` instead of duplicating.
+- **Key management**: `GET /api/settings/api-keys`, `POST /api/settings/api-keys/{tenant_id}/regenerate` (rotate invalidates old), `DELETE .../{tenant_id}` (revoke). New Settings → "API Access" card (`ApiAccessCard.jsx`): per-workspace generate/reveal/copy/regenerate/revoke, last-used stamp, collapsible curl usage docs for developers.
+- **Payload**: `ExternalCustomerIn` (models.py) — name OR first/last OR business_name required; supports billing_address, service_addresses, additional_contacts, notes, source (defaults "api"). Created customers get owner_id from the key's owner and flow into Zoho sync via `schedule_customer_sync`.
+- **Verified**: `/app/backend/tests/test_external_api_customers.py` 6/6 (auth 401s, create, email+phone dedupe, name validation, rotate invalidates old key + tenant routing, revoke) + customers regression 14/14 + Playwright on the Settings card.
+- NOTE: user must **redeploy to production**; the docs card shows the production endpoint URL automatically there.
+
 ## Latest changes (2026-07-07 — Return to profile after WO/estimate/invoice creation)
 - **UX consistency**: Creating a **work order**, **estimate**, or **invoice** from a customer profile ("New work order" / "New estimate" / "New invoice" buttons) now returns to that customer's profile after saving, instead of leaving you on the respective list page. Creating from the list pages directly is unchanged.
 - Implementation: `Jobs.jsx` + `Invoices.jsx` track `returnToProfileId` when the modal opens via `?new=1&customer_id=X` (cleared on modal close); `Estimates.jsx` tracks it from the `?customer_id=` prefill; each navigates to `/dashboard/customers/{id}` on save success.

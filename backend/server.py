@@ -108,6 +108,7 @@ from models import (
     SmsRequest,
     EmailRequest,
     PartnerIn,
+    ExternalCustomerIn,
 )
 
 
@@ -355,6 +356,107 @@ async def merge_customers(body: dict, user: dict = Depends(get_current_user)):
     await db.customers.delete_one({"id": loser_id})
 
     return {"ok": True, "keeper_id": keeper_id, "moved": moved}
+
+
+# ---------------------------- External API (API-key access) ----------------------------
+# Lets outside programs (e.g. nexelautomation.com) create customers via a
+# per-workspace secret key sent in the X-API-Key header. Keys are managed
+# from Settings → API Access.
+
+def _digits_only(s: Optional[str]) -> str:
+    return "".join(ch for ch in (s or "") if ch.isdigit())
+
+
+@api.get("/settings/api-keys")
+async def list_api_keys(user: dict = Depends(require_admin)):
+    allowed = user.get("tenant_ids") or [DEFAULT_TENANT_ID]
+    return await db.api_keys.find(
+        {"owner_id": user["id"], "tenant_id": {"$in": allowed}}, {"_id": 0}
+    ).to_list(50)
+
+
+@api.post("/settings/api-keys/{tenant_id}/regenerate")
+async def regenerate_api_key(tenant_id: str, user: dict = Depends(require_admin)):
+    allowed = user.get("tenant_ids") or [DEFAULT_TENANT_ID]
+    if tenant_id not in allowed:
+        raise HTTPException(status_code=403, detail="No access to that tenant")
+    now = datetime.now(timezone.utc).isoformat()
+    key = f"{tenant_id}_live_{secrets.token_urlsafe(32)}"
+    existing = await db.api_keys.find_one({"owner_id": user["id"], "tenant_id": tenant_id})
+    if existing:
+        await db.api_keys.update_one({"id": existing["id"]}, {"$set": {"key": key, "rotated_at": now}})
+    else:
+        await db.api_keys.insert_one({
+            "id": str(uuid.uuid4()), "owner_id": user["id"], "tenant_id": tenant_id,
+            "key": key, "created_at": now, "rotated_at": None, "last_used_at": None,
+        })
+    return await db.api_keys.find_one({"owner_id": user["id"], "tenant_id": tenant_id}, {"_id": 0})
+
+
+@api.delete("/settings/api-keys/{tenant_id}")
+async def revoke_api_key(tenant_id: str, user: dict = Depends(require_admin)):
+    res = await db.api_keys.delete_one({"owner_id": user["id"], "tenant_id": tenant_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="No API key for that workspace")
+    return {"ok": True}
+
+
+async def _require_api_key(request: Request) -> dict:
+    key = (request.headers.get("X-API-Key") or "").strip()
+    if not key:
+        raise HTTPException(status_code=401, detail="Missing X-API-Key header")
+    rec = await db.api_keys.find_one({"key": key}, {"_id": 0})
+    if not rec:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+    await db.api_keys.update_one(
+        {"key": key}, {"$set": {"last_used_at": datetime.now(timezone.utc).isoformat()}}
+    )
+    return rec
+
+
+async def _find_duplicate_customer(tenant_id: str, email: str, phone: str) -> Optional[str]:
+    """Match by email (case-insensitive) or phone (last 10 digits) within a tenant."""
+    email = (email or "").strip().lower()
+    pd = _digits_only(phone)[-10:]
+    if not email and not pd:
+        return None
+    cur = db.customers.find(
+        {"tenant_id": tenant_id},
+        {"_id": 0, "id": 1, "email": 1, "phone": 1, "phone_alt": 1},
+    )
+    async for c in cur:
+        if email and (c.get("email") or "").strip().lower() == email:
+            return c["id"]
+        if pd and pd in (_digits_only(c.get("phone"))[-10:], _digits_only(c.get("phone_alt"))[-10:]):
+            return c["id"]
+    return None
+
+
+@api.post("/external/customers")
+async def external_create_customer(body: ExternalCustomerIn, request: Request, background: BackgroundTasks):
+    rec = await _require_api_key(request)
+    doc = body.model_dump()
+    name = (doc.get("name") or "").strip() \
+        or f"{(doc.get('first_name') or '').strip()} {(doc.get('last_name') or '').strip()}".strip() \
+        or (doc.get("business_name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Provide name, first_name/last_name, or business_name")
+    dup_id = await _find_duplicate_customer(rec["tenant_id"], doc.get("email"), doc.get("phone"))
+    if dup_id:
+        existing = await db.customers.find_one({"id": dup_id}, {"_id": 0})
+        return {"ok": True, "created": False, "customer_id": dup_id, "customer": existing}
+    doc["name"] = name
+    doc = _normalize_customer_payload(doc)
+    doc["id"] = str(uuid.uuid4())
+    doc["owner_id"] = rec["owner_id"]
+    doc["tenant_id"] = rec["tenant_id"]
+    doc["source"] = (doc.get("source") or "").strip() or "api"
+    doc["created_at"] = datetime.now(timezone.utc).isoformat()
+    await db.customers.insert_one(doc)
+    doc.pop("_id", None)
+    schedule_customer_sync(background, db, rec["owner_id"], doc["id"])
+    return {"ok": True, "created": True, "customer_id": doc["id"], "customer": doc}
+
 
 
 # ---------------------------- Customer CSV import (Markate-compatible) ----------------------------
