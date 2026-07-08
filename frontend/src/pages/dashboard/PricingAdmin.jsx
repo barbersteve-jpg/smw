@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { Plus, Trash2, Save } from "lucide-react";
+import { useTenant } from "@/context/TenantContext";
+import ScoopitPricingCard from "@/components/dashboard/ScoopitPricingCard";
 
 const MODES = [
   { id: "sqft", label: "Per-unit rate" },
@@ -16,9 +18,13 @@ const UNITS = [
 const UNIT_SHORT = Object.fromEntries(UNITS.map((u) => [u.id, u.short]));
 
 export default function PricingAdmin() {
+  const { activeTenantId } = useTenant();
   const [doc, setDoc] = useState(null);
 
   useEffect(() => { api.get("/pricing/config").then((r) => setDoc(r.data)); }, []);
+
+  // The Scoop It workspace has its own simple per-visit pricing model.
+  if (activeTenantId === "scoopit") return <ScoopitPricingCard />;
 
   if (!doc) return <div className="p-10 text-firefox-deep/60">Loading...</div>;
 

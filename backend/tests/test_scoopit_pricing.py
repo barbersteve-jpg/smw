@@ -1,0 +1,71 @@
+"""Scoop It pricing config — public read + admin update."""
+import os
+import pytest
+import requests
+
+BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://service-dispatch-50.preview.emergentagent.com").rstrip("/")
+ADMIN_EMAIL = os.environ.get("TEST_ADMIN_EMAIL", "steve@simcoemobilewash.com")
+ADMIN_PASSWORD = os.environ.get("TEST_ADMIN_PASSWORD", "Harman68#")
+
+
+@pytest.fixture(scope="module")
+def admin():
+    s = requests.Session()
+    r = s.post(f"{BASE_URL}/api/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})
+    assert r.status_code == 200, r.text
+    s.headers.update({"Authorization": f"Bearer {r.json()['access_token']}", "Content-Type": "application/json"})
+    return s
+
+
+@pytest.fixture(scope="module")
+def original(admin):
+    """Snapshot the current config and restore it after the module runs."""
+    doc = requests.get(f"{BASE_URL}/api/public/scoopit/pricing").json()
+    yield doc
+    admin.put(f"{BASE_URL}/api/scoopit/pricing", json={"frequencies": doc["frequencies"], "addons": doc["addons"]})
+
+
+def test_public_pricing_readable_without_auth(original):
+    r = requests.get(f"{BASE_URL}/api/public/scoopit/pricing")
+    assert r.status_code == 200
+    d = r.json()
+    assert set(d["frequencies"].keys()) == {"weekly", "biweekly", "onetime"}
+    assert "deodorize" in d["addons"] and "takeaway" in d["addons"]
+    for f in d["frequencies"].values():
+        assert f["base"] >= 0 and f["per_extra_dog"] >= 0
+
+
+def test_update_requires_admin(original):
+    r = requests.put(f"{BASE_URL}/api/scoopit/pricing", json={"addons": {"deodorize": 1}})
+    assert r.status_code == 401
+
+
+def test_admin_can_update_and_public_reflects(admin, original):
+    r = admin.put(f"{BASE_URL}/api/scoopit/pricing", json={
+        "frequencies": {"weekly": {"base": 30, "per_extra_dog": 6, "visits_per_month": 4}},
+        "addons": {"deodorize": 12},
+    })
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["frequencies"]["weekly"]["base"] == 30
+    assert d["frequencies"]["weekly"]["per_extra_dog"] == 6
+    assert d["addons"]["deodorize"] == 12
+    # untouched values preserved
+    assert d["frequencies"]["biweekly"]["base"] == original["frequencies"]["biweekly"]["base"]
+    assert d["addons"]["takeaway"] == original["addons"]["takeaway"]
+    # public endpoint reflects the change
+    pub = requests.get(f"{BASE_URL}/api/public/scoopit/pricing").json()
+    assert pub["frequencies"]["weekly"]["base"] == 30
+
+
+def test_bad_values_fall_back(admin, original):
+    r = admin.put(f"{BASE_URL}/api/scoopit/pricing", json={
+        "frequencies": {"weekly": {"base": "not-a-number", "per_extra_dog": -5}},
+        "addons": {"takeaway": None},
+    })
+    assert r.status_code == 200
+    d = r.json()
+    # invalid inputs keep the previous values
+    assert d["frequencies"]["weekly"]["base"] == 30  # from previous test
+    assert d["frequencies"]["weekly"]["per_extra_dog"] == 6
+    assert d["addons"]["takeaway"] == original["addons"]["takeaway"]

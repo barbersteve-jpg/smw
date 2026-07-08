@@ -9,24 +9,28 @@ import { getAnalyticsSessionId, trackEvent } from "@/lib/analytics";
 
 const SITE = SITES.scoopit;
 
-// Simple pricing model mirroring scoopit.dog's calculator:
-//   base $25/visit for 1 dog weekly. +$5 each additional dog. Bi-weekly +$3. One-time = $100 base flat (deep clean).
-//   Deodorize add-on $10/visit. Take-the-poop $5/visit.
-// Monthly billing: weekly = 4 visits/mo, bi-weekly = 2 visits/mo (rounded for simple, predictable invoicing).
-const PRICING = {
-  weekly: { base: 25, per_extra_dog: 5, period: "/visit", visits_per_month: 4 },
-  biweekly: { base: 28, per_extra_dog: 5, period: "/visit", visits_per_month: 2 },
-  onetime: { base: 100, per_extra_dog: 15, period: "one-time", visits_per_month: 0 },
+// Default pricing (mirrors backend SCOOPIT_PRICING_DEFAULTS) — used until the
+// live config loads from GET /api/public/scoopit/pricing, which the owner can
+// edit under Dashboard → Quote Pricing (Scoop It workspace).
+const DEFAULT_PRICING = {
+  frequencies: {
+    weekly: { base: 25, per_extra_dog: 5, visits_per_month: 4 },
+    biweekly: { base: 28, per_extra_dog: 5, visits_per_month: 2 },
+    onetime: { base: 100, per_extra_dog: 15, visits_per_month: 0 },
+  },
+  addons: { deodorize: 10, takeaway: 5 },
 };
 
-function computePrice({ dogs, frequency, deodorize, takeAway }) {
-  const p = PRICING[frequency];
+function computePrice(pricing, { dogs, frequency, deodorize, takeAway }) {
+  const p = pricing?.frequencies?.[frequency];
   if (!p) return null;
-  let perVisit = p.base + p.per_extra_dog * Math.max(0, (dogs || 1) - 1);
-  if (deodorize) perVisit += 10;
-  if (takeAway) perVisit += 5;
-  const monthly = p.visits_per_month > 0 ? perVisit * p.visits_per_month : 0;
-  return { perVisit, monthly, period: p.period, visitsPerMonth: p.visits_per_month };
+  let perVisit = (Number(p.base) || 0) + (Number(p.per_extra_dog) || 0) * Math.max(0, (dogs || 1) - 1);
+  if (deodorize) perVisit += Number(pricing?.addons?.deodorize) || 0;
+  if (takeAway) perVisit += Number(pricing?.addons?.takeaway) || 0;
+  const visitsPerMonth = Number(p.visits_per_month) || 0;
+  const period = frequency === "onetime" ? "one-time" : "/visit";
+  const monthly = visitsPerMonth > 0 ? perVisit * visitsPerMonth : 0;
+  return { perVisit, monthly, period, visitsPerMonth };
 }
 
 export default function ScoopitQuote() {
@@ -44,10 +48,15 @@ export default function ScoopitQuote() {
   const [city, setCity] = useState("Barrie");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const [pricing, setPricing] = useState(DEFAULT_PRICING);
+
+  useEffect(() => {
+    api.get("/public/scoopit/pricing").then((r) => setPricing(r.data)).catch(() => {});
+  }, []);
 
   useEffect(() => { trackEvent("quote_started", { kind: "scoopit" }); }, []);
 
-  const estimate = useMemo(() => computePrice({ dogs, frequency, deodorize, takeAway }), [dogs, frequency, deodorize, takeAway]);
+  const estimate = useMemo(() => computePrice(pricing, { dogs, frequency, deodorize, takeAway }), [pricing, dogs, frequency, deodorize, takeAway]);
   const isRecurring = frequency !== "onetime";
   // Force per_visit billing on one-time service (no monthly possible).
   const effectiveBilling = isRecurring ? billing : "per_visit";
@@ -189,7 +198,7 @@ export default function ScoopitQuote() {
                   <div className="font-bold text-emerald-950 text-sm">🌸 Deodorizing Treatment</div>
                   <div className="text-xs text-emerald-900/65">Pet-safe, eco-friendly</div>
                 </div>
-                <span className="font-bold text-emerald-700 text-sm">+$10/visit</span>
+                <span className="font-bold text-emerald-700 text-sm">+${Number(pricing?.addons?.deodorize) || 0}/visit</span>
               </label>
               <label className="flex items-center gap-3 p-3 rounded-lg border-2 border-emerald-200 cursor-pointer hover:bg-emerald-50/50">
                 <input type="checkbox" checked={takeAway} onChange={(e) => setTakeAway(e.target.checked)} className="w-5 h-5 accent-emerald-600" data-testid="scoopit-addon-takeaway" />
@@ -197,7 +206,7 @@ export default function ScoopitQuote() {
                   <div className="font-bold text-emerald-950 text-sm">🐾 Take the Poop With Us</div>
                   <div className="text-xs text-emerald-900/65">Bag it and remove it</div>
                 </div>
-                <span className="font-bold text-emerald-700 text-sm">+$5/visit</span>
+                <span className="font-bold text-emerald-700 text-sm">+${Number(pricing?.addons?.takeaway) || 0}/visit</span>
               </label>
             </div>
 

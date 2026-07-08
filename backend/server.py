@@ -2973,6 +2973,61 @@ def compute_service_price(service: Dict[str, Any], qty: int) -> float:
     rate = float(service.get("price_per_sqft") or 0)
     return round(max(rate * qty, min_price), 2) if rate > 0 else 0.0
 
+# ---------------------------- Scoop It pricing (editable) ----------------------------
+SCOOPIT_PRICING_DEFAULTS = {
+    "id": "scoopit",
+    "frequencies": {
+        "weekly": {"base": 25.0, "per_extra_dog": 5.0, "visits_per_month": 4},
+        "biweekly": {"base": 28.0, "per_extra_dog": 5.0, "visits_per_month": 2},
+        "onetime": {"base": 100.0, "per_extra_dog": 15.0, "visits_per_month": 0},
+    },
+    "addons": {"deodorize": 10.0, "takeaway": 5.0},
+}
+
+
+def _num_or(v, fallback: float) -> float:
+    try:
+        n = float(v)
+        return n if n >= 0 else fallback
+    except (TypeError, ValueError):
+        return fallback
+
+
+async def get_scoopit_pricing_doc() -> dict:
+    doc = await db.pricing_config.find_one({"id": "scoopit"}, {"_id": 0})
+    if not doc:
+        await db.pricing_config.insert_one(dict(SCOOPIT_PRICING_DEFAULTS))
+        doc = dict(SCOOPIT_PRICING_DEFAULTS)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.get("/public/scoopit/pricing")
+async def get_scoopit_pricing():
+    """Public — the scoopit.dog quote form reads live rates from here."""
+    return await get_scoopit_pricing_doc()
+
+
+@api.put("/scoopit/pricing")
+async def update_scoopit_pricing(payload: Dict[str, Any], user: dict = Depends(require_admin)):
+    cur = await get_scoopit_pricing_doc()
+    freqs_in = payload.get("frequencies") or {}
+    addons_in = payload.get("addons") or {}
+    upd = {"frequencies": {}, "addons": {}}
+    for k in ("weekly", "biweekly", "onetime"):
+        cur_f = (cur.get("frequencies") or {}).get(k) or {}
+        f = freqs_in.get(k) or {}
+        upd["frequencies"][k] = {
+            "base": _num_or(f.get("base"), cur_f.get("base", 0)),
+            "per_extra_dog": _num_or(f.get("per_extra_dog"), cur_f.get("per_extra_dog", 0)),
+            "visits_per_month": int(_num_or(f.get("visits_per_month"), cur_f.get("visits_per_month", 0))),
+        }
+    for k in ("deodorize", "takeaway"):
+        upd["addons"][k] = _num_or(addons_in.get(k), (cur.get("addons") or {}).get(k, 0))
+    await db.pricing_config.update_one({"id": "scoopit"}, {"$set": upd}, upsert=True)
+    return await get_scoopit_pricing_doc()
+
+
 @api.get("/pricing/config")
 async def get_pricing_config():
     return await get_pricing_doc()

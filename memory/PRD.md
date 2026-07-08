@@ -102,6 +102,14 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-08 — Editable Scoop It pricing)
+- **Feature**: Scoop It's quote rates are no longer hardcoded. New config doc `pricing_config {id: "scoopit"}`: per-frequency `base`, `per_extra_dog`, `visits_per_month` (weekly/biweekly/onetime) + `addons` (deodorize, takeaway).
+- **Backend**: `GET /api/public/scoopit/pricing` (public, auto-seeds defaults: weekly $25/+$5, biweekly $28/+$5, onetime $100/+$15, deodorize $10, takeaway $5), `PUT /api/scoopit/pricing` (admin, merges partial updates, invalid/negative values fall back to current).
+- **Admin UI**: Dashboard → Quote Pricing now shows `ScoopitPricingCard` when the **Scoop It workspace** is active (SMW workspace still gets the power-washing config). Live example line ("2 dogs weekly = $X/visit · $Y/month").
+- **Quote form** (`ScoopitQuote.jsx`): fetches live pricing on mount (defaults as fallback), dynamic add-on price labels; gated reveal still applies.
+- **Verified**: `/app/backend/tests/test_scoopit_pricing.py` 4/4 + Playwright e2e (changed weekly base to $30 in admin → public quote revealed $120/month, then restored to $25).
+- NOTE: user must **redeploy to production** for this to take effect.
+
 ## Latest changes (2026-07-07 — External API: create customers from other programs)
 - **Feature**: API-key-secured endpoint `POST /api/external/customers` lets outside programs (user's custom Nexel Automation) create customers. Per-workspace keys (`{tenant}_live_<token>` in `api_keys` collection) decide which business the customer lands in; sent via `X-API-Key` header.
 - **Dedupe**: matches existing customers by email (case-insensitive) or phone (last-10-digits, format-agnostic) within the tenant — returns the existing record with `"created": false` instead of duplicating.
