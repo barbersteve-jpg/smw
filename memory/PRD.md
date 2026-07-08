@@ -102,6 +102,12 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-08 — Scoop It annualized monthly formula)
+- **Formula change (per owner)**: monthly price = per-visit × 52 ÷ 12 for weekly, × 26 ÷ 12 for bi-weekly. Config field renamed `visits_per_month` → `visits_per_year` (52 / 26 / 0); existing DB docs auto-migrate on read. Monthly rounded to cents (`formatMoney` trims ".00"). Example: $25 weekly → $108.33/month. Visits/month display now shows ~4.3.
+- Admin card shows "Visits / year" + formula explanation; example line shows ×52÷12 math.
+- **Verified**: pytest 4/4 (incl. visits_per_year field + no legacy field) + Playwright e2e reveal shows $108.33/month.
+- NOTE: user must **redeploy to production**.
+
 ## Latest changes (2026-07-08 — Editable Scoop It pricing)
 - **Feature**: Scoop It's quote rates are no longer hardcoded. New config doc `pricing_config {id: "scoopit"}`: per-frequency `base`, `per_extra_dog`, `visits_per_month` (weekly/biweekly/onetime) + `addons` (deodorize, takeaway).
 - **Backend**: `GET /api/public/scoopit/pricing` (public, auto-seeds defaults: weekly $25/+$5, biweekly $28/+$5, onetime $100/+$15, deodorize $10, takeaway $5), `PUT /api/scoopit/pricing` (admin, merges partial updates, invalid/negative values fall back to current).

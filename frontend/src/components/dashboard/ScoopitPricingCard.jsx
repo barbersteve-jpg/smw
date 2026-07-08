@@ -42,6 +42,9 @@ export default function ScoopitPricingCard() {
 
   const weekly = doc.frequencies?.weekly || {};
   const example = (Number(weekly.base) || 0) + (Number(weekly.per_extra_dog) || 0); // 2 dogs weekly
+  const exampleMonthly = Number(weekly.visits_per_year) > 0
+    ? Math.round((example * Number(weekly.visits_per_year) / 12) * 100) / 100
+    : 0;
 
   return (
     <div className="p-8 max-w-4xl mx-auto" data-testid="scoopit-pricing-card">
@@ -67,8 +70,8 @@ export default function ScoopitPricingCard() {
                   <input type="number" min="0" step="0.5" value={f.per_extra_dog ?? ""} onChange={(e) => setFreq(k, "per_extra_dog", e.target.value)} className={inputCls} data-testid={`scoopit-price-${k}-extra-dog`} />
                 </label>
                 <label className="block">
-                  <span className="text-xs font-bold text-firefox-deep/70">Visits / month</span>
-                  <input type="number" min="0" step="1" value={f.visits_per_month ?? ""} onChange={(e) => setFreq(k, "visits_per_month", e.target.value)} disabled={k === "onetime"} className={`${inputCls} disabled:opacity-40`} data-testid={`scoopit-price-${k}-visits`} />
+                  <span className="text-xs font-bold text-firefox-deep/70">Visits / year</span>
+                  <input type="number" min="0" step="1" value={f.visits_per_year ?? ""} onChange={(e) => setFreq(k, "visits_per_year", e.target.value)} disabled={k === "onetime"} className={`${inputCls} disabled:opacity-40`} data-testid={`scoopit-price-${k}-visits`} />
                 </label>
               </div>
             </section>
@@ -88,7 +91,7 @@ export default function ScoopitPricingCard() {
         </section>
 
         <div className="flex items-center justify-between flex-wrap gap-3">
-          <p className="text-xs text-firefox-deep/55">Example: 2 dogs weekly = <strong>${example}/visit</strong>{Number(weekly.visits_per_month) > 0 && <> · <strong>${example * Number(weekly.visits_per_month)}/month</strong></>}</p>
+          <p className="text-xs text-firefox-deep/55">Example: 2 dogs weekly = <strong>${example}/visit</strong>{exampleMonthly > 0 && <> · <strong>${exampleMonthly}/month</strong> (×52÷12)</>}</p>
           <button onClick={save} disabled={saving} className="btn-primary px-5 py-2.5 rounded-md text-sm font-bold inline-flex items-center gap-2 disabled:opacity-50" data-testid="scoopit-pricing-save">
             <Save size={15} /> {saving ? "Saving…" : "Save pricing"}
           </button>

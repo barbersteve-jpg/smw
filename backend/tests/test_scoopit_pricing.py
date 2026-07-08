@@ -33,6 +33,11 @@ def test_public_pricing_readable_without_auth(original):
     assert "deodorize" in d["addons"] and "takeaway" in d["addons"]
     for f in d["frequencies"].values():
         assert f["base"] >= 0 and f["per_extra_dog"] >= 0
+    # Annualized monthly formula fields (weekly ×52/12, bi-weekly ×26/12)
+    assert d["frequencies"]["weekly"]["visits_per_year"] == 52
+    assert d["frequencies"]["biweekly"]["visits_per_year"] == 26
+    assert d["frequencies"]["onetime"]["visits_per_year"] == 0
+    assert "visits_per_month" not in d["frequencies"]["weekly"]
 
 
 def test_update_requires_admin(original):
@@ -42,7 +47,7 @@ def test_update_requires_admin(original):
 
 def test_admin_can_update_and_public_reflects(admin, original):
     r = admin.put(f"{BASE_URL}/api/scoopit/pricing", json={
-        "frequencies": {"weekly": {"base": 30, "per_extra_dog": 6, "visits_per_month": 4}},
+        "frequencies": {"weekly": {"base": 30, "per_extra_dog": 6, "visits_per_year": 52}},
         "addons": {"deodorize": 12},
     })
     assert r.status_code == 200, r.text

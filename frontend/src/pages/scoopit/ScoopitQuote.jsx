@@ -12,14 +12,19 @@ const SITE = SITES.scoopit;
 // Default pricing (mirrors backend SCOOPIT_PRICING_DEFAULTS) — used until the
 // live config loads from GET /api/public/scoopit/pricing, which the owner can
 // edit under Dashboard → Quote Pricing (Scoop It workspace).
+// Monthly formula: per-visit × visits_per_year / 12 (weekly ×52/12, bi-weekly ×26/12).
 const DEFAULT_PRICING = {
   frequencies: {
-    weekly: { base: 25, per_extra_dog: 5, visits_per_month: 4 },
-    biweekly: { base: 28, per_extra_dog: 5, visits_per_month: 2 },
-    onetime: { base: 100, per_extra_dog: 15, visits_per_month: 0 },
+    weekly: { base: 25, per_extra_dog: 5, visits_per_year: 52 },
+    biweekly: { base: 28, per_extra_dog: 5, visits_per_year: 26 },
+    onetime: { base: 100, per_extra_dog: 15, visits_per_year: 0 },
   },
   addons: { deodorize: 10, takeaway: 5 },
 };
+
+export function formatMoney(n) {
+  return Number(n).toFixed(2).replace(/\.00$/, "");
+}
 
 function computePrice(pricing, { dogs, frequency, deodorize, takeAway }) {
   const p = pricing?.frequencies?.[frequency];
@@ -27,9 +32,11 @@ function computePrice(pricing, { dogs, frequency, deodorize, takeAway }) {
   let perVisit = (Number(p.base) || 0) + (Number(p.per_extra_dog) || 0) * Math.max(0, (dogs || 1) - 1);
   if (deodorize) perVisit += Number(pricing?.addons?.deodorize) || 0;
   if (takeAway) perVisit += Number(pricing?.addons?.takeaway) || 0;
-  const visitsPerMonth = Number(p.visits_per_month) || 0;
+  const visitsPerYear = Number(p.visits_per_year) || 0;
   const period = frequency === "onetime" ? "one-time" : "/visit";
-  const monthly = visitsPerMonth > 0 ? perVisit * visitsPerMonth : 0;
+  // Annualized: weekly = perVisit × 52 / 12, bi-weekly = perVisit × 26 / 12
+  const monthly = visitsPerYear > 0 ? Math.round((perVisit * visitsPerYear / 12) * 100) / 100 : 0;
+  const visitsPerMonth = visitsPerYear > 0 ? Math.round((visitsPerYear / 12) * 10) / 10 : 0;
   return { perVisit, monthly, period, visitsPerMonth };
 }
 
@@ -69,7 +76,7 @@ export default function ScoopitQuote() {
     setSubmitting(true);
     try {
       const priceLabel = effectiveBilling === "monthly"
-        ? `$${estimate.monthly}/month (~${estimate.visitsPerMonth} visits)`
+        ? `$${formatMoney(estimate.monthly)}/month (~${estimate.visitsPerMonth} visits)`
         : `$${estimate.perVisit}${estimate.period === "/visit" ? "/visit" : " one-time"}`;
       await api.post("/public/demo-request", {
         name: name.trim(),
@@ -105,8 +112,8 @@ export default function ScoopitQuote() {
             Your estimated rate is{" "}
             <span className="font-bold text-emerald-700">
               {effectiveBilling === "monthly"
-                ? `$${estimate.monthly}/month`
-                : `$${estimate.perVisit}${estimate.period === "/visit" ? "/visit" : " one-time"}`}
+                ? `$${formatMoney(estimate.monthly)}/month`
+                : `$${formatMoney(estimate.perVisit)}${estimate.period === "/visit" ? "/visit" : " one-time"}`}
             </span>.
           </p>
           <div className="space-y-2">

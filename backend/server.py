@@ -2974,12 +2974,14 @@ def compute_service_price(service: Dict[str, Any], qty: int) -> float:
     return round(max(rate * qty, min_price), 2) if rate > 0 else 0.0
 
 # ---------------------------- Scoop It pricing (editable) ----------------------------
+# Monthly price formula (per owner): weekly = per-visit × 52 / 12, bi-weekly =
+# per-visit × 26 / 12. Config stores visits_per_year; clients divide by 12.
 SCOOPIT_PRICING_DEFAULTS = {
     "id": "scoopit",
     "frequencies": {
-        "weekly": {"base": 25.0, "per_extra_dog": 5.0, "visits_per_month": 4},
-        "biweekly": {"base": 28.0, "per_extra_dog": 5.0, "visits_per_month": 2},
-        "onetime": {"base": 100.0, "per_extra_dog": 15.0, "visits_per_month": 0},
+        "weekly": {"base": 25.0, "per_extra_dog": 5.0, "visits_per_year": 52},
+        "biweekly": {"base": 28.0, "per_extra_dog": 5.0, "visits_per_year": 26},
+        "onetime": {"base": 100.0, "per_extra_dog": 15.0, "visits_per_year": 0},
     },
     "addons": {"deodorize": 10.0, "takeaway": 5.0},
 }
@@ -2999,6 +3001,15 @@ async def get_scoopit_pricing_doc() -> dict:
         await db.pricing_config.insert_one(dict(SCOOPIT_PRICING_DEFAULTS))
         doc = dict(SCOOPIT_PRICING_DEFAULTS)
     doc.pop("_id", None)
+    # Migrate pre-annualized docs (visits_per_month -> visits_per_year)
+    freqs = doc.get("frequencies") or {}
+    if any("visits_per_year" not in (freqs.get(k) or {}) for k in ("weekly", "biweekly", "onetime")):
+        for k, default_vpy in (("weekly", 52), ("biweekly", 26), ("onetime", 0)):
+            f = freqs.setdefault(k, dict(SCOOPIT_PRICING_DEFAULTS["frequencies"][k]))
+            f["visits_per_year"] = default_vpy
+            f.pop("visits_per_month", None)
+        await db.pricing_config.update_one({"id": "scoopit"}, {"$set": {"frequencies": freqs}})
+        doc["frequencies"] = freqs
     return doc
 
 
@@ -3020,7 +3031,7 @@ async def update_scoopit_pricing(payload: Dict[str, Any], user: dict = Depends(r
         upd["frequencies"][k] = {
             "base": _num_or(f.get("base"), cur_f.get("base", 0)),
             "per_extra_dog": _num_or(f.get("per_extra_dog"), cur_f.get("per_extra_dog", 0)),
-            "visits_per_month": int(_num_or(f.get("visits_per_month"), cur_f.get("visits_per_month", 0))),
+            "visits_per_year": int(_num_or(f.get("visits_per_year"), cur_f.get("visits_per_year", 0))),
         }
     for k in ("deodorize", "takeaway"):
         upd["addons"][k] = _num_or(addons_in.get(k), (cur.get("addons") or {}).get(k, 0))
