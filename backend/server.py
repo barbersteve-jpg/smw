@@ -2975,16 +2975,10 @@ def compute_service_price(service: Dict[str, Any], qty: int) -> float:
 
 # ---------------------------- Scoop It pricing (editable) ----------------------------
 # Monthly price formula (per owner): weekly = per-visit × 52 / 12, bi-weekly =
-# per-visit × 26 / 12. Config stores visits_per_year; clients divide by 12.
-SCOOPIT_PRICING_DEFAULTS = {
-    "id": "scoopit",
-    "frequencies": {
-        "weekly": {"base": 25.0, "per_extra_dog": 5.0, "visits_per_year": 52},
-        "biweekly": {"base": 28.0, "per_extra_dog": 5.0, "visits_per_year": 26},
-        "onetime": {"base": 100.0, "per_extra_dog": 15.0, "visits_per_year": 0},
-    },
-    "addons": {"deodorize": 10.0, "takeaway": 5.0},
-}
+# per-visit × 26 / 12. Config stores visits_per_year; recurring plans are
+# billed monthly only (no per-visit billing). Shared logic lives in
+# core/scoopit_pricing.py (also used by the admin phone-quote calculator).
+from core.scoopit_pricing import SCOOPIT_PRICING_DEFAULTS, get_scoopit_pricing_doc  # noqa: E402
 
 
 def _num_or(v, fallback: float) -> float:
@@ -2993,24 +2987,6 @@ def _num_or(v, fallback: float) -> float:
         return n if n >= 0 else fallback
     except (TypeError, ValueError):
         return fallback
-
-
-async def get_scoopit_pricing_doc() -> dict:
-    doc = await db.pricing_config.find_one({"id": "scoopit"}, {"_id": 0})
-    if not doc:
-        await db.pricing_config.insert_one(dict(SCOOPIT_PRICING_DEFAULTS))
-        doc = dict(SCOOPIT_PRICING_DEFAULTS)
-    doc.pop("_id", None)
-    # Migrate pre-annualized docs (visits_per_month -> visits_per_year)
-    freqs = doc.get("frequencies") or {}
-    if any("visits_per_year" not in (freqs.get(k) or {}) for k in ("weekly", "biweekly", "onetime")):
-        for k, default_vpy in (("weekly", 52), ("biweekly", 26), ("onetime", 0)):
-            f = freqs.setdefault(k, dict(SCOOPIT_PRICING_DEFAULTS["frequencies"][k]))
-            f["visits_per_year"] = default_vpy
-            f.pop("visits_per_month", None)
-        await db.pricing_config.update_one({"id": "scoopit"}, {"$set": {"frequencies": freqs}})
-        doc["frequencies"] = freqs
-    return doc
 
 
 @api.get("/public/scoopit/pricing")

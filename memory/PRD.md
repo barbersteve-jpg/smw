@@ -102,6 +102,17 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-08 — Scoop It monthly-only billing)
+- **Billing model change (per owner)**: NO per-visit billing for Scoop It recurring plans — always monthly (annualized ×52/12 or ×26/12). One-time deep cleans stay flat.
+- **Public quote** (`ScoopitQuote.jsx`): removed the "How would you like to be billed?" selector; recurring shows "$??/mo · billed monthly"; `billing_preference` = "monthly" or "one_time".
+- **Phone Quote** (`PhoneQuote.jsx` ScoopitPhoneQuote): removed Billing dropdown; now fetches the LIVE pricing config (was hardcoded + outdated — deodorize $5 vs $10); headline shows monthly or one-time flat.
+- **Backend**: shared module `core/scoopit_pricing.py` (defaults, `get_scoopit_pricing_doc`, `scoopit_compute`, `fmt_price`) used by server.py pricing endpoints AND `routes/phone_quote.py` `_scoopit_compute_quote` (now async, config-driven, ignores `billing_preference` input).
+- **Marketing copy** (`ScoopitLanding.jsx` + quote meta): "$25/visit" mentions replaced with "from $108/month" framing; pricing card badge "Billed monthly".
+- **Leads badge**: added "One-time job" chip for `billing_preference === "one_time"` (legacy per_visit chip kept for old leads).
+- **Verified**: pytest 7/7 (incl. per_visit input ignored → monthly, live add-on prices, one-time flat $115 for 2 dogs) + Playwright on public quote and phone-quote ($108.33/month headline).
+- **GOTCHA seen twice**: search_replace occasionally reports success but doesn't persist — ALWAYS re-grep the file after critical edits.
+- NOTE: user must **redeploy to production**.
+
 ## Latest changes (2026-07-08 — Scoop It annualized monthly formula)
 - **Formula change (per owner)**: monthly price = per-visit × 52 ÷ 12 for weekly, × 26 ÷ 12 for bi-weekly. Config field renamed `visits_per_month` → `visits_per_year` (52 / 26 / 0); existing DB docs auto-migrate on read. Monthly rounded to cents (`formatMoney` trims ".00"). Example: $25 weekly → $108.33/month. Visits/month display now shows ~4.3.
 - Admin card shows "Visits / year" + formula explanation; example line shows ×52÷12 math.

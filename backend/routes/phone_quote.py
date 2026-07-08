@@ -21,6 +21,7 @@ from core.state import db
 from core.security import get_current_user
 from core.email_branding import _send_customer_email, _send_owner_email
 from core.customers import ensure_customer_for_lead
+from core.scoopit_pricing import scoopit_compute
 from notifications import send_sms_safe
 from tenant import DEFAULT_TENANT_ID
 
@@ -86,7 +87,7 @@ class PhoneQuoteScoopitIn(BaseModel):
     frequency: str = "weekly"  # "weekly" | "biweekly" | "onetime"
     deodorize: bool = False
     take_away: bool = False
-    billing_preference: str = "monthly"  # "monthly" | "per_visit"
+    billing_preference: str = "monthly"  # ignored — recurring plans are monthly-only; one-time is flat
     notes: Optional[str] = ""
     customer_id: Optional[str] = ""
 
@@ -386,35 +387,11 @@ async def admin_phone_quote_smw(req: PhoneQuoteSMWIn, background: BackgroundTask
 
 
 # ---------------- Scoop It Phone Quote ----------------
-def _scoopit_compute_quote(req: "PhoneQuoteScoopitIn"):
-    """Compute pricing for a Scoop It phone quote — mirrors the public
-    ScoopitQuote.jsx calculator exactly. Used by both /preview and /scoopit."""
-    base_per_visit = 25.0
-    extra_dog_fee = 5.0
-    deodorize_fee = 5.0
-    take_away_fee = 5.0
-    dogs = max(1, int(req.dogs or 1))
-    per_visit = base_per_visit + (dogs - 1) * extra_dog_fee
-    if req.deodorize:
-        per_visit += deodorize_fee
-    if req.take_away:
-        per_visit += take_away_fee
-    visits_per_month = {"weekly": 4, "biweekly": 2, "onetime": 1}.get(req.frequency, 4)
-    monthly_total = round(per_visit * visits_per_month, 2)
-    per_visit = round(per_visit, 2)
-    billing_pref = req.billing_preference if req.frequency != "onetime" else "per_visit"
-    headline = (
-        f"${monthly_total:.0f}/month ({visits_per_month} visits)" if billing_pref == "monthly"
-        else f"${per_visit:.0f}/visit"
-    )
-    return {
-        "dogs": dogs,
-        "visits_per_month": visits_per_month,
-        "per_visit": per_visit,
-        "monthly_total": monthly_total,
-        "billing_preference": billing_pref,
-        "headline": headline,
-    }
+async def _scoopit_compute_quote(req: "PhoneQuoteScoopitIn") -> dict:
+    """Compute pricing from the live Scoop It config (Dashboard → Quote Pricing).
+    Monthly-only billing for recurring plans (weekly ×52/12, bi-weekly ×26/12);
+    one-time deep cleans are flat. `req.billing_preference` is ignored."""
+    return await scoopit_compute(req.dogs, req.frequency, req.deodorize, req.take_away)
 
 
 def _scoopit_email_html(req: "PhoneQuoteScoopitIn", q: dict) -> str:
@@ -448,7 +425,7 @@ def _scoopit_email_html(req: "PhoneQuoteScoopitIn", q: dict) -> str:
 async def admin_phone_quote_scoopit_preview(req: PhoneQuoteScoopitIn, user: dict = Depends(get_current_user)):
     if not (req.phone or "").strip():
         raise HTTPException(status_code=400, detail="Phone number is required")
-    q = _scoopit_compute_quote(req)
+    q = await _scoopit_compute_quote(req)
     sms_body = (
         f"Scoop It: Hi {req.first_name or 'there'}, your yard-cleaning quote is {q['headline']}. "
         f"We'll follow up to schedule. — 705-408-2208"
@@ -472,13 +449,14 @@ async def admin_phone_quote_scoopit_preview(req: PhoneQuoteScoopitIn, user: dict
 async def admin_phone_quote_scoopit(req: PhoneQuoteScoopitIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     """Capture a Scoop It pet-waste quote built on a phone call.
 
-    Scoop It pricing is simpler than SMW (flat $25/visit + $5/extra dog + add-ons),
-    so we compute it inline here rather than going through the SMW pricing engine.
+    Pricing comes from the live Scoop It config (Dashboard → Quote Pricing):
+    recurring plans are billed monthly (per-visit × visits/year ÷ 12), and
+    one-time deep cleans are a flat price.
     """
     if not (req.phone or "").strip():
         raise HTTPException(status_code=400, detail="Phone number is required to send the quote")
 
-    q = _scoopit_compute_quote(req)
+    q = await _scoopit_compute_quote(req)
     dogs = q["dogs"]
     per_visit = q["per_visit"]
     monthly_total = q["monthly_total"]

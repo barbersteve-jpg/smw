@@ -218,6 +218,7 @@ export default function Leads() {
                     {l.frequency && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-emerald-50 text-emerald-700 border border-emerald-200">{l.frequency}</span>}
                     {l.billing_preference === "monthly" && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-emerald-600 text-white">Monthly billing</span>}
                     {l.billing_preference === "per_visit" && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-firefox-deep/10 text-firefox-deep">Per-visit billing</span>}
+                    {l.billing_preference === "one_time" && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-amber-500/15 text-amber-700">One-time job</span>}
                   </div>
                 )}
               </div>

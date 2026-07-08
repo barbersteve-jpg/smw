@@ -46,8 +46,6 @@ export default function ScoopitQuote() {
   const [frequency, setFrequency] = useState("weekly");
   const [deodorize, setDeodorize] = useState(false);
   const [takeAway, setTakeAway] = useState(false);
-  // Billing preference: "per_visit" or "monthly". Monthly only available for recurring frequencies.
-  const [billing, setBilling] = useState("monthly");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -65,8 +63,8 @@ export default function ScoopitQuote() {
 
   const estimate = useMemo(() => computePrice(pricing, { dogs, frequency, deodorize, takeAway }), [pricing, dogs, frequency, deodorize, takeAway]);
   const isRecurring = frequency !== "onetime";
-  // Force per_visit billing on one-time service (no monthly possible).
-  const effectiveBilling = isRecurring ? billing : "per_visit";
+  // No per-visit billing for recurring plans — always monthly. One-time is flat.
+  const effectiveBilling = isRecurring ? "monthly" : "one_time";
 
   const submit = async () => {
     if (!name.trim() || !email.trim() || !phone.trim()) {
@@ -75,9 +73,9 @@ export default function ScoopitQuote() {
     }
     setSubmitting(true);
     try {
-      const priceLabel = effectiveBilling === "monthly"
+      const priceLabel = isRecurring
         ? `$${formatMoney(estimate.monthly)}/month (~${estimate.visitsPerMonth} visits)`
-        : `$${estimate.perVisit}${estimate.period === "/visit" ? "/visit" : " one-time"}`;
+        : `$${formatMoney(estimate.perVisit)} one-time`;
       await api.post("/public/demo-request", {
         name: name.trim(),
         email: email.trim(),
@@ -113,7 +111,7 @@ export default function ScoopitQuote() {
             <span className="font-bold text-emerald-700">
               {effectiveBilling === "monthly"
                 ? `$${formatMoney(estimate.monthly)}/month`
-                : `$${formatMoney(estimate.perVisit)}${estimate.period === "/visit" ? "/visit" : " one-time"}`}
+                : `$${formatMoney(estimate.perVisit)} one-time`}
             </span>.
           </p>
           <div className="space-y-2">
@@ -129,7 +127,7 @@ export default function ScoopitQuote() {
     <div className="min-h-screen bg-emerald-50/30" data-testid="scoopit-quote-page">
       <Helmet>
         <title>Get a Quote — Scoop It Dog Waste Removal</title>
-        <meta name="description" content="Get your instant dog waste removal quote in 60 seconds. Serving Barrie, Innisfil, Orillia and Simcoe County. Weekly service from $25/visit." />
+        <meta name="description" content="Get your instant dog waste removal quote in 60 seconds. Serving Barrie, Innisfil, Orillia and Simcoe County. Weekly plans from $108/month." />
       </Helmet>
 
       <nav className="bg-white border-b border-emerald-100">
@@ -217,47 +215,19 @@ export default function ScoopitQuote() {
               </label>
             </div>
 
-            {/* Billing preference selector — recurring only */}
-            {isRecurring && (
-              <div>
-                <label className="font-bold text-emerald-950 block mb-3">How would you like to be billed?</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => setBilling("monthly")}
-                    data-testid="scoopit-billing-monthly"
-                    className={`p-4 rounded-lg border-2 text-left transition ${billing === "monthly" ? "border-emerald-600 bg-emerald-50" : "border-emerald-200 bg-white hover:bg-emerald-50/60"}`}
-                  >
-                    <div className="font-bold text-emerald-950 flex items-center justify-between">
-                      <span>Monthly</span>
-                      <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white uppercase tracking-widest">Easier</span>
-                    </div>
-                    <div className="text-xs text-emerald-900/65 mt-1">One predictable invoice per month. Auto-billed.</div>
-                  </button>
-                  <button
-                    onClick={() => setBilling("per_visit")}
-                    data-testid="scoopit-billing-per-visit"
-                    className={`p-4 rounded-lg border-2 text-left transition ${billing === "per_visit" ? "border-emerald-600 bg-emerald-50" : "border-emerald-200 bg-white hover:bg-emerald-50/60"}`}
-                  >
-                    <div className="font-bold text-emerald-950">Per visit</div>
-                    <div className="text-xs text-emerald-900/65 mt-1">Pay only when we come. E-transfer or credit card.</div>
-                  </button>
-                </div>
-              </div>
-            )}
-
             <div className="rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-700 text-white p-6 text-center" data-testid="scoopit-estimate-display">
               <div className="text-xs font-bold uppercase tracking-widest opacity-80 mb-1 inline-flex items-center gap-1.5 justify-center">
                 <Lock size={12} /> Your Estimate
               </div>
-              {effectiveBilling === "monthly" ? (
+              {isRecurring ? (
                 <>
                   <div className="font-extrabold text-5xl mb-1 opacity-70">$??<span className="text-2xl font-bold opacity-80">/mo</span></div>
-                  <div className="text-sm opacity-90">~{estimate.visitsPerMonth} visits/month · unlock exact price on the next step</div>
+                  <div className="text-sm opacity-90">~{estimate.visitsPerMonth} visits/month · billed monthly · unlock exact price on the next step</div>
                 </>
               ) : (
                 <>
                   <div className="font-extrabold text-5xl mb-1 opacity-70">$??</div>
-                  <div className="text-sm opacity-90">{estimate.period === "/visit" ? "per visit · unlock exact price on the next step" : "one-time deep clean · unlock exact price on the next step"}</div>
+                  <div className="text-sm opacity-90">one-time deep clean · unlock exact price on the next step</div>
                 </>
               )}
             </div>
@@ -303,7 +273,7 @@ export default function ScoopitQuote() {
 
             <div className="rounded-xl bg-emerald-50 border-2 border-dashed border-emerald-300 p-4 flex items-center gap-3" data-testid="scoopit-contact-locked">
               <Lock size={18} className="text-emerald-700 shrink-0" />
-              <div className="text-sm text-emerald-900/80">Your exact rate — {effectiveBilling === "monthly" ? "monthly total including all add-ons" : "per-visit price including any add-ons"} — unlocks the moment you submit this form.</div>
+              <div className="text-sm text-emerald-900/80">Your exact rate — {isRecurring ? "monthly total including all add-ons" : "one-time price including any add-ons"} — unlocks the moment you submit this form.</div>
             </div>
 
             <button

@@ -436,24 +436,32 @@ function ScoopitPhoneQuote() {
   const [contact, setContact] = useState({ customer_id: "", first_name: "", last_name: "", email: "", phone: "", street_address: "", city: "", postal_code: "" });
   const [dogs, setDogs] = useState(1);
   const [frequency, setFrequency] = useState("weekly");
-  const [billing, setBilling] = useState("monthly");
   const [deodorize, setDeodorize] = useState(false);
   const [takeAway, setTakeAway] = useState(false);
   const [notes, setNotes] = useState("");
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState(null);
   const [preview, setPreview] = useState(null);
+  // Live pricing config (Dashboard → Quote Pricing, Scoop It workspace)
+  const [cfg, setCfg] = useState(null);
+  useEffect(() => { api.get("/public/scoopit/pricing").then((r) => setCfg(r.data)).catch(() => {}); }, []);
 
-  // Live calc — mirrors the public Scoop It wizard so admin sees the same number.
+  // Live calc — mirrors backend scoopit_compute: monthly-only for recurring
+  // (per-visit × visits_per_year ÷ 12); one-time is a flat price.
+  const f = cfg?.frequencies?.[frequency] || {};
+  const addons = cfg?.addons || {};
   const perVisit = useMemo(() => {
-    let p = 25 + (Math.max(1, Number(dogs) || 1) - 1) * 5;
-    if (deodorize) p += 5;
-    if (takeAway) p += 5;
+    let p = (Number(f.base) || 0) + (Math.max(1, Number(dogs) || 1) - 1) * (Number(f.per_extra_dog) || 0);
+    if (deodorize) p += Number(addons.deodorize) || 0;
+    if (takeAway) p += Number(addons.takeaway) || 0;
     return Math.round(p * 100) / 100;
-  }, [dogs, deodorize, takeAway]);
-  const visitsPerMonth = frequency === "weekly" ? 4 : frequency === "biweekly" ? 2 : 1;
-  const monthly = Math.round(perVisit * visitsPerMonth * 100) / 100;
-  const headline = (frequency !== "onetime" && billing === "monthly") ? `$${monthly.toFixed(0)}/month` : `$${perVisit.toFixed(0)}/visit`;
+  }, [f, addons, dogs, deodorize, takeAway]);
+  const vpy = Number(f.visits_per_year) || 0;
+  const isRecurring = frequency !== "onetime" && vpy > 0;
+  const monthly = isRecurring ? Math.round((perVisit * vpy / 12) * 100) / 100 : 0;
+  const visitsPerMonth = isRecurring ? Math.round((vpy / 12) * 10) / 10 : 0;
+  const fmt = (n) => Number(n).toFixed(2).replace(/\.00$/, "");
+  const headline = isRecurring ? `$${fmt(monthly)}/month` : `$${fmt(perVisit)} one-time`;
 
   const buildBody = () => ({
     customer_id: contact.customer_id || "",
@@ -466,7 +474,7 @@ function ScoopitPhoneQuote() {
     frequency,
     deodorize,
     take_away: takeAway,
-    billing_preference: billing,
+    billing_preference: isRecurring ? "monthly" : "one_time",
     notes,
   });
 
@@ -519,7 +527,7 @@ function ScoopitPhoneQuote() {
       </Card>
 
       <Card title="Service details">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="block">
             <div className="text-xs font-semibold text-slate-600 mb-1">Dogs</div>
             <input type="number" min={1} value={dogs} onChange={(e) => setDogs(e.target.value)} data-testid="phone-quote-dogs"
@@ -532,18 +540,10 @@ function ScoopitPhoneQuote() {
               {FREQ_OPTS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
             </select>
           </label>
-          <label className="block">
-            <div className="text-xs font-semibold text-slate-600 mb-1">Billing</div>
-            <select value={billing} onChange={(e) => setBilling(e.target.value)} disabled={frequency === "onetime"} data-testid="phone-quote-billing"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none text-base bg-white disabled:opacity-60">
-              <option value="monthly">Monthly</option>
-              <option value="per_visit">Per visit</option>
-            </select>
-          </label>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Toggle on={deodorize} onChange={setDeodorize} testid="phone-quote-deodorize" label="+ Deodorizer ($5)" />
-          <Toggle on={takeAway} onChange={setTakeAway} testid="phone-quote-takeaway" label="+ Take bags away ($5)" />
+          <Toggle on={deodorize} onChange={setDeodorize} testid="phone-quote-deodorize" label={`+ Deodorizer ($${Number(addons.deodorize) || 0}/visit)`} />
+          <Toggle on={takeAway} onChange={setTakeAway} testid="phone-quote-takeaway" label={`+ Take bags away ($${Number(addons.takeaway) || 0}/visit)`} />
         </div>
       </Card>
 
@@ -557,7 +557,7 @@ function ScoopitPhoneQuote() {
           <div>
             <div className="text-xs font-bold uppercase tracking-widest text-emerald-700">Quote</div>
             <div className="font-black text-3xl text-firefox-deep">{headline}</div>
-            <div className="text-xs text-firefox-deep/60">{dogs} dog{Number(dogs) !== 1 ? "s" : ""} · {frequency.replace("biweekly", "bi-weekly")} · ${perVisit.toFixed(0)}/visit</div>
+            <div className="text-xs text-firefox-deep/60">{dogs} dog{Number(dogs) !== 1 ? "s" : ""} · {frequency.replace("biweekly", "bi-weekly")}{isRecurring ? ` · ~${visitsPerMonth} visits/mo · billed monthly` : ""}</div>
           </div>
           <button onClick={openPreview} disabled={sending} data-testid="phone-quote-send-scoopit"
             className="px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold flex items-center gap-2">

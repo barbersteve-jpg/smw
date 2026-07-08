@@ -74,3 +74,43 @@ def test_bad_values_fall_back(admin, original):
     assert d["frequencies"]["weekly"]["base"] == 30  # from previous test
     assert d["frequencies"]["weekly"]["per_extra_dog"] == 6
     assert d["addons"]["takeaway"] == original["addons"]["takeaway"]
+
+
+# ---- Phone quote: monthly-only billing driven by the live config ----
+
+def test_phone_quote_recurring_is_monthly_only(admin, original):
+    # restore defaults first (previous tests changed weekly)
+    admin.put(f"{BASE_URL}/api/scoopit/pricing", json={"frequencies": original["frequencies"], "addons": original["addons"]})
+    r = admin.post(f"{BASE_URL}/api/admin/phone-quote/scoopit/preview", json={
+        "first_name": "Test", "phone": "705-555-0000",
+        "dogs": 1, "frequency": "weekly", "deodorize": False, "take_away": False,
+        "billing_preference": "per_visit",  # must be ignored
+    })
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["billing_preference"] == "monthly"
+    assert d["monthly_total"] == pytest.approx(25 * 52 / 12, abs=0.01)
+    assert "/month" in d["headline"]
+
+
+def test_phone_quote_uses_live_addon_prices(admin, original):
+    r = admin.post(f"{BASE_URL}/api/admin/phone-quote/scoopit/preview", json={
+        "first_name": "Test", "phone": "705-555-0000",
+        "dogs": 2, "frequency": "biweekly", "deodorize": True, "take_away": True,
+    })
+    d = r.json()
+    # per-visit = 28 + 5 + 10 (deodorize) + 5 (takeaway) = 48; monthly = 48*26/12
+    assert d["per_visit"] == pytest.approx(48.0)
+    assert d["monthly_total"] == pytest.approx(round(48 * 26 / 12, 2))
+
+
+def test_phone_quote_onetime_is_flat(admin, original):
+    r = admin.post(f"{BASE_URL}/api/admin/phone-quote/scoopit/preview", json={
+        "first_name": "Test", "phone": "705-555-0000",
+        "dogs": 2, "frequency": "onetime",
+    })
+    d = r.json()
+    assert d["billing_preference"] == "one_time"
+    assert d["per_visit"] == pytest.approx(115.0)  # 100 + 15 extra dog
+    assert d["monthly_total"] == 0
+    assert "one-time" in d["headline"]

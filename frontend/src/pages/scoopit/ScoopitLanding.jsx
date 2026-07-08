@@ -35,7 +35,7 @@ const WHY = [
   { icon: DoorOpen, t: "Gate-Check Guarantee", d: "We always check and secure your gate before leaving. Your yard — and pets — stay safe every visit." },
   { icon: Trees, t: "Better Lawn", d: "Dog waste burns grass and attracts pests. Regular removal keeps your lawn lush, green, and healthy." },
   { icon: SprayCan, t: "Sanitized Equipment", d: "Our tools are sanitized between every property. No cross-contamination, no shortcuts." },
-  { icon: Sparkles, t: "Clear, Simple Pricing", d: "Weekly from $25. Spring Clean from $100. Extra dog = simple add-on. Understand your cost in 10 seconds." },
+  { icon: Sparkles, t: "Clear, Simple Pricing", d: "Weekly plans from $108/month. Spring Clean from $100. Extra dog = simple add-on. Understand your cost in 10 seconds." },
   { icon: ShieldCheck, t: "Missed Visit Guarantee", d: "If we ever miss your scheduled visit, we'll contact you within 24 hours and make it right. Every time." },
 ];
 
@@ -138,7 +138,7 @@ export default function ScoopitLanding() {
     <div className="min-h-screen bg-emerald-50/30" data-testid="scoopit-landing">
       <Helmet>
         <title>Dog Waste Removal Barrie &amp; Simcoe County | Scoop It</title>
-        <meta name="description" content="Professional dog waste removal serving Barrie, Innisfil, Orillia, Midland & Simcoe County. Reliable yard scooping starting from $25/visit. Get a free quote today!" />
+        <meta name="description" content="Professional dog waste removal serving Barrie, Innisfil, Orillia, Midland & Simcoe County. Reliable yard scooping with monthly plans from $108. Get a free quote today!" />
       </Helmet>
 
       <NavBar />
@@ -154,7 +154,7 @@ export default function ScoopitLanding() {
               One Less Chore On Your <span className="text-emerald-600">Weekend List</span>
             </h1>
             <p className="text-lg text-emerald-900/75 leading-relaxed mb-7">
-              Local dog waste removal for busy Barrie and Simcoe County families. Come home to a clean yard without thinking about it — starting at just <span className="font-bold text-emerald-700">$25/visit</span>.
+              Local dog waste removal for busy Barrie and Simcoe County families. Come home to a clean yard without thinking about it — weekly plans from just <span className="font-bold text-emerald-700">$108/month</span>.
             </p>
             <div className="flex flex-wrap gap-3 mb-8">
               <Link to="/quote" className="inline-flex items-center px-6 py-3.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-lg shadow-emerald-600/20" data-testid="scoopit-hero-quote">
@@ -180,8 +180,8 @@ export default function ScoopitLanding() {
             <img src={HERO_IMG} alt="Steve and Sadie from Scoop It" loading="lazy" className="rounded-2xl shadow-2xl shadow-emerald-900/15 w-full object-cover" />
             <div className="absolute -bottom-5 -left-5 bg-white rounded-xl shadow-xl p-4 border border-emerald-100">
               <div className="text-2xl">🎉</div>
-              <div className="text-xs uppercase tracking-widest text-emerald-700/70 font-bold">Starting at just</div>
-              <div className="font-extrabold text-2xl text-emerald-900">$25/scoop</div>
+              <div className="text-xs uppercase tracking-widest text-emerald-700/70 font-bold">Weekly plans from</div>
+              <div className="font-extrabold text-2xl text-emerald-900">$108/mo</div>
             </div>
           </div>
         </div>
@@ -309,10 +309,10 @@ export default function ScoopitLanding() {
           </div>
           <div className="grid md:grid-cols-2 gap-6 mb-8">
             <div className="p-8 rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 relative">
-              <div className="absolute -top-3 right-6 px-3 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold uppercase tracking-widest">Monthly billing available</div>
+              <div className="absolute -top-3 right-6 px-3 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold uppercase tracking-widest">Billed monthly</div>
               <div className="text-xs font-bold uppercase tracking-widest text-emerald-700/70 mb-2">Regular Service</div>
-              <div className="font-extrabold text-5xl text-emerald-950 mb-1">from $25</div>
-              <div className="text-sm text-emerald-900/75 mb-4">per weekly visit · or ~$100/month all-in</div>
+              <div className="font-extrabold text-5xl text-emerald-950 mb-1">from $108<span className="text-2xl">/mo</span></div>
+              <div className="text-sm text-emerald-900/75 mb-4">weekly visits, 1 dog · bi-weekly plans also available</div>
               <div className="text-xs text-emerald-900/70 mb-5">One predictable monthly invoice, auto-billed. Cancel anytime with a week&apos;s notice.</div>
               <Link to="/quote" className="inline-flex items-center px-5 py-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Book Weekly</Link>
             </div>
