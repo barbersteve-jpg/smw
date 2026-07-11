@@ -102,6 +102,12 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-08 — Scoop It → GoHighLevel webhook)
+- **Integration**: Every Scoop It website form submission (`POST /api/public/demo-request` with tenant scoopit) is now mirrored to the user's GHL/LeadConnector inbound webhook via a fire-and-forget background task (`_forward_scoopit_lead_to_ghl` in server.py). Payload: name/first/last, email, phone, address/city/postal, dogs, frequency, deodorize, billing_preference, message, promo_code, referral_slug, lead_id, created_at.
+- URL in `backend/.env` → `GHL_SCOOPIT_WEBHOOK_URL` (services.leadconnectorhq.com/hooks/rhu6j3eHpBqkBObuY8W9/...). Delivery status tracked on the lead: `ghl_forwarded`, `ghl_status_code`, `ghl_error`. GHL outages never break the form.
+- **Verified live**: test submission delivered to GHL with HTTP 200; test lead/customer cleaned from preview DB.
+- NOTE: user must **redeploy**; if GHL doesn't receive production submissions, add `GHL_SCOOPIT_WEBHOOK_URL` in Deploy → Secrets.
+
 ## Latest changes (2026-07-08 — Scoop It monthly-only billing)
 - **Billing model change (per owner)**: NO per-visit billing for Scoop It recurring plans — always monthly (annualized ×52/12 or ×26/12). One-time deep cleans stay flat.
 - **Public quote** (`ScoopitQuote.jsx`): removed the "How would you like to be billed?" selector; recurring shows "$??/mo · billed monthly"; `billing_preference` = "monthly" or "one_time".

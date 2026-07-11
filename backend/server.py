@@ -3746,8 +3746,50 @@ async def get_lead_pdf(lead_id: str, user: dict = Depends(get_current_user)):
     )
 
 
+# Scoop It leads are mirrored to GoHighLevel via this inbound webhook so the
+# user's GHL automations fire on every website form submission.
+GHL_SCOOPIT_WEBHOOK_URL = os.environ.get("GHL_SCOOPIT_WEBHOOK_URL", "")
+
+
+async def _forward_scoopit_lead_to_ghl(doc: dict) -> None:
+    """Fire-and-forget mirror of a Scoop It website form submission to GHL.
+    Never raises — a GHL outage must not affect the customer-facing form."""
+    if not GHL_SCOOPIT_WEBHOOK_URL:
+        return
+    full_name = (doc.get("name") or f"{doc.get('first_name', '')} {doc.get('last_name', '')}").strip()
+    payload = {
+        "lead_id": doc.get("id"),
+        "source": "scoopit.dog website form",
+        "created_at": doc.get("created_at"),
+        "first_name": doc.get("first_name") or (full_name.split(" ")[0] if full_name else ""),
+        "last_name": doc.get("last_name") or (" ".join(full_name.split(" ")[1:]) if full_name else ""),
+        "name": full_name,
+        "email": doc.get("email") or "",
+        "phone": doc.get("phone") or "",
+        "address": doc.get("address") or "",
+        "city": doc.get("city") or "",
+        "postal_code": doc.get("postal_code") or "",
+        "dogs": doc.get("dogs"),
+        "frequency": doc.get("frequency") or "",
+        "deodorize": bool(doc.get("deodorize")),
+        "billing_preference": doc.get("billing_preference") or "",
+        "message": doc.get("message") or "",
+        "promo_code": doc.get("promo_code") or "",
+        "referral_slug": doc.get("referral_slug") or "",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.post(GHL_SCOOPIT_WEBHOOK_URL, json=payload)
+        ok = 200 <= r.status_code < 300
+        await db.demo_requests.update_one({"id": doc.get("id")}, {"$set": {"ghl_forwarded": ok, "ghl_status_code": r.status_code}})
+        logging.getLogger(__name__).info("GHL forward lead=%s status=%s", doc.get("id"), r.status_code)
+    except Exception as e:
+        await db.demo_requests.update_one({"id": doc.get("id")}, {"$set": {"ghl_forwarded": False, "ghl_error": str(e)[:300]}})
+        logging.getLogger(__name__).warning("GHL forward failed lead=%s err=%s", doc.get("id"), e)
+
+
 @api.post("/public/demo-request")
-async def demo_request(body: DemoRequestIn):
+async def demo_request(body: DemoRequestIn, background: BackgroundTasks):
     doc = body.model_dump()
     doc["id"] = str(uuid.uuid4())
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
@@ -3800,6 +3842,9 @@ async def demo_request(body: DemoRequestIn):
 
     await db.demo_requests.insert_one(doc)
     doc.pop("_id", None)
+    # Mirror Scoop It website form submissions to GoHighLevel (fire-and-forget)
+    if tid == "scoopit":
+        background.add_task(_forward_scoopit_lead_to_ghl, dict(doc))
     return {"ok": True, "id": doc["id"]}
 
 # ---------------------------- Admin: Leads ----------------------------
