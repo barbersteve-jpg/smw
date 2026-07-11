@@ -3889,6 +3889,7 @@ from routes.tech import router as tech_router
 from routes.phone_quote import router as phone_quote_router
 from routes.analytics import router as analytics_router
 from routes.discount_codes import router as discount_codes_router
+from routes.subscriptions import router as subscriptions_router
 api.include_router(auth_router)
 api.include_router(items_router)
 api.include_router(staff_router)
@@ -3897,6 +3898,7 @@ api.include_router(tech_router)
 api.include_router(phone_quote_router)
 api.include_router(analytics_router)
 api.include_router(discount_codes_router)
+api.include_router(subscriptions_router)
 
 
 @api.put("/users/me/active-tenant")

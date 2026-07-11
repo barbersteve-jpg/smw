@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { fmtLocalDate, fmtLocalTime } from "@/lib/dates";
 import { mapsSearchUrl } from "@/lib/maps";
+import MonthlyBillingCard from "@/components/dashboard/MonthlyBillingCard";
 
 const fmtMoney = (n) => `$${Number(n || 0).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -150,6 +151,9 @@ export default function CustomerProfile() {
         <StatCard icon={DollarSign} label="Revenue" value={fmtMoney(stats.revenue)} accent="emerald-600" />
         <StatCard icon={Sparkles} label="Outstanding" value={fmtMoney(stats.outstanding)} accent={stats.outstanding > 0 ? "amber-600" : "firefox-deep/40"} />
       </div>
+
+      {/* Scoop It monthly auto-billing (Stripe subscription) */}
+      {customer.tenant_id === "scoopit" && <MonthlyBillingCard customerId={id} />}
 
       {/* Contact + Address card */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

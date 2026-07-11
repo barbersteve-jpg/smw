@@ -102,6 +102,15 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-11 — Scoop It monthly auto-billing via Stripe subscriptions)
+- **Feature (P1 complete)**: Owner sets a monthly amount on a Scoop It customer → generates a Stripe Checkout link (mode=subscription) → customer saves card once → auto-charged on the **1st of every month** (America/Toronto anchor, `create_prorations` charges the partial month at signup). 13% HST added on top of the pre-tax amount.
+- **SEPARATE STRIPE ACCOUNT**: Scoop It uses its own key — `SCOOPIT_STRIPE_API_KEY` (falls back to `STRIPE_API_KEY` in preview; passed per-request via `api_key=` so it never clashes with the SMW key). **User must add `SCOOPIT_STRIPE_API_KEY` (Scoop It's live sk_live_) in Deploy → Secrets.** Placeholder key routes via `stripe.api_base = integrations.emergentagent.com/stripe`.
+- **Backend** (`routes/subscriptions.py`, collection `scoopit_subscriptions`): POST `/api/scoopit/subscriptions` (create link, supersedes old pending), GET list (live status refresh from Stripe — no webhook dependency), GET `/customer/{id}`, POST `/{id}/cancel` (immediate), POST `/{id}/send-link` (email via MS Graph / SMS via Twilio), public GET `/api/public/subscribe/status/{session_id}` (activates on completion; polled by thanks page).
+- **Frontend**: `MonthlyBillingCard.jsx` on Scoop It customer profiles (amount input w/ live HST total, Copy/Email/Text link, status pills: Awaiting card/Active/Payment failed/Canceled, cancel), `ScoopitBilling.jsx` at `/dashboard/monthly-billing` (sidebar item visible in Scoop It workspace only), public `/subscribe/thanks` polling page (+ `/subscribe/cancelled`).
+- **Verified**: pytest 6/6 (`test_scoopit_subscriptions.py`: auth, validation, checkout session creation w/ correct HST math, supersede, cancel, public status) + Playwright (profile card, sidebar, billing table). Test data purged.
+- Statuses: pending_card → active → past_due/canceled; `superseded` hidden from lists.
+- NOTE: user must **redeploy** + add the `SCOOPIT_STRIPE_API_KEY` secret.
+
 ## Latest changes (2026-07-08 — Scoop It → GoHighLevel webhook)
 - **Integration**: Every Scoop It website form submission (`POST /api/public/demo-request` with tenant scoopit) is now mirrored to the user's GHL/LeadConnector inbound webhook via a fire-and-forget background task (`_forward_scoopit_lead_to_ghl` in server.py). Payload: name/first/last, email, phone, address/city/postal, dogs, frequency, deodorize, billing_preference, message, promo_code, referral_slug, lead_id, created_at.
 - URL in `backend/.env` → `GHL_SCOOPIT_WEBHOOK_URL` (services.leadconnectorhq.com/hooks/rhu6j3eHpBqkBObuY8W9/...). Delivery status tracked on the lead: `ghl_forwarded`, `ghl_status_code`, `ghl_error`. GHL outages never break the form.

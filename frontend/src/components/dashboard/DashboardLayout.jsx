@@ -49,7 +49,9 @@ export default function DashboardLayout() {
           <TenantSwitcher onAddCompany={() => nav("/dashboard/settings?add_company=1")} />
         </div>
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-auto">
-          {NAV.map((n) => (
+          {[...NAV.slice(0, 8),
+            ...(activeTenant?.id === "scoopit" ? [{ to: "/dashboard/monthly-billing", label: "Monthly Billing", icon: CreditCard, key: "monthly-billing" }] : []),
+            ...NAV.slice(8)].map((n) => (
             <NavLink
               key={n.key}
               to={n.to}

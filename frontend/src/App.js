@@ -32,6 +32,8 @@ import Jobs from "@/pages/dashboard/Jobs";
 import Invoices from "@/pages/dashboard/Invoices";
 import Schedule from "@/pages/dashboard/Schedule";
 import Billing from "@/pages/dashboard/Billing";
+import ScoopitBilling from "@/pages/dashboard/ScoopitBilling";
+import SubscribeThanks from "@/pages/SubscribeThanks";
 import Leads from "@/pages/dashboard/Leads";
 import PricingAdmin from "@/pages/dashboard/PricingAdmin";
 import Staff from "@/pages/dashboard/Staff";
@@ -61,6 +63,8 @@ function App() {
             <Route path="/quote/approve/:id" element={<QuoteApprove />} />
             <Route path="/invoice/:id" element={<Invoice />} />
             <Route path="/invoice/:id/success" element={<InvoiceSuccess />} />
+            <Route path="/subscribe/thanks" element={<SubscribeThanks />} />
+            <Route path="/subscribe/cancelled" element={<SubscribeThanks />} />
             <Route path="/forms" element={<FormFiller />} />
             <Route path="/estimate/:id" element={<PublicEstimate />} />
             <Route path="/partners/:slug" element={<PartnerRateCard />} />
@@ -92,6 +96,7 @@ function App() {
                 <Route path="forms" element={<Forms />} />
                 <Route path="schedule" element={<Schedule />} />
                 <Route path="billing" element={<Billing />} />
+                <Route path="monthly-billing" element={<ScoopitBilling />} />
                 <Route path="pricing" element={<PricingAdmin />} />
                 <Route path="staff" element={<Staff />} />
                 <Route path="partners" element={<Partners />} />
