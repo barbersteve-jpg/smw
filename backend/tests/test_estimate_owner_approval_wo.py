@@ -93,6 +93,25 @@ def test_create_estimate_already_approved_creates_wo(client):
     _cleanup(client, est["id"], wo_id)
 
 
+def test_one_click_approve_endpoint(client):
+    """POST /estimates/{id}/approve — the admin 'Approve → Work order' button."""
+    est = _new_estimate(client)
+    r = client.post(f"{BASE_URL}/api/estimates/{est['id']}/approve")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["status"] == "approved"
+    wo_id = d["work_order_id"]
+    assert wo_id and d["work_order_no"]
+    job = _get_job(client, wo_id)
+    assert job and job["status"] == "unscheduled"
+    # idempotent: second click returns the same WO, no duplicate
+    d2 = client.post(f"{BASE_URL}/api/estimates/{est['id']}/approve").json()
+    assert d2["work_order_id"] == wo_id
+    jobs = client.get(f"{BASE_URL}/api/jobs").json()
+    assert len([j for j in jobs if j.get("estimate_id") == est["id"]]) == 1
+    _cleanup(client, est["id"], wo_id)
+
+
 def test_non_approved_statuses_do_not_create_wo(client):
     est = _new_estimate(client)
     for status in ("sent", "declined"):

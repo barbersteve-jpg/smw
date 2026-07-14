@@ -102,6 +102,13 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-14 — One-click "Approve → Work order" button)
+- **UX gap fix**: Admin previously had to use the status dropdown + save (or convert to invoice) — now there's an explicit approve action.
+- **Backend**: `POST /api/estimates/{eid}/approve` — sets status approved, stamps `approved_at`, creates the unscheduled WO idempotently, returns `work_order_no`.
+- **Frontend** (`Estimates.jsx`): green "Approve → Work order" button on the saved estimate view (navigates to Work Orders after; shows "Work order →" if already approved) + emerald ClipboardCheck icon on draft/sent rows in the estimates list.
+- **Verified**: pytest 5/5 (`test_estimate_owner_approval_wo.py` incl. new one-click + idempotency test) + Playwright e2e (approve → lands on Work Orders with "not scheduled" pill, correct $226 total).
+- NOTE: user must **redeploy to production**.
+
 ## Latest changes (2026-07-11 — Scoop It monthly auto-billing via Stripe subscriptions)
 - **Feature (P1 complete)**: Owner sets a monthly amount on a Scoop It customer → generates a Stripe Checkout link (mode=subscription) → customer saves card once → auto-charged on the **1st of every month** (America/Toronto anchor, `create_prorations` charges the partial month at signup). 13% HST added on top of the pre-tax amount.
 - **SEPARATE STRIPE ACCOUNT**: Scoop It uses its own key — `SCOOPIT_STRIPE_API_KEY` (falls back to `STRIPE_API_KEY` in preview; passed per-request via `api_key=` so it never clashes with the SMW key). **User must add `SCOOPIT_STRIPE_API_KEY` (Scoop It's live sk_live_) in Deploy → Secrets.** Placeholder key routes via `stripe.api_base = integrations.emergentagent.com/stripe`.

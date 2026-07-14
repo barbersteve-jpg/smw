@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
-import { Plus, Trash2, Pencil, FileDown, Send, ArrowLeft, ExternalLink, MapPin, KeyRound, Repeat } from "lucide-react";
+import { Plus, Trash2, Pencil, FileDown, Send, ArrowLeft, ExternalLink, MapPin, KeyRound, Repeat, ClipboardCheck } from "lucide-react";
 import { toast } from "sonner";import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 import ViewActivity from "@/components/ViewActivity";
@@ -31,6 +31,17 @@ export function EstimatesList() {
     setItems((s) => s.filter((x) => x.id !== id));
   };
   const reload = () => api.get("/estimates").then((r) => setItems(r.data));
+
+  const approveRow = async (e) => {
+    if (!window.confirm(`Approve ${e.estimate_no} and create a work order?`)) return;
+    try {
+      const { data } = await api.post(`/estimates/${e.id}/approve`);
+      toast.success(data.work_order_no ? `Approved — work order ${data.work_order_no} created (not scheduled)` : "Estimate approved");
+      reload();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Approve failed");
+    }
+  };
   const sel = useBulkSelection(items);
 
   return (
@@ -111,6 +122,9 @@ export function EstimatesList() {
                   </div>
                 </td>
                 <td className="p-4 flex gap-1 justify-end">
+                  {(e.status === "draft" || e.status === "sent") && (
+                    <button onClick={() => approveRow(e)} title="Approve → create work order" data-testid={`estimate-approve-${e.id}`} className="p-2 rounded hover:bg-emerald-500/10 text-emerald-600"><ClipboardCheck size={14} /></button>
+                  )}
                   <a href={`${process.env.REACT_APP_BACKEND_URL}/api/estimates/${e.id}/pdf`} target="_blank" rel="noreferrer" title="PDF" data-testid={`estimate-pdf-${e.id}`} className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"><FileDown size={14} /></a>
                   <button onClick={() => nav(`/dashboard/estimates/${e.id}`)} title="Edit" className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
                   <button onClick={() => remove(e.id)} title="Delete" className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
@@ -388,6 +402,24 @@ export function EstimateEditor() {
           {saved && (
             <div className="flex gap-2">
               <a href={`${process.env.REACT_APP_BACKEND_URL}/api/estimates/${saved.id}/pdf`} target="_blank" rel="noreferrer" className="btn-secondary px-4 py-2.5 rounded-md font-bold text-sm inline-flex items-center gap-2"><FileDown size={14} /> Preview PDF</a>
+              <button
+                type="button"
+                data-testid="approve-to-workorder-btn"
+                onClick={async () => {
+                  const isApproved = saved.status === "approved";
+                  if (!isApproved && !window.confirm(`Approve ${saved.estimate_no} and create a work order?`)) return;
+                  try {
+                    const { data } = await api.post(`/estimates/${saved.id}/approve`);
+                    setSaved((s) => ({ ...s, status: "approved" }));
+                    setForm((f) => ({ ...f, status: "approved" }));
+                    toast.success(data.work_order_no ? `Work order ${data.work_order_no} ready — schedule it under Work Orders` : "Estimate approved");
+                    nav("/dashboard/jobs");
+                  } catch (e) {
+                    toast.error(formatApiError(e.response?.data?.detail) || "Approve failed");
+                  }
+                }}
+                className="px-4 py-2.5 rounded-md font-bold text-sm inline-flex items-center gap-2 bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+              ><ClipboardCheck size={14} /> {saved.status === "approved" ? "Work order →" : "Approve → Work order"}</button>
               {(saved.status === "approved" || saved.status === "sent" || saved.status === "draft") && !saved.invoice_id && (
                 <button
                   type="button"

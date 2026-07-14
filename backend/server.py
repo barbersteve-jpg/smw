@@ -1977,6 +1977,27 @@ async def create_estimate(body: EstimateIn, user: dict = Depends(get_current_use
     return doc
 
 
+@api.post("/estimates/{eid}/approve")
+async def approve_estimate_admin(eid: str, user: dict = Depends(get_current_user)):
+    """Admin-side one-click approve: marks the estimate approved and creates
+    the unscheduled work order (idempotent — returns the existing WO if any)."""
+    est = await db.estimates.find_one({"id": eid, "owner_id": user["id"]}, {"_id": 0})
+    if not est:
+        raise HTTPException(status_code=404, detail="Estimate not found")
+    upd = {"status": "approved"}
+    if not est.get("approved_at"):
+        upd["approved_at"] = datetime.now(timezone.utc).isoformat()
+    await db.estimates.update_one({"id": eid}, {"$set": upd})
+    est.update(upd)
+    work_order = await _create_work_order_from_estimate(est)
+    return {
+        "ok": True,
+        "status": "approved",
+        "work_order_id": (work_order or {}).get("id"),
+        "work_order_no": (work_order or {}).get("work_order_no"),
+    }
+
+
 @api.put("/estimates/{eid}")
 async def update_estimate(eid: str, body: EstimateIn, user: dict = Depends(get_current_user)):
     existing = await db.estimates.find_one({"id": eid, "owner_id": user["id"]})
