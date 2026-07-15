@@ -102,6 +102,11 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-15 — Invoice send: contact backfill fix)
+- **Bug (production)**: resending invoice SMW-2026-0488 errored "no email or phone" although the customer profile had an email — the invoice record itself lacked contact fields and the new guard only checked the invoice.
+- **Fix**: `POST /invoices/{iid}/send` now backfills `customer_email`/`customer_phone` from the linked customer (`customer_id`), or by unique case-insensitive exact name match within the tenant (also persists the found `customer_id`), before erroring. 400 only when no contact exists anywhere.
+- **Verified**: 3 curl scenarios (linked-id backfill 200, name-match backfill 200, truly-no-contact 400) + 6 regressions. Also added `import re` to server.py. **Redeploy needed.**
+
 ## Latest changes (2026-07-15 — Estimate PDF e-Transfer address fix)
 - Estimate/quote PDF "Accepted Payment Methods" line showed `e-Transfer (info@simcoemobilewash.com)` — now shows the per-tenant address (`etransfer@simcoemobilewash.com` / `etransfer@scoopit.dog`) via `etransfer_email` param on `build_estimate_pdf` (3 call sites in server.py). `info@` remains only as business contact in headers (correct). Verified via live PDF text extraction + 18 regressions. **Redeploy needed.**
 

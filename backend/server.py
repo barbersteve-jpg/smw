@@ -7,6 +7,7 @@ load_dotenv(ROOT_DIR / ".env")
 import os
 import uuid
 import logging
+import re
 import secrets
 import httpx
 from datetime import datetime, timezone, timedelta, date
@@ -1747,6 +1748,29 @@ async def send_invoice(iid: str, background: BackgroundTasks, user: dict = Depen
     inv = await db.invoices.find_one({"id": iid, "owner_id": user["id"]}, {"_id": 0})
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    if not (inv.get("customer_email") or inv.get("customer_phone")):
+        # Backfill from the linked customer record (or an exact name match) —
+        # many invoices only carry a name while contact info lives on the profile.
+        cust = None
+        if inv.get("customer_id"):
+            cust = await db.customers.find_one({"id": inv["customer_id"]}, {"_id": 0, "email": 1, "phone": 1})
+        if not cust and (inv.get("customer_name") or "").strip():
+            matches = await db.customers.find(
+                {"tenant_id": inv.get("tenant_id") or DEFAULT_TENANT_ID,
+                 "name": {"$regex": f"^{re.escape(inv['customer_name'].strip())}$", "$options": "i"}},
+                {"_id": 0, "id": 1, "email": 1, "phone": 1},
+            ).to_list(2)
+            if len(matches) == 1:
+                cust = matches[0]
+                inv["customer_id"] = cust["id"]
+        if cust and (cust.get("email") or cust.get("phone")):
+            upd = {"customer_id": inv.get("customer_id")}
+            if cust.get("email"):
+                upd["customer_email"] = cust["email"]
+            if cust.get("phone"):
+                upd["customer_phone"] = cust["phone"]
+            await db.invoices.update_one({"id": iid}, {"$set": upd})
+            inv.update(upd)
     if not (inv.get("customer_email") or inv.get("customer_phone")):
         raise HTTPException(status_code=400, detail="Customer has no email or phone on this invoice — edit it and add contact info first")
     if not inv.get("public_token"):
