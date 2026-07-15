@@ -528,3 +528,9 @@ Applied the user's full code-quality audit (Critical + Important) with regressio
 - `test_measurements/test_bundles/test_quote_pricing` assert hardcoded prices that drifted from live owner-edited pricing config.
 - `test_jobs_service_address`/`test_jobs_sms_access_code` create jobs without line items (newer validation rejects).
 - Cosmetic console warnings: Recharts min-size on Analytics first paint; "<span> in <option>" hydration warning (not found in source; likely portal-derived).
+
+## 2026-06 — Simplified Scoop It web form (Nexel lead hand-off)
+- Public Scoop It `/quote` now collects ONLY: name, street address + city, mobile, email, number of dogs, frequency. No price shown, no add-on checkboxes — pure lead capture with "we'll get back to you with your quote" success screen.
+- Submission → `POST /api/public/demo-request` (unchanged) → stores lead (type pet_waste), creates CRM customer, and forwards to Nexel via `GHL_SCOOPIT_WEBHOOK_URL` (verified live, status 200).
+- **Quoting infrastructure preserved**: full instant-quote form kept at `frontend/src/pages/scoopit/ScoopitQuoteFull.jsx` (unrouted). To restore, swap the ScoopitQuote import in App.js. Backend pricing config, admin pricing panel, phone quote, and Stripe subscriptions untouched.
+- Tested: testing agent iteration 33 — all 5 checks pass (form fields, no price, submit, validation toast, SMW wizard unaffected).
