@@ -269,18 +269,28 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
 
     # ---- Payment / acceptance footer ----
     if (inv.get("status") or "").lower() != "paid" and pay_url:
-        pay_t = Table([[Paragraph(
-            f"<b>Pay online:</b> <font color='#0060DF'>{pay_url}</font>"
-            "<br/><font color='#6B7280' size='9'>Secure checkout via Stripe — credit, Apple Pay, Google Pay.</font>",
-            body,
-        )]], colWidths=[7.2 * inch])
+        # Clickable PAY NOW button (no raw URL shown)
+        btn = Table([[Paragraph(
+            f"<link href='{pay_url}'><font color='#FFFFFF'><b>PAY NOW  &#8594;</b></font></link>",
+            ParagraphStyle("paybtn", parent=body, alignment=1, fontSize=12, leading=15),
+        )]], colWidths=[1.9 * inch])
+        btn.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), ORANGE),
+            ("TOPPADDING", (0, 0), (-1, -1), 9),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
+            ("ROUNDEDCORNERS", [6, 6, 6, 6]),
+        ]))
+        note = Paragraph(
+            "<font color='#6B7280' size='9'>Click the button to pay securely online via Stripe — credit, Apple Pay, Google Pay.</font>",
+            ParagraphStyle("paynote", parent=body, alignment=1),
+        )
+        pay_t = Table([[btn], [Spacer(1, 6)], [note]], colWidths=[7.2 * inch])
         pay_t.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFF7ED")),
             ("BOX", (0, 0), (-1, -1), 0.5, ORANGE),
-            ("LEFTPADDING", (0, 0), (-1, -1), 14),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 14),
-            ("TOPPADDING", (0, 0), (-1, -1), 12),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("TOPPADDING", (0, 0), (0, 0), 12),
+            ("BOTTOMPADDING", (0, -1), (0, -1), 12),
         ]))
         story.append(pay_t)
         story.append(Spacer(1, 12))

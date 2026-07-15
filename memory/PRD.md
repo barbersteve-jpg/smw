@@ -102,6 +102,10 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-15 — PAY NOW button on invoice PDF)
+- Invoice PDF's "Pay online: <raw url>" replaced with a centered clickable orange **PAY NOW →** button (ReportLab `<link>` inside rounded orange table cell; verified 1 link annotation, no URL text). Emails already had a button.
+- Verified: pypdf (no raw URL, working link) + visual render + invoice pytest 2/2. **Redeploy needed.**
+
 ## Latest changes (2026-07-15 — Itemized invoice PDFs + per-brand e-Transfer emails)
 - **E-Transfer routing**: SMW → `etransfer@simcoemobilewash.com`, Scoop It → `etransfer@scoopit.dog` (map `ETRANSFER_EMAILS` + `_etransfer_email_for()` in server.py). Shown on: invoice PDFs ("Accepted Payment Methods"), invoice pay-link emails, invoice SMS (also brand-corrected: Scoop It invoices no longer say "Simcoe Mobile Wash"), and the public /invoice/:id pay page (`etransfer_email` added to public payload).
 - **Invoice PDF redesign** (`invoice_pdf.py`, modeled on user's Markate example): items table now has Item / Qty / Price / Discount / Tax(%) / Total columns; totals block shows Subtotal (without tax) → Discounts → Taxes (HST) → promo code → **Grand Total**. Legacy amount-only invoices keep a single "Amount due" line (no invented tax split) but still show the correct e-transfer address.
