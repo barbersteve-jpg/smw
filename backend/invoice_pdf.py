@@ -225,7 +225,7 @@ def _pay_now_block(pay_url: str, st: Dict[str, ParagraphStyle]) -> Table:
         ("ROUNDEDCORNERS", [6, 6, 6, 6]),
     ]))
     note = Paragraph(
-        "<font color='#6B7280' size='9'>Click the button to pay securely online via Stripe — credit, Apple Pay, Google Pay.</font>",
+        "<font color='#6B7280' size='9'>Click the button to pay securely online — credit, Apple Pay, Google Pay.</font>",
         ParagraphStyle("paynote", parent=body, alignment=1),
     )
     pay_t = Table([[btn], [Spacer(1, 6)], [note]], colWidths=[7.2 * inch])

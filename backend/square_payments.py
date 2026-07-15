@@ -72,21 +72,32 @@ def create_invoice_payment_link(inv: Dict[str, Any], redirect_url: str,
 
 def get_order_payment_state(order_id: str) -> Dict[str, Any]:
     """Check whether the order behind a payment link has been paid."""
-    resp = _client().orders.get(order_id=order_id)
+    client = _client()
+    resp = client.orders.get(order_id=order_id)
     if resp.errors:
         raise RuntimeError(f"Square order lookup error: {resp.errors}")
     order = resp.order
     state = (order.state or "DRAFT").upper()
     tenders = order.tenders or []
-    captured = any(
-        (getattr(t, "card_details", None) and getattr(t.card_details, "status", "") == "CAPTURED")
-        or getattr(t, "type", "") in ("CASH", "WALLET", "SQUARE_GIFT_CARD", "BANK_ACCOUNT")
-        for t in tenders
-    )
-    paid = state == "COMPLETED" or (state == "OPEN" and captured) or captured
+    paid = state == "COMPLETED"
     payment_id: Optional[str] = None
     for t in tenders:
         payment_id = getattr(t, "payment_id", None) or getattr(t, "id", None)
         if payment_id:
             break
+    # Authoritative check: look up the actual payment status (covers card,
+    # wallet, and the sandbox Testing Panel's tender.type='OTHER').
+    if not paid and payment_id:
+        try:
+            pay_resp = client.payments.get(payment_id=payment_id)
+            payment = getattr(pay_resp, "payment", None)
+            if payment and (payment.status or "").upper() in ("COMPLETED", "APPROVED"):
+                paid = True
+        except Exception as e:
+            logger.warning(f"Square payment lookup failed for {payment_id}: {e}")
+    if not paid and tenders:
+        paid = any(
+            getattr(t, "card_details", None) and getattr(t.card_details, "status", "") == "CAPTURED"
+            for t in tenders
+        )
     return {"state": state, "paid": paid, "payment_id": payment_id or ""}

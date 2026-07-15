@@ -1,0 +1,37 @@
+{
+  "summary": "Retest of Square sandbox E2E after get_order_payment_state() fix. FULL E2E now GREEN: SMW invoice → pay-now-btn redirects to sandbox testing panel → Test Payment → success page polls & displays 'Payment received — thank you!' → GET /api/invoices shows status=paid, paid_at set, payment_provider=square, square_order_id present. Fine-print copy on public invoice page reads 'Secure online checkout · Credit card · Apple Pay · Google Pay' (no 'Stripe'). Backend invoice email (server.py L1610) and PDF (invoice_pdf.py L228) both use tenant-neutral wording. 4/4 test_square_payments.py tests still pass. Test invoice + customer cleaned up.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/public/invoice/{iid}/payment/status (provider=square)", "issue": "After mark-paid, invoice.square_payment_id is stored as null (state.get('payment_id','') returns '' when order lookup did not surface a payment_id before falling through to the payments.get() success branch). Non-blocking — payment is correctly detected and invoice.status flips to paid. Consider persisting the actual payment_id returned from payments.get(...) into square_payment_id for downstream reconciliation."},
+      {"endpoint": "POST /api/webhook/square", "issue": "SQUARE_WEBHOOK_SIGNATURE_KEY still empty; webhook returns 503 (harmless per prior iteration). Polling-based flow now works reliably, so this is optional hardening."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_square_payments.py",
+    "/app/backend/tests/test_square_e2e_setup.py",
+    "/app/test_reports/pytest/pytest_square_iter35.xml"
+  ],
+  "action_items": [
+    "(Optional, minor) Persist the resolved payment.id from client.payments.get(...) into invoice.square_payment_id so it isn't null in the paid record.",
+    "(Optional) Configure SQUARE_WEBHOOK_SIGNATURE_KEY + SQUARE_WEBHOOK_NOTIFICATION_URL to gain webhook-based paid detection independent of polling."
+  ],
+  "critical_code_review_comments": [
+    "square_payments.get_order_payment_state fix is correct: it now consults client.payments.get(payment_id) and treats COMPLETED/APPROVED as paid, which covers sandbox Testing Panel tender.type='OTHER' as well as future non-card tenders. Well-scoped fallback that also keeps the card_details.status=='CAPTURED' path as a last resort.",
+    "Fine-print copy is now static-and-generic ('Secure online checkout · Credit card · Apple Pay · Google Pay') — safe for both SMW (Square) and any future tenants. Consider making it invoice-payload driven (invoice.payment_options) if a third provider is added later.",
+    "server.py L2762-2792 does the mark-paid inside the poll response — safe due to _mark_invoice_paid idempotency, but a lightweight background reconciliation sweep would harden the flow against clients that never visit the success page."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (4/4 pytest + live E2E paid detection)", "frontend": "100% (fine-print correct, redirect works, success page reaches paid state)"},
+  "test_credentials": "Admin steve@simcoemobilewash.com / Harman68# (used).",
+  "seed_data_creation": "Created & cleaned SQUARE E2E Test 2 customer + SMW-2026-0046 invoice ($42.75 CAD). Square sandbox order NBTrHPRuBWbeAkC4AkVSy1D4sSZZY was successfully marked paid (payment.updated + order.updated webhooks fired sandbox-side). Both invoice and customer DELETED at end of run (HTTP 200/200).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Square sandbox E2E is fully green as of iter 35. The reproducer for the previous bug (sandbox Testing Panel → tender.type='OTHER') is now handled by the payments.get() fallback in square_payments.get_order_payment_state. To rerun E2E: (1) POST /api/customers + POST /api/invoices + POST /api/invoices/{iid}/send, (2) open /invoice/{iid}?token=..., click pay-now-btn, (3) at connect.squareupsandbox.com testing panel: Next → Test Payment, (4) visit /invoice/{iid}/success?provider=square&token=... — the paid-headline data-testid should appear within ~5s. Sandbox-side order stays in Square Dashboard (harmless).",
+  "rca of the issue": "Previous iteration failure root cause was that get_order_payment_state relied only on order.state==COMPLETED or a hard-coded whitelist of tender types. Sandbox Testing Panel produces order.state=OPEN with tender.type='OTHER', so the predicate returned paid=False. Fix (validated in this iteration): after resolving tender.payment_id, call client.payments.get(payment_id=payment_id) and treat payment.status in ('COMPLETED','APPROVED') as paid. Reproduction previously required manual sandbox interaction; this run confirmed the fix end-to-end and the invoice was correctly transitioned to status=paid with paid_at set. No further action required for the sandbox paid-detection defect."
+}

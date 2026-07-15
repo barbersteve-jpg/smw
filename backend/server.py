@@ -1607,7 +1607,7 @@ def _customer_invoice_html(*, invoice: dict, pay_url: str) -> str:
         </div>
         <div style="padding:28px">
           <h1 style="margin:0 0 6px;font-size:22px;color:#0A192F">Hi {first}, {headline.lower()}.</h1>
-          <p style="margin:0 0 18px;color:#4B5563;line-height:1.5">Tap <strong>Pay now</strong> to settle securely via Stripe — credit card, Apple Pay, or Google Pay accepted.</p>
+          <p style="margin:0 0 18px;color:#4B5563;line-height:1.5">Tap <strong>Pay now</strong> to settle securely online — credit card, Apple Pay, or Google Pay accepted.</p>
           <table style="width:100%;border-collapse:collapse;margin-top:8px">
             {line_items_html or '<tr><td style="padding:8px 0;color:#0A192F">' + (invoice.get('notes') or 'Service charge') + '</td><td></td></tr>'}
             <tr><td style='padding:14px 0 0;border-top:2px solid #0A192F;font-size:18px;font-weight:700;color:#0A192F'>Amount due</td><td style='padding:14px 0 0;border-top:2px solid #0A192F;text-align:right;font-size:22px;font-weight:800;color:#FF7139'>${float(invoice.get('amount') or 0):.2f} {invoice.get('currency','CAD')}</td></tr>
