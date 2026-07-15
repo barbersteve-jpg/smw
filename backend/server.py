@@ -2783,6 +2783,9 @@ async def public_invoice_payment_status(iid: str, token: str, request: Request, 
                 {"$set": {"payment_status": "paid", "status": "complete",
                           "square_payment_id": state.get("payment_id", "")}},
             )
+            if state.get("payment_id"):
+                await db.invoices.update_one(
+                    {"id": iid}, {"$set": {"square_payment_id": state["payment_id"]}})
             await _mark_invoice_paid(inv, background)
         fresh = await db.invoices.find_one({"id": iid}, {"_id": 0, "status": 1})
         return {

@@ -534,3 +534,13 @@ Applied the user's full code-quality audit (Critical + Important) with regressio
 - Submission → `POST /api/public/demo-request` (unchanged) → stores lead (type pet_waste), creates CRM customer, and forwards to Nexel via `GHL_SCOOPIT_WEBHOOK_URL` (verified live, status 200).
 - **Quoting infrastructure preserved**: full instant-quote form kept at `frontend/src/pages/scoopit/ScoopitQuoteFull.jsx` (unrouted). To restore, swap the ScoopitQuote import in App.js. Backend pricing config, admin pricing panel, phone quote, and Stripe subscriptions untouched.
 - Tested: testing agent iteration 33 — all 5 checks pass (form fields, no price, submit, validation toast, SMW wizard unaffected).
+
+## 2026-06 — Square payments integration (SMW invoices)
+- **Simcoe Mobile Wash invoices now pay through Square hosted checkout** (SANDBOX active); Scoop It tenant keeps Stripe (subscriptions + invoice checkout untouched).
+- New `backend/square_payments.py`: `create_invoice_payment_link` (Checkout API quick_pay, CAD cents, idempotency keys, email prefill w/ INVALID_EMAIL fallback) + `get_order_payment_state` (order lookup + authoritative `payments.get` fallback — required for sandbox Testing Panel tender.type=OTHER).
+- `POST /api/public/invoice/{iid}/pay` routes tenant==smw → Square link (stores square_order_id/payment_link on invoice + payment_transactions provider=square); scoopit → Stripe (unchanged).
+- `GET /api/public/invoice/{iid}/payment/status` accepts `provider=square` (polls order state, marks paid via `_mark_invoice_paid`, persists square_payment_id). InvoiceSuccess.jsx polls with provider=square (redirect has no session_id).
+- `POST /api/webhook/square` implemented with HMAC-SHA256 verification — returns 503 until `SQUARE_WEBHOOK_SIGNATURE_KEY` + `SQUARE_WEBHOOK_NOTIFICATION_URL` are set (owner must create the webhook subscription in Square Developer Console; polling covers payment detection meanwhile).
+- Env (backend/.env): SQUARE_ENVIRONMENT=sandbox, SQUARE_ACCESS_TOKEN (sandbox), SQUARE_APPLICATION_ID, SQUARE_LOCATION_ID=LWK3BSQ25N321 (CAD Ottawa test location). **GO-LIVE: set SQUARE_ENVIRONMENT=production + production access token + production location id.**
+- Removed "via Stripe" wording from invoice page fine print, invoice email, and PDF pay note (tenant-neutral).
+- Tests: `tests/test_square_payments.py` 4/4 pass; testing agent iterations 34–35 — full browser E2E (pay with sandbox test payment → success page shows paid → invoice status=paid) GREEN.
