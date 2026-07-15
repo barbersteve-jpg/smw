@@ -8,9 +8,17 @@ import uuid
 
 import pytest
 import requests
+from dotenv import load_dotenv
+
+load_dotenv("/app/backend/.env")
 
 BASE = os.environ.get("REACT_APP_BACKEND_URL", "http://localhost:8001").rstrip("/") + "/api"
 ADMIN = {"email": "steve@simcoemobilewash.com", "password": "Harman68#"}
+
+# Never create real payment links against the live Square account from tests.
+_PROD = (os.environ.get("SQUARE_ENVIRONMENT") or "sandbox").lower() == "production"
+skip_in_production = pytest.mark.skipif(
+    _PROD, reason="Square is in PRODUCTION — skipping live payment-link creation tests")
 
 
 @pytest.fixture(scope="module")
@@ -61,6 +69,7 @@ def _public_token(session, iid):
 
 
 class TestSquarePaymentLink:
+    @skip_in_production
     def test_smw_invoice_pay_returns_square_link(self, session, smw_invoice):
         iid = smw_invoice["id"]
         token = _public_token(session, iid)
@@ -76,6 +85,7 @@ class TestSquarePaymentLink:
         assert inv.get("square_order_id")
         assert inv.get("payment_provider") == "square"
 
+    @skip_in_production
     def test_square_status_pending_before_payment(self, session, smw_invoice):
         iid = smw_invoice["id"]
         token = _public_token(session, iid)

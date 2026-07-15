@@ -544,3 +544,9 @@ Applied the user's full code-quality audit (Critical + Important) with regressio
 - Env (backend/.env): SQUARE_ENVIRONMENT=sandbox, SQUARE_ACCESS_TOKEN (sandbox), SQUARE_APPLICATION_ID, SQUARE_LOCATION_ID=LWK3BSQ25N321 (CAD Ottawa test location). **GO-LIVE: set SQUARE_ENVIRONMENT=production + production access token + production location id.**
 - Removed "via Stripe" wording from invoice page fine print, invoice email, and PDF pay note (tenant-neutral).
 - Tests: `tests/test_square_payments.py` 4/4 pass; testing agent iterations 34–35 — full browser E2E (pay with sandbox test payment → success page shows paid → invoice status=paid) GREEN.
+
+## 2026-06 — Square GO-LIVE (production)
+- backend/.env switched: SQUARE_ENVIRONMENT=production, production access token + app id (sq0idp-3hh88XNu3Ndl2hK0z_Y3rg), SQUARE_LOCATION_ID=LKC9WKCH28PM7 (active "SMW" location, CAD, card processing enabled). Sandbox creds preserved as SQUARE_SANDBOX_* keys — to test again, swap SQUARE_ENVIRONMENT=sandbox + sandbox token/location back into the main keys.
+- Verified live: token authenticates, locations list returns active SMW location, backend boots with production config.
+- tests/test_square_payments.py: payment-link creation tests auto-SKIP when SQUARE_ENVIRONMENT=production (never create live links from tests); 2 security tests still pass.
+- ⚠️ SMW invoice PAY NOW now charges REAL cards. User must REDEPLOY for production app to pick up the new env.
