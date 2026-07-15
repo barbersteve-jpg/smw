@@ -212,8 +212,8 @@ export default function Invoices() {
                     </div>
                   </td>
                   <td className="p-4 flex gap-1 items-center">
-                    {i.status !== "paid" && (i.customer_email || i.customer_phone) && (
-                      <button data-testid={`invoice-send-${i.id}`} onClick={() => sendInvoice(i)} title="Send pay link" className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"><Send size={14} /></button>
+                    {i.status !== "paid" && (
+                      <button data-testid={`invoice-send-${i.id}`} onClick={() => sendInvoice(i)} title={i.sent_at ? "Resend pay link" : "Send pay link"} className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"><Send size={14} /></button>
                     )}
                     <a href={`${process.env.REACT_APP_BACKEND_URL}/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer" title="PDF" data-testid={`invoice-pdf-${i.id}`} className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"><FileDown size={14} /></a>
                     {i.public_token && (

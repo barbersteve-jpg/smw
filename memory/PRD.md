@@ -102,6 +102,13 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-15 — Send / resend estimates & invoices)
+- **Estimates**: "Send to customer" button on the saved estimate header (flips to "Resend to customer" once sent; sets status draft→sent + sent_at) + Send icon on every list row (except converted). Uses existing `POST /estimates/{eid}/send` (email w/ approve link + SMS).
+- **Invoices**: list Send button no longer hidden when the invoice lacks contact info, and shows "Resend pay link" title after first send; still hidden for paid invoices.
+- **Backend guards**: `POST /estimates/{eid}/send` and `POST /invoices/{iid}/send` now 400 with a clear message when the customer has no email/phone (previously the estimate send silently no-op'd).
+- **Verified**: curl flow (400 no-contact, send flips to sent + sent_at, resend ok, invoice 400 no-contact) + 11 pytest regressions + Playwright UI.
+- NOTE: user must **redeploy to production**.
+
 ## Latest changes (2026-07-14 — One-click "Approve → Work order" button)
 - **UX gap fix**: Admin previously had to use the status dropdown + save (or convert to invoice) — now there's an explicit approve action.
 - **Backend**: `POST /api/estimates/{eid}/approve` — sets status approved, stamps `approved_at`, creates the unscheduled WO idempotently, returns `work_order_no`.

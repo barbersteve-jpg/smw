@@ -1712,6 +1712,8 @@ async def send_invoice(iid: str, background: BackgroundTasks, user: dict = Depen
     inv = await db.invoices.find_one({"id": iid, "owner_id": user["id"]}, {"_id": 0})
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    if not (inv.get("customer_email") or inv.get("customer_phone")):
+        raise HTTPException(status_code=400, detail="Customer has no email or phone on this invoice — edit it and add contact info first")
     if not inv.get("public_token"):
         # backfill for any legacy invoice
         inv["public_token"] = secrets.token_urlsafe(24)
@@ -2041,6 +2043,8 @@ async def send_estimate(eid: str, background: BackgroundTasks, user: dict = Depe
     approve_url = f"{frontend}/estimate/{eid}?token={est['public_token']}" if frontend else ""
     email = (est.get("customer_snapshot") or {}).get("email") or ""
     phone = (est.get("customer_snapshot") or {}).get("phone") or ""
+    if not email and not phone:
+        raise HTTPException(status_code=400, detail="Customer has no email or phone on file — add one to the estimate's customer info first")
     if email:
         try:
             pricing = await get_pricing_doc()

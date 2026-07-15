@@ -42,6 +42,18 @@ export function EstimatesList() {
       toast.error(formatApiError(err.response?.data?.detail) || "Approve failed");
     }
   };
+
+  const sendRow = async (e) => {
+    const wasSent = !!e.sent_at || e.status === "sent";
+    if (!window.confirm(`${wasSent ? "Resend" : "Send"} ${e.estimate_no} to the customer?`)) return;
+    try {
+      await api.post(`/estimates/${e.id}/send`);
+      toast.success(wasSent ? "Estimate resent to customer" : "Estimate sent to customer");
+      reload();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Send failed — does the customer have an email?");
+    }
+  };
   const sel = useBulkSelection(items);
 
   return (
@@ -122,6 +134,9 @@ export function EstimatesList() {
                   </div>
                 </td>
                 <td className="p-4 flex gap-1 justify-end">
+                  {e.status !== "converted" && (
+                    <button onClick={() => sendRow(e)} title={(e.sent_at || e.status === "sent") ? "Resend to customer" : "Send to customer"} data-testid={`estimate-send-${e.id}`} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Send size={14} /></button>
+                  )}
                   {(e.status === "draft" || e.status === "sent") && (
                     <button onClick={() => approveRow(e)} title="Approve → create work order" data-testid={`estimate-approve-${e.id}`} className="p-2 rounded hover:bg-emerald-500/10 text-emerald-600"><ClipboardCheck size={14} /></button>
                   )}
@@ -400,8 +415,24 @@ export function EstimateEditor() {
             )}
           </div>
           {saved && (
-            <div className="flex gap-2">
+            <div className="flex gap-2 flex-wrap">
               <a href={`${process.env.REACT_APP_BACKEND_URL}/api/estimates/${saved.id}/pdf`} target="_blank" rel="noreferrer" className="btn-secondary px-4 py-2.5 rounded-md font-bold text-sm inline-flex items-center gap-2"><FileDown size={14} /> Preview PDF</a>
+              <button
+                type="button"
+                data-testid="estimate-send-btn"
+                onClick={async () => {
+                  const wasSent = !!saved.sent_at || saved.status === "sent";
+                  if (!window.confirm(`${wasSent ? "Resend" : "Send"} ${saved.estimate_no} to the customer?`)) return;
+                  try {
+                    await api.post(`/estimates/${saved.id}/send`);
+                    setSaved((s) => ({ ...s, status: s.status === "draft" ? "sent" : s.status, sent_at: new Date().toISOString() }));
+                    toast.success(wasSent ? "Estimate resent to customer" : "Estimate sent to customer");
+                  } catch (e) {
+                    toast.error(formatApiError(e.response?.data?.detail) || "Send failed — does the customer have an email?");
+                  }
+                }}
+                className="btn-secondary px-4 py-2.5 rounded-md font-bold text-sm inline-flex items-center gap-2 text-firefox-blue"
+              ><Send size={14} /> {(saved.sent_at || saved.status === "sent") ? "Resend to customer" : "Send to customer"}</button>
               <button
                 type="button"
                 data-testid="approve-to-workorder-btn"
