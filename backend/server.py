@@ -2086,7 +2086,7 @@ async def send_estimate(eid: str, background: BackgroundTasks, user: dict = Depe
             await _attach_doc_refs(est, "estimate")
             est_branding = await _branding_for(est)
             pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip(),
-                                           branding=est_branding)
+                                           branding=est_branding, etransfer_email=_etransfer_email_for(est))
         except Exception as e:
             logging.warning(f"Estimate PDF generation failed: {e}")
             pdf_bytes = None
@@ -2117,7 +2117,7 @@ async def admin_estimate_pdf(eid: str, user: dict = Depends(get_current_user)):
     pricing = await get_pricing_doc()
     await _attach_doc_refs(doc, "estimate")
     pdf_bytes = build_estimate_pdf(doc, hst_number=(pricing.get("hst_number") or "").strip(),
-                                   branding=await _branding_for(doc))
+                                   branding=await _branding_for(doc), etransfer_email=_etransfer_email_for(doc))
     brand = await _doc_brand_slug(doc)
     return FastAPIResponse(
         content=pdf_bytes,
@@ -2184,7 +2184,7 @@ async def get_public_estimate_pdf(eid: str, token: str):
     pricing = await get_pricing_doc()
     await _attach_doc_refs(est, "estimate")
     pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip(),
-                                   branding=await _branding_for(est))
+                                   branding=await _branding_for(est), etransfer_email=_etransfer_email_for(est))
     brand = await _doc_brand_slug(est)
     return FastAPIResponse(
         content=pdf_bytes,

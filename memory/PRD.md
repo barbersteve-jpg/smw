@@ -102,6 +102,9 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-15 — Estimate PDF e-Transfer address fix)
+- Estimate/quote PDF "Accepted Payment Methods" line showed `e-Transfer (info@simcoemobilewash.com)` — now shows the per-tenant address (`etransfer@simcoemobilewash.com` / `etransfer@scoopit.dog`) via `etransfer_email` param on `build_estimate_pdf` (3 call sites in server.py). `info@` remains only as business contact in headers (correct). Verified via live PDF text extraction + 18 regressions. **Redeploy needed.**
+
 ## Latest changes (2026-07-15 — Full contact + work order info on invoices)
 - **PDF enrichment** (`_enrich_invoice_for_pdf` in server.py, applied at all 3 build sites incl. email dispatch & public PDF): pulls email/phone/billing_address from the linked customer, work_order_no + service address from the linked job (fallback: estimate's service_address). Works retroactively for old invoices with linked ids.
 - **PDF layout** (`invoice_pdf.py`): BILL TO now includes phone + billing address lines; new third column "SERVICE LOCATION" (Work Order #, address label, street, city/prov/postal) when available.

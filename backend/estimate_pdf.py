@@ -75,7 +75,7 @@ def _addr_lines(addr: Dict[str, Any] | None) -> List[str]:
 
 
 def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "",
-                       branding: Optional[Dict[str, Any]] = None) -> bytes:
+                       branding: Optional[Dict[str, Any]] = None, etransfer_email: str = "") -> bytes:
     SMW_BUSINESS_LOCAL = {**SMW_BUSINESS, **(branding or {})}
     # Tenant branding is authoritative: if the caller provided `branding`, fall
     # back to '' (not SMW constants) for unset fields. Only when NO branding is
@@ -286,10 +286,10 @@ def build_estimate_pdf(est: Dict[str, Any], hst_number: str = "",
     story.append(PageBreak())
     story.append(Paragraph("Accepted Payment Methods", ParagraphStyle("pm", parent=value, fontSize=12, fontName="Helvetica-Bold", textColor=NAVY)))
     story.append(Spacer(1, 4))
-    pay_email = (SMW_BUSINESS_LOCAL.get("email") or "").strip()
+    et = (etransfer_email or "").strip()
     pay_methods_text = (
-        f"Credit card · Debit · e-Transfer ({pay_email}) · Cash on completion."
-        if pay_email else "Credit card · Debit · e-Transfer · Cash on completion."
+        f"Credit card · Debit · Interac e-Transfer to <b>{et}</b> · Cash on completion."
+        if et else "Credit card · Debit · e-Transfer · Cash on completion."
     )
     story.append(Paragraph(pay_methods_text, body))
     story.append(Spacer(1, 16))
