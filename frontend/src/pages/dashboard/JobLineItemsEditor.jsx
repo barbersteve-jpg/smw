@@ -1,5 +1,5 @@
 import { newKey } from "@/lib/uid";
-import { Trash2, Plus } from "lucide-react";
+import { Trash2, Plus, X } from "lucide-react";
 
 export const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const EMPTY_LI = { name: "", description: "", qty: 1, price: 0, tax_percent: 13 };
