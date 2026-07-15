@@ -74,7 +74,7 @@ def _addr_lines(addr: Optional[Dict[str, Any]]) -> List[str]:
 
 
 def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = "",
-                      branding: Optional[Dict[str, Any]] = None) -> bytes:
+                      branding: Optional[Dict[str, Any]] = None, etransfer_email: str = "") -> bytes:
     """Build the invoice PDF. `branding` overrides the SMW defaults so
     multi-tenant deployments can re-skin the document without code changes."""
     SMW_LOCAL = {**SMW, **(branding or {})}
@@ -179,22 +179,34 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
     story.append(party)
     story.append(Spacer(1, 14))
 
-    # ---- Line items ----
+    # ---- Line items (Markate-style: qty / price / discount / tax / total) ----
     line_items = inv.get("line_items") or []
+    itemized = bool(line_items)
     if not line_items:
         # synthesize a single line for legacy / amount-only invoices
         line_items = [{"name": "Service", "description": inv.get("notes") or "", "qty": 1, "price": float(inv.get("amount") or 0)}]
 
+    th = ParagraphStyle("th", parent=label, textColor=colors.white, fontSize=8.5)
+    thc = ParagraphStyle("thc", parent=th, alignment=1)
+    thr = ParagraphStyle("thr", parent=th, alignment=2)
+    num = ParagraphStyle("num", parent=value, alignment=2, fontSize=9)
     rows = [[
-        Paragraph("<b>Item</b>", ParagraphStyle("th", parent=label, textColor=colors.white, fontSize=9)),
-        Paragraph("<b>Qty</b>", ParagraphStyle("th", parent=label, textColor=colors.white, fontSize=9, alignment=1)),
-        Paragraph("<b>Amount</b>", ParagraphStyle("th", parent=label, textColor=colors.white, fontSize=9, alignment=2)),
+        Paragraph("<b>Item</b>", th), Paragraph("<b>Qty</b>", thc), Paragraph("<b>Price</b>", thr),
+        Paragraph("<b>Discount</b>", thr), Paragraph("<b>Tax</b>", thr), Paragraph("<b>Total</b>", thr),
     ]]
+    sum_sub = sum_disc = sum_tax = 0.0
     for li in line_items:
         name = li.get("name") or li.get("label") or ""
         qty = float(li.get("qty") or 1)
         price = float(li.get("price") or 0)
-        amount = float(li.get("line_total") or (qty * price))
+        disc = float(li.get("discount_amount") or 0)
+        tax_pct = float(li.get("tax_percent") or 0)
+        line_sub = max(0.0, qty * price - disc)
+        line_tax = round(line_sub * tax_pct / 100, 2)
+        line_total = round(line_sub + line_tax, 2)
+        sum_sub += qty * price
+        sum_disc += disc
+        sum_tax += line_tax
         cell = [Paragraph(f"<b>{name}</b>", value)]
         if li.get("description"):
             cell.append(Paragraph(li["description"], sub))
@@ -203,11 +215,14 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
             cell.append(Paragraph(f"{int(qty):,} {unit_lbl}", sub))
         rows.append([
             cell,
-            Paragraph(f"{qty:g}", ParagraphStyle("q", parent=value, alignment=1)),
-            Paragraph(_money(amount), ParagraphStyle("a", parent=value, alignment=2, fontName="Helvetica-Bold")),
+            Paragraph(f"{qty:g}", ParagraphStyle("q", parent=num, alignment=1)),
+            Paragraph(_money(price), num),
+            Paragraph(_money(disc) if disc else "—", num),
+            Paragraph(f"{_money(line_tax)} ({tax_pct:g}%)" if tax_pct else "—", num),
+            Paragraph(_money(line_total), ParagraphStyle("lt", parent=num, fontName="Helvetica-Bold")),
         ])
 
-    items_t = Table(rows, colWidths=[5.0 * inch, 0.8 * inch, 1.4 * inch], repeatRows=1)
+    items_t = Table(rows, colWidths=[2.9 * inch, 0.5 * inch, 0.85 * inch, 0.85 * inch, 1.1 * inch, 1.0 * inch], repeatRows=1)
     items_t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), NAVY),
         ("TOPPADDING", (0, 0), (-1, 0), 8),
@@ -220,20 +235,27 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
     story.append(items_t)
     story.append(Spacer(1, 12))
 
-    # ---- Amount due (with optional promo code line above the total) ----
+    # ---- Totals (Subtotal / Discounts / Taxes / Grand Total) ----
     amt_due = float(inv.get("amount") or 0)
+    muted_r = ParagraphStyle("mr", parent=value, textColor=MUTED, alignment=2)
+    val_r = ParagraphStyle("vr", parent=value, alignment=2)
     rows = []
+    if itemized:
+        rows.append([Paragraph("Subtotal (without tax)", muted_r), Paragraph(_money(sum_sub), val_r)])
+        if sum_disc:
+            rows.append([Paragraph("Discounts", muted_r), Paragraph(f"-{_money(sum_disc)}", ParagraphStyle("d", parent=val_r, textColor=colors.HexColor('#0EA5E9')))])
+        rows.append([Paragraph("Taxes (HST)", muted_r), Paragraph(_money(sum_tax), val_r)])
     if float(inv.get("discount_code_amount") or 0):
         code_label = str(inv.get("discount_code") or "").upper()
         code_type = (inv.get("discount_code_type") or "").lower()
         code_value = float(inv.get("discount_code_value") or 0)
         detail = f"{code_value:.0f}% off" if code_type == "percent" else f"${code_value:.2f} off"
         rows.append([
-            Paragraph(f"Promo <b>{code_label}</b> ({detail})", ParagraphStyle("pc", parent=value, textColor=MUTED, alignment=2)),
-            Paragraph(f"-{_money(inv.get('discount_code_amount'))}", ParagraphStyle("pcv", parent=value, textColor=colors.HexColor('#0EA5E9'), alignment=2)),
+            Paragraph(f"Promo <b>{code_label}</b> ({detail})", muted_r),
+            Paragraph(f"-{_money(inv.get('discount_code_amount'))}", ParagraphStyle("pcv", parent=val_r, textColor=colors.HexColor('#0EA5E9'))),
         ])
     rows.append([
-        Paragraph("Amount due" + (" (paid)" if (inv.get("status") or "").lower() == "paid" else ""), grand_label),
+        Paragraph(("Grand Total" if itemized else "Amount due") + (" (paid)" if (inv.get("status") or "").lower() == "paid" else ""), grand_label),
         Paragraph(_money(amt_due) + f" <font size=10 color='#6B7280'>{(inv.get('currency') or 'CAD').upper()}</font>", big_total),
     ])
     totals_t = Table(rows, colWidths=[5.2 * inch, 2.0 * inch], hAlign="RIGHT")
@@ -269,10 +291,10 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
         story.append(Spacer(1, 12))
 
     story.append(Paragraph("Accepted Payment Methods", ParagraphStyle("pm", parent=value, fontSize=12, fontName="Helvetica-Bold", textColor=NAVY)))
-    pay_email = (SMW_LOCAL.get("email") or "").strip()
+    et = (etransfer_email or "").strip()
     pay_methods_text = (
-        f"Credit card · Debit · e-Transfer ({pay_email}) · Cash on completion."
-        if pay_email else "Credit card · Debit · e-Transfer · Cash on completion."
+        f"Credit card · Debit · Interac e-Transfer to <b>{et}</b> · Cash on completion."
+        if et else "Credit card · Debit · e-Transfer · Cash on completion."
     )
     story.append(Paragraph(pay_methods_text, body))
     story.append(Spacer(1, 20))

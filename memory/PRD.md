@@ -102,6 +102,12 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-15 — Itemized invoice PDFs + per-brand e-Transfer emails)
+- **E-Transfer routing**: SMW → `etransfer@simcoemobilewash.com`, Scoop It → `etransfer@scoopit.dog` (map `ETRANSFER_EMAILS` + `_etransfer_email_for()` in server.py). Shown on: invoice PDFs ("Accepted Payment Methods"), invoice pay-link emails, invoice SMS (also brand-corrected: Scoop It invoices no longer say "Simcoe Mobile Wash"), and the public /invoice/:id pay page (`etransfer_email` added to public payload).
+- **Invoice PDF redesign** (`invoice_pdf.py`, modeled on user's Markate example): items table now has Item / Qty / Price / Discount / Tax(%) / Total columns; totals block shows Subtotal (without tax) → Discounts → Taxes (HST) → promo code → **Grand Total**. Legacy amount-only invoices keep a single "Amount due" line (no invented tax split) but still show the correct e-transfer address.
+- **Verified**: generated itemized PDF matches Markate example math ($600 subtotal, $78 HST, -$40.68 promo, $637.32 grand) + rendered visually + 10 pytest regressions pass.
+- NOTE: user must **redeploy to production**. User's message contained a typo ("simcemobilewash") — implemented as `etransfer@simcoemobilewash.com` per their real domain/attachment; flagged for confirmation.
+
 ## Latest changes (2026-07-15 — Send / resend estimates & invoices)
 - **Estimates**: "Send to customer" button on the saved estimate header (flips to "Resend to customer" once sent; sets status draft→sent + sent_at) + Send icon on every list row (except converted). Uses existing `POST /estimates/{eid}/send` (email w/ approve link + SMS).
 - **Invoices**: list Send button no longer hidden when the invoice lacks contact info, and shows "Resend pay link" title after first send; still hidden for paid invoices.

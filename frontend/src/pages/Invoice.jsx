@@ -165,6 +165,9 @@ export default function Invoice() {
                   {paying ? <><Loader2 className="animate-spin" size={18} /> Redirecting…</> : <><CreditCard size={18} /> Pay ${Number(invoice.amount).toFixed(2)} now</>}
                 </button>
                 <p className="text-xs text-firefox-deep/55 mt-3">Secure checkout via Stripe · Credit card · Apple Pay · Google Pay</p>
+                {invoice.etransfer_email && (
+                  <p className="text-xs text-firefox-deep/55 mt-1" data-testid="etransfer-note">Prefer Interac e-Transfer? Send to <a href={`mailto:${invoice.etransfer_email}`} className="font-bold text-firefox-blue">{invoice.etransfer_email}</a></p>
+                )}
               </div>
             )}
 

@@ -1532,6 +1532,14 @@ async def delete_invoice(iid: str, user: dict = Depends(get_current_user)):
 
 
 # ---------------------------- Invoice: send / payment request ----------------------------
+# Per-brand Interac e-Transfer inbox shown on invoices and payment emails.
+ETRANSFER_EMAILS = {"smw": "etransfer@simcoemobilewash.com", "scoopit": "etransfer@scoopit.dog"}
+
+
+def _etransfer_email_for(doc: dict) -> str:
+    return ETRANSFER_EMAILS.get((doc or {}).get("tenant_id") or DEFAULT_TENANT_ID, ETRANSFER_EMAILS["smw"])
+
+
 def _customer_invoice_html(*, invoice: dict, pay_url: str) -> str:
     kind = invoice.get("kind", "standard")
     title_map = {
@@ -1579,7 +1587,8 @@ def _customer_invoice_html(*, invoice: dict, pay_url: str) -> str:
           <div style="margin-top:28px;text-align:center">
             <a href="{pay_url}" style="display:inline-block;background:#FF7139;color:#FFFFFF;text-decoration:none;font-weight:800;padding:14px 28px;border-radius:8px;font-size:16px">Pay now &rarr;</a>
           </div>
-          <p style="margin:18px 0 0;color:#6B7280;font-size:12px;text-align:center">Or call us at <a href="tel:+17054316653" style="color:#0060DF">705-431-6653</a>.</p>
+          <p style="margin:18px 0 0;color:#6B7280;font-size:12px;text-align:center">Prefer Interac e-Transfer? Send to <a href="mailto:{_etransfer_email_for(invoice)}" style="color:#0060DF;font-weight:700">{_etransfer_email_for(invoice)}</a></p>
+          <p style="margin:10px 0 0;color:#6B7280;font-size:12px;text-align:center">Or call us at <a href="tel:+17054316653" style="color:#0060DF">705-431-6653</a>.</p>
         </div>
         <div style="padding:18px 28px;background:#F9FAFB;color:#9CA3AF;font-size:11px;text-align:center">
           Simcoe Mobile Wash · Serving Simcoe County, Muskoka &amp; York Region since 2012
@@ -1647,7 +1656,7 @@ async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
     branding = await _branding_for(invoice)
     await _attach_doc_refs(invoice, "invoice")
     try:
-        pdf_bytes = build_invoice_pdf(invoice, pay_url=pay_url, hst_number=hst_no, branding=branding)
+        pdf_bytes = build_invoice_pdf(invoice, pay_url=pay_url, hst_number=hst_no, branding=branding, etransfer_email=_etransfer_email_for(invoice))
     except Exception as e:
         logging.warning(f"Invoice PDF build failed: {e}")
         pdf_bytes = None
@@ -1664,7 +1673,9 @@ async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
     if invoice.get("customer_phone"):
         kind = invoice.get("kind", "standard")
         kind_word = {"deposit": "Deposit", "prepay": "Prepayment", "standard": "Invoice"}.get(kind, "Invoice")
-        sms_msg = f"Simcoe Mobile Wash: {kind_word} ${float(invoice.get('amount') or 0):.2f} {invoice.get('currency','CAD')}. Pay: {pay_url}" if pay_url else f"Simcoe Mobile Wash: Your {kind_word.lower()} of ${float(invoice.get('amount') or 0):.2f} is ready. Check your email for the secure pay link."
+        et = _etransfer_email_for(invoice)
+        brand = "Scoop It" if (invoice.get("tenant_id") == "scoopit") else "Simcoe Mobile Wash"
+        sms_msg = f"{brand}: {kind_word} ${float(invoice.get('amount') or 0):.2f} {invoice.get('currency','CAD')}. Pay: {pay_url} or e-Transfer: {et}" if pay_url else f"{brand}: Your {kind_word.lower()} of ${float(invoice.get('amount') or 0):.2f} is ready. Pay by e-Transfer to {et} or use the secure link in your email."
         background.add_task(send_sms_safe, invoice["customer_phone"], sms_msg)
     return {"pay_url": pay_url}
 
@@ -1679,7 +1690,7 @@ async def admin_invoice_pdf(iid: str, user: dict = Depends(get_current_user)):
     pricing = await get_pricing_doc()
     await _attach_doc_refs(inv, "invoice")
     pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
-                                  branding=await _branding_for(inv))
+                                  branding=await _branding_for(inv), etransfer_email=_etransfer_email_for(inv))
     brand = await _doc_brand_slug(inv)
     return FastAPIResponse(
         content=pdf_bytes,
@@ -1698,7 +1709,7 @@ async def public_invoice_pdf(iid: str, token: str):
     pricing = await get_pricing_doc()
     await _attach_doc_refs(inv, "invoice")
     pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
-                                  branding=await _branding_for(inv))
+                                  branding=await _branding_for(inv), etransfer_email=_etransfer_email_for(inv))
     brand = await _doc_brand_slug(inv)
     return FastAPIResponse(
         content=pdf_bytes,
@@ -2584,6 +2595,7 @@ async def get_public_invoice(iid: str, token: str):
         "currency": inv.get("currency", "CAD"),
         "status": inv.get("status", "unpaid"),
         "line_items": inv.get("line_items") or [],
+        "etransfer_email": _etransfer_email_for(inv),
         "notes": inv.get("notes") or "",
         "due_date": inv.get("due_date"),
         "created_at": inv.get("created_at"),
