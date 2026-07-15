@@ -35,6 +35,14 @@ export default function Analytics() {
   const [promoCodes, setPromoCodes] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const promoTotals = useMemo(() => promoCodes.reduce((acc, c) => ({
+    invoices: acc.invoices + c.invoices,
+    paid: acc.paid + c.paid,
+    revenue: acc.revenue + c.revenue,
+    paid_revenue: acc.paid_revenue + c.paid_revenue,
+    discount_given: acc.discount_given + c.discount_given,
+  }), { invoices: 0, paid: 0, revenue: 0, paid_revenue: 0, discount_given: 0 }), [promoCodes]);
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -274,11 +282,11 @@ export default function Analytics() {
                       {promoCodes.length > 1 && (
                         <tr className="border-t-2 border-slate-200 font-bold" data-testid="analytics-promo-total">
                           <td className="px-2 py-2 text-firefox-deep uppercase text-xs tracking-widest">Total</td>
-                          <td className="px-2 py-2 text-right tabular-nums text-firefox-deep">{promoCodes.reduce((s, c) => s + c.invoices, 0)}</td>
-                          <td className="px-2 py-2 text-right tabular-nums text-firefox-deep/70">{promoCodes.reduce((s, c) => s + c.paid, 0)}</td>
-                          <td className="px-2 py-2 text-right tabular-nums text-firefox-deep">${promoCodes.reduce((s, c) => s + c.revenue, 0).toFixed(2)}</td>
-                          <td className="px-2 py-2 text-right tabular-nums text-emerald-700">${promoCodes.reduce((s, c) => s + c.paid_revenue, 0).toFixed(2)}</td>
-                          <td className="px-2 py-2 text-right tabular-nums text-sky-600">-${promoCodes.reduce((s, c) => s + c.discount_given, 0).toFixed(2)}</td>
+                          <td className="px-2 py-2 text-right tabular-nums text-firefox-deep">{promoTotals.invoices}</td>
+                          <td className="px-2 py-2 text-right tabular-nums text-firefox-deep/70">{promoTotals.paid}</td>
+                          <td className="px-2 py-2 text-right tabular-nums text-firefox-deep">${promoTotals.revenue.toFixed(2)}</td>
+                          <td className="px-2 py-2 text-right tabular-nums text-emerald-700">${promoTotals.paid_revenue.toFixed(2)}</td>
+                          <td className="px-2 py-2 text-right tabular-nums text-sky-600">-${promoTotals.discount_given.toFixed(2)}</td>
                         </tr>
                       )}
                     </tbody>

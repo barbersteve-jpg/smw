@@ -45,6 +45,75 @@ def _section_kept(*flowables):
     return KeepTogether(list(flowables))
 
 
+def _toggle_grid_row(label: str, val: Any, value_st, pill_st, sub_st) -> Table:
+    """A 'toggle grid' field rendered as rows of navy pill chips."""
+    selected = val if isinstance(val, list) else []
+    if selected:
+        chips = []
+        for opt in selected:
+            chips.append(Table(
+                [[Paragraph(str(opt), pill_st)]],
+                colWidths=[max(0.6, 0.10 + 0.08 * len(str(opt))) * inch],
+                style=TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, -1), NAVY),
+                    ("ROUNDEDCORNERS", [5, 5, 5, 5]),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ]),
+            ))
+        PER_ROW = 10
+        rows = [chips[i:i + PER_ROW] for i in range(0, len(chips), PER_ROW)]
+        max_len = max(len(r) for r in rows)
+        for r in rows:
+            while len(r) < max_len:
+                r.append("")
+        grid = Table(rows, colWidths=[0.65 * inch] * max_len, hAlign="LEFT")
+        grid.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ]))
+        chip_row = grid
+    else:
+        chip_row = Paragraph("<i>None selected</i>", sub_st)
+    row_t = Table(
+        [[Paragraph(f"<b>{label}</b>", value_st)], [chip_row]],
+        colWidths=[7.2 * inch],
+    )
+    row_t.setStyle(TableStyle([
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
+        ("BOTTOMPADDING", (0, 1), (-1, 1), 10),
+    ]))
+    return row_t
+
+
+def _plain_field_row(label: str, ftype: str, val: Any, value_st, notes_st) -> Table:
+    """A simple label/value field row (checkbox, date, textarea, text)."""
+    if ftype == "checkbox":
+        shown = "✓ Yes" if val else "—"
+    elif ftype == "date":
+        shown = _fmt_date(str(val) if val else "")
+    elif ftype == "textarea":
+        shown = str(val or "—").replace("\n", "<br/>")
+    else:
+        shown = str(val or "—")
+    row_t = Table(
+        [[Paragraph(f"<b>{label}</b>", value_st), Paragraph(shown, notes_st)]],
+        colWidths=[2.0 * inch, 5.2 * inch],
+    )
+    row_t.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.25, LIGHT),
+    ]))
+    return row_t
+
+
 def build_form_submission_pdf(
     *,
     customer_name: str,
@@ -142,74 +211,9 @@ def build_form_submission_pdf(
             val = data.get(fld.get("id"))
             ftype = fld.get("type")
             if ftype == "toggle_grid":
-                chips = []
-                selected = val if isinstance(val, list) else []
-                if selected:
-                    for opt in selected:
-                        chips.append(Table(
-                            [[Paragraph(str(opt), pill_st)]],
-                            colWidths=[max(0.6, 0.10 + 0.08 * len(str(opt))) * inch],
-                            style=TableStyle([
-                                ("BACKGROUND", (0, 0), (-1, -1), NAVY),
-                                ("ROUNDEDCORNERS", [5, 5, 5, 5]),
-                                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                                ("TOPPADDING", (0, 0), (-1, -1), 3),
-                                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-                            ]),
-                        ))
-                    chip_row = []
-                    rows = []
-                    PER_ROW = 10
-                    for i in range(0, len(chips), PER_ROW):
-                        rows.append(chips[i:i + PER_ROW])
-                    # Pad rows for consistent column count
-                    max_len = max(len(r) for r in rows) if rows else 0
-                    for r in rows:
-                        while len(r) < max_len:
-                            r.append("")
-                    grid = Table(rows, colWidths=[0.65 * inch] * max_len, hAlign="LEFT") if rows else None
-                    if grid is not None:
-                        grid.setStyle(TableStyle([
-                            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                            ("TOPPADDING", (0, 0), (-1, -1), 2),
-                            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-                        ]))
-                        chip_row = grid
-                else:
-                    chip_row = Paragraph("<i>None selected</i>", sub_st)
-                row_t = Table(
-                    [[Paragraph(f"<b>{label}</b>", value_st)], [chip_row]],
-                    colWidths=[7.2 * inch],
-                )
-                row_t.setStyle(TableStyle([
-                    ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
-                    ("BOTTOMPADDING", (0, 1), (-1, 1), 10),
-                ]))
-                section_flows.append(row_t)
-                continue
-            # other field types
-            if ftype == "checkbox":
-                shown = "✓ Yes" if val else "—"
-            elif ftype == "date":
-                shown = _fmt_date(str(val) if val else "")
-            elif ftype == "textarea":
-                shown = str(val or "—").replace("\n", "<br/>")
+                section_flows.append(_toggle_grid_row(label, val, value_st, pill_st, sub_st))
             else:
-                shown = str(val or "—")
-            row_t = Table(
-                [[Paragraph(f"<b>{label}</b>", value_st), Paragraph(shown, notes_st)]],
-                colWidths=[2.0 * inch, 5.2 * inch],
-            )
-            row_t.setStyle(TableStyle([
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("TOPPADDING", (0, 0), (-1, -1), 3),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-                ("LINEBELOW", (0, 0), (-1, -1), 0.25, LIGHT),
-            ]))
-            section_flows.append(row_t)
+                section_flows.append(_plain_field_row(label, ftype, val, value_st, notes_st))
         story.append(_section_kept(*section_flows))
         story.append(Spacer(1, 6))
 

@@ -70,7 +70,6 @@ def build_quote_pdf(
     )
 
     styles = getSampleStyleSheet()
-    h1 = ParagraphStyle("h1", parent=styles["Heading1"], textColor=NAVY, fontSize=22, leading=26, spaceAfter=4)
     brand = ParagraphStyle("brand", parent=styles["Normal"], textColor=ORANGE, fontSize=11, leading=14, spaceAfter=2, fontName="Helvetica-Bold")
     sub = ParagraphStyle("sub", parent=styles["Normal"], textColor=MUTED, fontSize=10, leading=13)
     body = ParagraphStyle("body", parent=styles["Normal"], textColor=NAVY, fontSize=10, leading=14)

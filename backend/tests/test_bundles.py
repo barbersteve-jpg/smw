@@ -20,8 +20,8 @@ BASE_URL = (os.environ.get("REACT_APP_BACKEND_URL")
             or "https://service-dispatch-50.preview.emergentagent.com").rstrip("/")
 API = f"{BASE_URL}/api"
 
-ADMIN_EMAIL = "admin@bluecollariq.com"
-ADMIN_PASS = "Admin@12345"
+ADMIN_EMAIL = "steve@simcoemobilewash.com"
+ADMIN_PASS = "Harman68#"
 
 
 def _login_token(email, password):

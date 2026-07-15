@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 
 from core.state import db
 from core.security import get_current_user
+from core import registry
 from tenant import DEFAULT_TENANT_ID
 
 
@@ -362,10 +363,9 @@ async def tech_complete_job(jid: str, user: dict = Depends(get_current_user)):
     await db.jobs.update_one({"id": jid}, {"$set": {"status": "completed", "completed_at": now}})
 
     # Auto-create Draft Invoice from the completed job (Stage 4 — billing
-    # carries over from the WO with zero manual entry). Lazy import avoids
-    # circular dependency between server.py and routes/tech.py.
+    # carries over from the WO with zero manual entry).
     try:
-        from server import _create_draft_invoice_from_job  # type: ignore
+        _create_draft_invoice_from_job = registry.get("_create_draft_invoice_from_job")
         fresh_job = await db.jobs.find_one({"id": jid}, {"_id": 0})
         invoice = await _create_draft_invoice_from_job(fresh_job, source="tech_complete")
     except Exception as e:  # noqa: BLE001
@@ -406,13 +406,8 @@ async def tech_notify_on_the_way(jid: str, user: dict = Depends(get_current_user
         except Exception:
             pass
 
-    # Lazy import to avoid circular dependency at module load
-    try:
-        from server import _branding_for, send_sms_safe, _send_customer_email  # type: ignore
-    except Exception as e:
-        _l.error(f"on-the-way: helper imports failed: {e}")
-        raise HTTPException(status_code=500, detail="Notification helpers unavailable")
-
+    _branding_for, send_sms_safe, _send_customer_email = registry.get_many(
+        "_branding_for", "send_sms_safe", "_send_customer_email")
     branding = await _branding_for(job)
     biz_name = (branding.get("name") or "Simcoe Mobile Wash").strip()
     biz_phone = (branding.get("phone") or "").strip()
@@ -495,12 +490,8 @@ async def tech_notify_arriving(jid: str, body: dict, user: dict = Depends(get_cu
         except Exception:
             pass
 
-    try:
-        from server import _branding_for, send_sms_safe, _send_customer_email  # type: ignore
-    except Exception as e:
-        _l.error(f"arriving-now: helper imports failed: {e}")
-        raise HTTPException(status_code=500, detail="Notification helpers unavailable")
-
+    _branding_for, send_sms_safe, _send_customer_email = registry.get_many(
+        "_branding_for", "send_sms_safe", "_send_customer_email")
     branding = await _branding_for(job)
     biz_name = (branding.get("name") or "Simcoe Mobile Wash").strip()
     biz_phone = (branding.get("phone") or "").strip()

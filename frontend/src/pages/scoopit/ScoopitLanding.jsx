@@ -375,7 +375,7 @@ export default function ScoopitLanding() {
           </div>
           <div className="space-y-3">
             {FAQ.map((f, i) => (
-              <details key={i} className="group rounded-xl border border-emerald-100 bg-emerald-50/30 px-5 py-4 hover:bg-emerald-50/60 transition" data-testid={`scoopit-faq-${i}`}>
+              <details key={f.q} className="group rounded-xl border border-emerald-100 bg-emerald-50/30 px-5 py-4 hover:bg-emerald-50/60 transition" data-testid={`scoopit-faq-${i}`}>
                 <summary className="cursor-pointer font-bold text-emerald-950 flex items-center justify-between gap-3 list-none">
                   <span>{f.q}</span>
                   <span className="text-emerald-600 group-open:rotate-45 transition-transform text-2xl leading-none">+</span>
@@ -396,8 +396,8 @@ export default function ScoopitLanding() {
             <p className="text-emerald-900/70">Don&apos;t just take our word for it — hear from happy pet parents across Simcoe County.</p>
           </div>
           <div className="grid md:grid-cols-2 gap-6">
-            {TESTIMONIALS.map((t, i) => (
-              <div key={i} className="p-6 rounded-2xl bg-white border border-emerald-100">
+            {TESTIMONIALS.map((t) => (
+              <div key={t.q} className="p-6 rounded-2xl bg-white border border-emerald-100">
                 <div className="flex gap-0.5 mb-3 text-amber-400">{Array.from({ length: 5 }).map((_, j) => <Star key={j} size={16} fill="currentColor" />)}</div>
                 <p className="text-emerald-900/85 italic mb-4 leading-relaxed">&ldquo;{t.q}&rdquo;</p>
                 <div className="text-sm">

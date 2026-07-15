@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
+import { newKey } from "@/lib/uid";
 import { Plus, Trash2, Pencil, ArrowLeft, MapPin, Mail, Phone, Building2, Home, UserPlus, Upload, Loader2, GitMerge } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
@@ -42,8 +43,8 @@ function fromExisting(c) {
     first_name: c.first_name || (c.name?.split(" ")[0] || ""),
     last_name: c.last_name || (c.name?.split(" ").slice(1).join(" ") || ""),
     billing_address: { ...EMPTY_ADDRESS, ...(c.billing_address || {}) },
-    service_addresses: (c.service_addresses || []).map((a) => ({ ...EMPTY_ADDRESS, ...a })),
-    additional_contacts: (c.additional_contacts || []).map((a) => ({ ...EMPTY_CONTACT, ...a })),
+    service_addresses: (c.service_addresses || []).map((a) => ({ ...EMPTY_ADDRESS, ...a, _k: newKey() })),
+    additional_contacts: (c.additional_contacts || []).map((a) => ({ ...EMPTY_CONTACT, ...a, _k: newKey() })),
   };
 }
 
@@ -96,7 +97,7 @@ function Editor({ initial, onClose, onSaved, backLabel = "Back to customers" }) 
   const set = (k, v) => setForm((s) => ({ ...s, [k]: v }));
   const isFleetForm = form.kind === "commercial" || form.kind === "fleet";
 
-  const addContact = () => set("additional_contacts", [...form.additional_contacts, { ...EMPTY_CONTACT }]);
+  const addContact = () => set("additional_contacts", [...form.additional_contacts, { ...EMPTY_CONTACT, _k: newKey() }]);
   const updateContact = (idx, patch) => set(
     "additional_contacts",
     form.additional_contacts.map((c, i) => (i === idx ? { ...c, ...patch } : c)),
@@ -123,6 +124,8 @@ function Editor({ initial, onClose, onSaved, backLabel = "Back to customers" }) 
       const payload = {
         ...form,
         name: form.name || `${form.first_name} ${form.last_name}`.trim() || form.business_name,
+        additional_contacts: (form.additional_contacts || []).map(({ _k, ...c }) => c),
+        service_addresses: (form.service_addresses || []).map(({ _k, ...a }) => a),
       };
       const { data } = form.id
         ? await api.put(`/customers/${form.id}`, payload)
@@ -233,7 +236,7 @@ function Editor({ initial, onClose, onSaved, backLabel = "Back to customers" }) 
           <p className="text-sm text-firefox-deep/55">Add other contacts for this customer.</p>
           <div className="mt-3 space-y-3">
             {form.additional_contacts.map((c, idx) => (
-              <div key={idx} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-start rounded-lg border border-firefox-deep/10 bg-firefox-deep/[0.02] p-3" data-testid={`additional-contact-${idx}`}>
+              <div key={c._k || idx} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-start rounded-lg border border-firefox-deep/10 bg-firefox-deep/[0.02] p-3" data-testid={`additional-contact-${idx}`}>
                 <input placeholder="Name" value={c.name} onChange={(e) => updateContact(idx, { name: e.target.value })} className={`${inputCls} md:col-span-3`} />
                 <input placeholder="Role (e.g. Dispatch)" value={c.role} onChange={(e) => updateContact(idx, { role: e.target.value })} className={`${inputCls} md:col-span-3`} />
                 <input placeholder="Email" type="email" value={c.email} onChange={(e) => updateContact(idx, { email: e.target.value })} className={`${inputCls} md:col-span-3`} />
@@ -263,7 +266,7 @@ function Editor({ initial, onClose, onSaved, backLabel = "Back to customers" }) 
 
         <div className="space-y-5">
           {form.service_addresses.map((a, idx) => (
-            <div key={idx} className="rounded-lg border border-firefox-deep/10 bg-firefox-deep/[0.02] p-4" data-testid={`service-address-${idx}`}>
+            <div key={a._k || idx} className="rounded-lg border border-firefox-deep/10 bg-firefox-deep/[0.02] p-4" data-testid={`service-address-${idx}`}>
               <div className="flex justify-between items-center mb-3">
                 <input
                   value={a.label || ""}
@@ -344,7 +347,6 @@ export default function Customers() {
       setReturnToProfileId(editId);
       openEdit({ id: editId });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const onImportFile = async (e) => {

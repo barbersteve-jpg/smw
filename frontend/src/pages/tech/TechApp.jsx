@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { api, formatApiError } from "@/lib/api";
@@ -108,7 +108,7 @@ export function TechToday() {
   const [view, setView] = useState("day");
   const nav = useNavigate();
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const [meR, jobsR, dayR] = await Promise.all([
         api.get("/tech/me"),
@@ -127,9 +127,9 @@ export function TechToday() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [nav]);
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [load]);
 
   const toggleDayTimer = async () => {
     try {
@@ -152,8 +152,8 @@ export function TechToday() {
   };
 
   const today = localDayKey(new Date());
-  const todayJobs = jobs.filter((j) => localDayKey(j.scheduled_at) === today);
-  const upcoming = jobs.filter((j) => localDayKey(j.scheduled_at) > today);
+  const todayJobs = useMemo(() => jobs.filter((j) => localDayKey(j.scheduled_at) === today), [jobs, today]);
+  const upcoming = useMemo(() => jobs.filter((j) => localDayKey(j.scheduled_at) > today), [jobs, today]);
 
   // Week / Month bucketing for the view switcher below
   const dayKey = (d) => localDayKey(d);
@@ -163,11 +163,11 @@ export function TechToday() {
     const d = new Date(todayDt); d.setDate(d.getDate() + i); return d;
   });
   const monthEnd = new Date(todayDt); monthEnd.setDate(monthEnd.getDate() + 30);
-  const monthJobs = jobs
+  const monthJobs = useMemo(() => jobs
     .filter((j) => {
       const k = localDayKey(j.scheduled_at);
       return k >= today && k <= dayKey(monthEnd);
-    });
+    }), [jobs, today]); // eslint-disable-line react-hooks/exhaustive-deps -- dayKey/monthEnd derive from `today`
   // Group monthJobs by ISO week-start (Monday) for the Month view
   const startOfWeekKey = (iso) => {
     if (!iso) return "";
@@ -357,7 +357,7 @@ export function TechJobDetail() {
   const [uploading, setUploading] = useState(false);
   const nav = useNavigate();
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const { data } = await api.get(`/tech/jobs/${id}`);
       setJob(data);
@@ -367,8 +367,8 @@ export function TechJobDetail() {
     } finally {
       setLoading(false);
     }
-  };
-  useEffect(() => { load(); }, [id]);
+  }, [id, nav]);
+  useEffect(() => { load(); }, [load]);
 
   const openEntry = job?.time_entries?.find((e) => !e.ended_at && e.kind === "job");
   const totalMin = (job?.time_entries || []).reduce((s, e) => s + (e.duration_minutes || 0), 0);
@@ -634,7 +634,7 @@ function ChecklistCard({ jobId }) {
   const [data, setData] = useState({});
   const [saving, setSaving] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const { data: res } = await api.get(`/tech/jobs/${jobId}/checklist`);
       setState({ loading: false, form: res.form, submission: res.submission });
@@ -642,8 +642,8 @@ function ChecklistCard({ jobId }) {
     } catch {
       setState({ loading: false, form: null, submission: null });
     }
-  };
-  useEffect(() => { load(); }, [jobId]);
+  }, [jobId]);
+  useEffect(() => { load(); }, [load]);
 
   if (state.loading) return null;
   if (!state.form) return null;

@@ -18,6 +18,10 @@ const isExpired = (iso) => {
   try { return new Date(iso + "T23:59:59") < new Date(); } catch { return false; }
 };
 
+function copyFailedWarn(err) {
+  console.warn("Clipboard copy failed", err);
+}
+
 export default function DiscountCodes() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -81,7 +85,7 @@ export default function DiscountCodes() {
   };
 
   const copy = async (c) => {
-    try { await navigator.clipboard.writeText(c.code); toast.success(`Copied ${c.code}`); } catch { /* noop */ }
+    try { await navigator.clipboard.writeText(c.code); toast.success(`Copied ${c.code}`); } catch (err) { copyFailedWarn(err); }
   };
 
   return (

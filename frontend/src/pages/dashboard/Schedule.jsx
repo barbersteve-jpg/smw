@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { Calendar } from "@/components/ui/calendar";
@@ -54,7 +54,7 @@ export default function Schedule() {
 
   const multiTenant = (tenants?.length || 0) > 1;
 
-  const fetchJobs = async () => {
+  const fetchJobs = useCallback(async () => {
     setLoading(true);
     try {
       const url = showAll && multiTenant ? "/jobs/all-tenants" : "/jobs";
@@ -65,11 +65,11 @@ export default function Schedule() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [showAll, multiTenant]);
 
   useEffect(() => {
     fetchJobs();
-  }, [showAll, multiTenant]);
+  }, [fetchJobs]);
 
   // Staff list — use all-tenants endpoint when viewing the combined schedule
   // so a SMW job clicked from the Scoop It workspace still has SMW staff
@@ -365,8 +365,14 @@ function WeekView({ date, jobsByDay, loading, showAll, multiTenant, setDate, set
 }
 
 /* -------------------- Day View (vertical hourly timeline) -------------------- */
+function hourLabel(h) {
+  if (h === 0) return "12 AM";
+  if (h === 12) return "12 PM";
+  return h > 12 ? `${h - 12} PM` : `${h} AM`;
+}
+
 function DayView({ date, jobsByDay, loading, showAll, multiTenant, onEdit, staffById }) {
-  const dayJobs = jobsByDay.get(dayKey(date)) || [];
+  const dayJobs = useMemo(() => jobsByDay.get(dayKey(date)) || [], [jobsByDay, date]);
   // Bucket by local-time hour (0..23) so the UTC-stored time renders in EDT/local.
   const byHour = useMemo(() => {
     const m = new Map();
@@ -406,7 +412,7 @@ function DayView({ date, jobsByDay, loading, showAll, multiTenant, onEdit, staff
         <div className="divide-y divide-firefox-deep/10">
           {hours.map((h) => {
             const jobs = byHour.get(h) || [];
-            const ampm = h === 0 ? "12 AM" : h === 12 ? "12 PM" : h > 12 ? `${h - 12} PM` : `${h} AM`;
+            const ampm = hourLabel(h);
             return (
               <div key={h} className="grid grid-cols-[80px_1fr] gap-4 py-3 min-h-[48px]" data-testid={`schedule-day-hour-${h}`}>
                 <div className="text-xs font-bold uppercase tracking-widest text-firefox-deep/40 pt-1">{ampm}</div>

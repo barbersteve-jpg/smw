@@ -127,8 +127,8 @@ export default function ScoopitCityPage({ staticSlug }) {
         <div className="max-w-5xl mx-auto">
           <h2 className="font-extrabold text-2xl sm:text-3xl text-emerald-950 mb-6">What we do in {city.name}</h2>
           <div className="grid md:grid-cols-2 gap-4">
-            {city.highlights.map((h, i) => (
-              <div key={i} className="flex items-start gap-3 p-5 rounded-xl bg-emerald-50/60 border border-emerald-100">
+            {city.highlights.map((h) => (
+              <div key={h} className="flex items-start gap-3 p-5 rounded-xl bg-emerald-50/60 border border-emerald-100">
                 <CheckCircle2 size={20} className="text-emerald-600 shrink-0 mt-0.5" />
                 <p className="text-emerald-950">{h}</p>
               </div>
@@ -165,8 +165,8 @@ export default function ScoopitCityPage({ staticSlug }) {
           <div className="max-w-3xl mx-auto">
             <h2 className="font-extrabold text-2xl sm:text-3xl text-emerald-950 mb-6">{city.name} dog-owner FAQs</h2>
             <div className="space-y-3">
-              {city.faq.map((f, i) => (
-                <details key={i} className="group rounded-xl border border-emerald-100 bg-emerald-50/30 px-5 py-4 hover:bg-emerald-50/60 transition">
+              {city.faq.map((f) => (
+                <details key={f.q} className="group rounded-xl border border-emerald-100 bg-emerald-50/30 px-5 py-4 hover:bg-emerald-50/60 transition">
                   <summary className="cursor-pointer font-bold text-emerald-950 flex items-center justify-between gap-3 list-none">
                     <span>{f.q}</span>
                     <span className="text-emerald-600 group-open:rotate-45 transition-transform text-2xl leading-none">+</span>

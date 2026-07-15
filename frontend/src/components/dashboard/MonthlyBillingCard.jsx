@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { CreditCard, Copy, Mail, MessageSquare, XCircle, Loader2, RefreshCw } from "lucide-react";
@@ -21,10 +21,10 @@ export default function MonthlyBillingCard({ customerId }) {
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState("");
 
-  const load = () => api.get(`/scoopit/subscriptions/customer/${customerId}`)
+  const load = useCallback(() => api.get(`/scoopit/subscriptions/customer/${customerId}`)
     .then((r) => { setSub(r.data.subscription); setLoaded(true); })
-    .catch(() => setLoaded(true));
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [customerId]);
+    .catch(() => setLoaded(true)), [customerId]);
+  useEffect(() => { load(); }, [load]);
 
   const total = amount ? Math.round(Number(amount) * 1.13 * 100) / 100 : 0;
 

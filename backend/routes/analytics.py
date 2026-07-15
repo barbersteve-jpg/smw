@@ -244,7 +244,6 @@ async def analytics_timeseries(tenant: str = "smw", days: int = 30, granularity:
     since = _since_iso(days)
     match = {"tenant_id": t, "created_at": {"$gte": since}}
 
-    bucket_len = 10 if granularity == "day" else 7  # YYYY-MM-DD or ISO week key
     pipe = [
         {"$match": match},
         {"$project": {

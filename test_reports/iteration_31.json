@@ -1,0 +1,56 @@
+{
+  "summary": "Iteration 31 regression tests for code-quality refactor (registry, PDF helpers, component extraction, _k stable keys). Backend: 7/7 pytest cases PASS (phone-quote registry helpers, estimate CRUD+PDF, invoice PDF, customer no-_k persistence, jobs list, tech login+schedule). Frontend: admin login, all 8 dashboard pages load, Schedule shows no infinite /api/jobs loop (3 calls in 6s), estimate editor has all refactored parts (LineItemRow x1 + add + tier editor + 3 tier cards + promo row), public quote wizard step+promo field render, tech login to /tech/today works, customer edit modal has save+add-service-address. CRITICAL REGRESSION FOUND: JobLineItemsEditor.jsx (extracted in this refactor) references <X /> lucide icon on line 82 but only imports {Trash2, Plus} on line 2 — clicking 'New Job' or opening any existing job triggers 'ReferenceError: X is not defined' React error overlay and the entire job editor fails to render. Users cannot create or edit any work orders.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "pages/dashboard/JobLineItemsEditor.jsx",
+        "issue": "ReferenceError: X is not defined at line 82 (renders <X size={14} /> for remove button). Line 2 imports only {Trash2, Plus} from lucide-react — missing X. Root cause: refactor extracted JobLineItemsEditor into its own file but the lucide-react X icon import was lost when moving from Jobs.jsx. Fix: change line 2 to `import { Trash2, Plus, X } from \"lucide-react\";` (or replace <X /> with <Trash2 />). Reproduces by logging in as admin -> /dashboard/jobs -> click 'New Job' (dash-new-job-btn) OR open any existing WO via job-wo-* — the whole editor crashes with the React error overlay.",
+        "selector": "[data-testid=\"dash-new-job-btn\"]",
+        "priority": "CRITICAL"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "/dashboard/analytics",
+        "issues": ["Recharts still logs 'width(-1) and height(-1) of chart should be greater than 0' warning on first paint (pre-existing from iter 30, cosmetic)."]
+      },
+      {
+        "screen": "DashboardLayout",
+        "issues": ["React hydration warning: 'In HTML, <span> cannot be a child of <option>' — a <span> is being rendered inside a native <select><option> somewhere in the tenant switcher / sidebar. Non-blocking but should be cleaned up."]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_refactor_regression_iter31.py",
+    "/app/test_reports/pytest/iter31_regression.xml"
+  ],
+  "action_items": [
+    "URGENT: Add `X` to lucide-react import in /app/frontend/src/pages/dashboard/JobLineItemsEditor.jsx (change line 2 to `import { Trash2, Plus, X } from \"lucide-react\";`). Verify by opening /dashboard/jobs → New Job → line-items editor renders without red React error overlay.",
+    "Optional: silence Recharts min-height warning on Analytics page.",
+    "Optional: fix DashboardLayout <span> inside <option> hydration warning."
+  ],
+  "critical_code_review_comments": [
+    "JobLineItemsEditor.jsx line 82 references <X /> without importing it — direct proof the frontend production build succeeded ONLY because the crash path is not evaluated at build time (React only crashes at render). ESLint should have caught this (no-undef); consider running `yarn eslint src/` in CI to gate PRs.",
+    "core/registry.py bind() approach is clean, but any route module that calls registry.get() before server.py imports it will raise RuntimeError. Consider a fallback / lazy import guard.",
+    "phone_quote.py /preview endpoint now uses a random placeholder_token per invocation (secrets.token_urlsafe). Good — no info leak. But the previewed SMS body includes token= only for admins so nothing to worry about.",
+    "customer routes: verified via test that _k is never persisted for either additional_contacts or service_addresses after PUT — frontend strips it correctly before submit. Good."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_refactor_regression_iter31.py (new — 7 regression tests, all pass)"
+  ],
+  "success_rate": {
+    "backend": "100% (7/7)",
+    "frontend": "~90% — 9/10 flows green. Job editor is BROKEN (crash on render)."
+  },
+  "test_credentials": "Admin steve@simcoemobilewash.com / Harman68# — working. Tech tech@simcoemobilewash.com / Tech1234! — working (reaches /tech/today).",
+  "seed_data_creation": "Test customer + test estimate created and cleaned up inside test_refactor_regression_iter31.py (TEST_iter31_* prefix). Phone-quote /preview endpoints do not persist data.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The refactor introduced one critical crash in JobLineItemsEditor.jsx (missing X import from lucide-react). Once main agent adds the import, retest: (1) /dashboard/jobs -> click dash-new-job-btn -> confirm job editor renders with job-line-items and add-line-btn testids, no red React error overlay; (2) open any existing job via job-wo-* -> same check; (3) Add a line, set qty=2/price=50, verify subtotal=100, tax adds, grand total updates; (4) Remove middle line — confirm rest stay stable (that's the _k stable-key regression check). All other refactored areas (estimates parts, phone quote registry helpers, PDF endpoints, customer no-_k persistence, tech schedule) are green — see /app/backend/tests/test_refactor_regression_iter31.py.",
+  "rca of the issue": "Frontend refactor extracted JobLineItemsEditor from Jobs.jsx into /app/frontend/src/pages/dashboard/JobLineItemsEditor.jsx (per problem statement). Line 82 uses `<X size={14} />` for the row remove button, but only `Trash2, Plus` were imported from lucide-react on line 2. The original Jobs.jsx likely had `X` imported at the file level (Jobs.jsx uses several lucide icons); when the component was moved to its own file, the import list was rewritten but `X` was omitted. Production build compiles fine because it's a runtime ReferenceError, not a compile error. Reproduces 100% of the time on new-job or job-edit — the map() over line_items throws immediately. Fix: `import { Trash2, Plus, X } from \"lucide-react\";`"
+}

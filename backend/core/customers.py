@@ -19,6 +19,49 @@ async def _resolve_owner_for_tenant(tenant_id: str) -> str:
     return (u or {}).get("id") or ""
 
 
+async def _find_existing_customer(tenant_id: str, email_norm: str, phone_norm: str) -> str:
+    """Dedupe lookup: email exact match first, then phone-digits via $expr.
+
+    Phone-digits matching tolerates legacy formatted entries like
+    "(705) 999-0001" by computing digits-only on the stored doc via
+    `$regexFindAll` + reduce-concat."""
+    if email_norm:
+        existing = await db.customers.find_one(
+            {"tenant_id": tenant_id, "email": {"$regex": f"^{email_norm}$", "$options": "i"}},
+            {"_id": 0, "id": 1},
+        )
+        if existing and existing.get("id"):
+            return existing["id"]
+
+    if phone_norm and len(phone_norm) >= 7:
+        existing = await db.customers.find_one(
+            {
+                "tenant_id": tenant_id,
+                "$expr": {
+                    "$eq": [
+                        {
+                            "$reduce": {
+                                "input": {
+                                    "$regexFindAll": {
+                                        "input": {"$ifNull": ["$phone", ""]},
+                                        "regex": "[0-9]",
+                                    }
+                                },
+                                "initialValue": "",
+                                "in": {"$concat": ["$$value", "$$this.match"]},
+                            }
+                        },
+                        phone_norm,
+                    ]
+                },
+            },
+            {"_id": 0, "id": 1},
+        )
+        if existing and existing.get("id"):
+            return existing["id"]
+    return ""
+
+
 async def ensure_customer_for_lead(
     *,
     customer_id: str,
@@ -55,44 +98,9 @@ async def ensure_customer_for_lead(
     phone_norm = "".join(ch for ch in (phone or "") if ch.isdigit())
     email_norm = (email or "").strip().lower()
 
-    # ---- Dedupe lookup ------------------------------------------------------
-    # Try email first (cheap exact match), then fall back to phone-digits via $expr.
-    if email_norm:
-        existing = await db.customers.find_one(
-            {"tenant_id": tenant_id, "email": {"$regex": f"^{email_norm}$", "$options": "i"}},
-            {"_id": 0},
-        )
-        if existing and existing.get("id"):
-            return existing["id"]
-
-    if phone_norm and len(phone_norm) >= 7:
-        # $regexFindAll digits → reduce-concat → compare to phone_norm. Works for
-        # any historical formatting ("(705) 999-0001", "705.999.0001", "+1 705…").
-        existing = await db.customers.find_one(
-            {
-                "tenant_id": tenant_id,
-                "$expr": {
-                    "$eq": [
-                        {
-                            "$reduce": {
-                                "input": {
-                                    "$regexFindAll": {
-                                        "input": {"$ifNull": ["$phone", ""]},
-                                        "regex": "[0-9]",
-                                    }
-                                },
-                                "initialValue": "",
-                                "in": {"$concat": ["$$value", "$$this.match"]},
-                            }
-                        },
-                        phone_norm,
-                    ]
-                },
-            },
-            {"_id": 0},
-        )
-        if existing and existing.get("id"):
-            return existing["id"]
+    existing_id = await _find_existing_customer(tenant_id, email_norm, phone_norm)
+    if existing_id:
+        return existing_id
 
     new_id = str(uuid.uuid4())
     doc = {

@@ -14,8 +14,8 @@ BASE_URL = os.environ.get("REACT_APP_BACKEND_URL") or "https://service-dispatch-
 BASE_URL = BASE_URL.rstrip("/")
 API = f"{BASE_URL}/api"
 
-ADMIN_EMAIL = "admin@bluecollariq.com"
-ADMIN_PASS = "Admin@12345"
+ADMIN_EMAIL = "steve@simcoemobilewash.com"
+ADMIN_PASS = "Harman68#"
 
 
 # ---------------- Fixtures ----------------

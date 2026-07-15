@@ -3965,6 +3965,12 @@ register_zoho_routes(api, get_current_user, db)
 register_tenant_routes(api, get_current_user, require_admin, db,
                        on_tenant_changed=_refresh_tenant_branding_cache)
 
+# Bind this module into the late-bound registry so route modules can resolve
+# shared helpers at call time (breaks the routes ⇄ server circular dependency).
+import sys as _sys
+from core import registry as _registry
+_registry.bind(_sys.modules[__name__])
+
 # Mount extracted route modules (refactor 2026-06-16)
 from routes.auth import router as auth_router
 from routes.items import router as items_router

@@ -19,7 +19,6 @@ export default function AnalyticsProvider() {
     if (SKIP_PREFIXES.some((p) => loc.pathname.startsWith(p))) return;
     trackPageview(path, { landing: first.current });
     first.current = false;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.pathname, loc.search]);
 
   // Never render the cookie banner on admin/tech surfaces

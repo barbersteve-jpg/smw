@@ -21,6 +21,12 @@ const BRAND_TILES = [
   { key: "scoopit", label: "Scoop It", sub: "Pet waste removal", color: "#16a34a", icon: PawPrint },
 ];
 
+const unitPriceLabel = (s) => {
+  if (s.unit === "none") return `$${Number(s.fixed_price || s.min_price || 0).toFixed(0)}`;
+  if (s.unit === "sqft") return `from $${Number(s.min_price || 0).toFixed(0)}`;
+  return "per linear ft";
+};
+
 export default function PhoneQuote() {
   const [brand, setBrand] = useState("smw");
 
@@ -338,7 +344,7 @@ function SMWPhoneQuote() {
                 className={`text-left px-3 py-2.5 rounded-lg border-2 transition ${on ? "border-firefox-orange bg-firefox-orange/5" : "border-slate-200 hover:border-slate-300"}`}>
                 <div className="font-semibold text-sm text-firefox-deep">{s.label}</div>
                 <div className="text-[11px] text-firefox-deep/55">
-                  {s.unit === "none" ? `$${Number(s.fixed_price || s.min_price || 0).toFixed(0)}` : s.unit === "sqft" ? `from $${Number(s.min_price || 0).toFixed(0)}` : "per linear ft"}
+                  {unitPriceLabel(s)}
                 </div>
               </button>
             );
@@ -444,12 +450,12 @@ function ScoopitPhoneQuote() {
   const [preview, setPreview] = useState(null);
   // Live pricing config (Dashboard → Quote Pricing, Scoop It workspace)
   const [cfg, setCfg] = useState(null);
-  useEffect(() => { api.get("/public/scoopit/pricing").then((r) => setCfg(r.data)).catch(() => {}); }, []);
+  useEffect(() => { api.get("/public/scoopit/pricing").then((r) => setCfg(r.data)).catch((e) => console.warn("Scoop It pricing load failed", e)); }, []);
 
   // Live calc — mirrors backend scoopit_compute: monthly-only for recurring
   // (per-visit × visits_per_year ÷ 12); one-time is a flat price.
-  const f = cfg?.frequencies?.[frequency] || {};
-  const addons = cfg?.addons || {};
+  const f = useMemo(() => cfg?.frequencies?.[frequency] || {}, [cfg, frequency]);
+  const addons = useMemo(() => cfg?.addons || {}, [cfg]);
   const perVisit = useMemo(() => {
     let p = (Number(f.base) || 0) + (Math.max(1, Number(dogs) || 1) - 1) * (Number(f.per_extra_dog) || 0);
     if (deodorize) p += Number(addons.deodorize) || 0;

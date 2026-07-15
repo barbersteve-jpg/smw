@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent, Handshake, PhoneCall, CalendarPlus, X, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
@@ -77,16 +77,19 @@ export default function Leads() {
     await api.delete(`/leads/${id}`); toast.success("Deleted"); load();
   };
 
-  const visible = filter === "all" ? items : items.filter((x) => (x.status || "new") === filter);
+  const visible = useMemo(
+    () => (filter === "all" ? items : items.filter((x) => (x.status || "new") === filter)),
+    [items, filter],
+  );
   const sel = useBulkSelection(visible);
 
   // Per-status counts drive the filter chip badges (so "ABANDONED · 3" screams
   // for attention on the leads page whenever a visitor bails mid-quote).
-  const counts = items.reduce((m, x) => {
+  const counts = useMemo(() => items.reduce((m, x) => {
     const s = x.status || "new";
     m[s] = (m[s] || 0) + 1;
     return m;
-  }, { all: items.length });
+  }, { all: items.length }), [items]);
 
   return (
     <div className="p-8 max-w-7xl mx-auto">

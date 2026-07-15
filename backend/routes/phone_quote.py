@@ -17,6 +17,7 @@ from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 
+from core import registry
 from core.state import db
 from core.security import get_current_user
 from core.email_branding import _send_customer_email, _send_owner_email
@@ -100,7 +101,8 @@ def _full_name(first: str, last: str) -> str:
 def _smw_compute_quote(req: "PhoneQuoteSMWIn", pricing: dict):
     """Shared math used by both /preview and /smw — returns the line items,
     totals, bundle discount, and a normalized measurements map."""
-    from server import compute_service_price, find_bundle, apply_bundle_discount
+    compute_service_price, find_bundle, apply_bundle_discount = registry.get_many(
+        "compute_service_price", "find_bundle", "apply_bundle_discount")
     services_by_key = {s["key"]: s for s in pricing.get("services", [])}
     measurements = dict(req.measurements or {})
     legacy_sqft = int(req.sqft or 0)
@@ -153,14 +155,14 @@ async def admin_phone_quote_smw_preview(req: PhoneQuoteSMWIn, user: dict = Depen
     Phone Quote screen so the admin can review before sending."""
     if not (req.phone or "").strip():
         raise HTTPException(status_code=400, detail="Phone number is required")
-    from server import get_pricing_doc, _customer_quote_html
+    get_pricing_doc, _customer_quote_html = registry.get_many("get_pricing_doc", "_customer_quote_html")
     pricing = await get_pricing_doc()
     quote = _smw_compute_quote(req, pricing)
     # Generate a placeholder approve URL (the lead doesn't exist yet) so the
     # button in the previewed email still looks real.
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     placeholder_id = "PREVIEW"
-    placeholder_token = "preview"
+    placeholder_token = secrets.token_urlsafe(8)
     email_html = _customer_quote_html(
         first_name=req.first_name or "there",
         lead_id=placeholder_id,
@@ -176,7 +178,7 @@ async def admin_phone_quote_smw_preview(req: PhoneQuoteSMWIn, user: dict = Depen
     sms_body = (
         f"Simcoe Mobile Wash: Hi {req.first_name or 'there'}, your quote is "
         f"${quote['total']:.2f} {quote['currency']}. "
-        + (f"Approve: {frontend}/quote/approve/PREVIEW?token=preview" if frontend else "We'll follow up shortly.")
+        + (f"Approve: {frontend}/quote/approve/PREVIEW?token={placeholder_token}" if frontend else "We'll follow up shortly.")
     )
     return {
         "ok": True,
@@ -205,17 +207,10 @@ async def admin_phone_quote_smw(req: PhoneQuoteSMWIn, background: BackgroundTask
     if not (req.phone or "").strip():
         raise HTTPException(status_code=400, detail="Phone number is required to send the quote")
 
-    # Local imports to avoid the routes ⇄ server.py circular at module load time.
-    from server import (
-        get_pricing_doc,
-        compute_service_price,
-        find_bundle,
-        apply_bundle_discount,
-        _build_lead_pdf_bytes,
-        _customer_quote_html,
-        _quote_html,
-        _sms_safe_for_lead,
-    )
+    (get_pricing_doc, compute_service_price, find_bundle, apply_bundle_discount,
+     _build_lead_pdf_bytes, _customer_quote_html, _quote_html, _sms_safe_for_lead) = registry.get_many(
+        "get_pricing_doc", "compute_service_price", "find_bundle", "apply_bundle_discount",
+        "_build_lead_pdf_bytes", "_customer_quote_html", "_quote_html", "_sms_safe_for_lead")
 
     pricing = await get_pricing_doc()
     services_by_key = {s["key"]: s for s in pricing.get("services", [])}
@@ -364,7 +359,7 @@ async def admin_phone_quote_smw(req: PhoneQuoteSMWIn, background: BackgroundTask
     background.add_task(_sms_safe_for_lead, lead_doc, sms_body)
 
     # Auto-create draft estimate (EST-NNNN) so the phone quote shows up in /dashboard/estimates
-    from server import _auto_create_estimate_from_quote_lead
+    _auto_create_estimate_from_quote_lead = registry.get("_auto_create_estimate_from_quote_lead")
     estimate = await _auto_create_estimate_from_quote_lead(
         lead_doc, line_items, tax_rate=float(pricing.get("tax_rate") or 0.13), job_name="Phone quote — residential wash"
     )
@@ -542,7 +537,7 @@ async def admin_phone_quote_scoopit(req: PhoneQuoteScoopitIn, background: Backgr
     background.add_task(_send_owner_email, f"Phone quote (Scoop It) — {headline}", body_html)
 
     # Auto-create draft estimate so this Scoop It quote also shows up under /dashboard/estimates.
-    from server import _auto_create_estimate_from_quote_lead
+    _auto_create_estimate_from_quote_lead = registry.get("_auto_create_estimate_from_quote_lead")
     extras = []
     if req.deodorize:
         extras.append("deodorizer")
