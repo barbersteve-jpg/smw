@@ -1540,6 +1540,30 @@ def _etransfer_email_for(doc: dict) -> str:
     return ETRANSFER_EMAILS.get((doc or {}).get("tenant_id") or DEFAULT_TENANT_ID, ETRANSFER_EMAILS["smw"])
 
 
+async def _enrich_invoice_for_pdf(inv: dict) -> dict:
+    """Pull full contact info from the linked customer / work order / estimate
+    so the PDF shows billing address + service location even for older invoices."""
+    inv = dict(inv)
+    if inv.get("customer_id"):
+        c = await db.customers.find_one({"id": inv["customer_id"]},
+                                        {"_id": 0, "email": 1, "phone": 1, "billing_address": 1})
+        if c:
+            inv["customer_email"] = inv.get("customer_email") or c.get("email") or ""
+            inv["customer_phone"] = inv.get("customer_phone") or c.get("phone") or ""
+            inv["billing_address"] = c.get("billing_address") or {}
+    if inv.get("job_id"):
+        j = await db.jobs.find_one({"id": inv["job_id"]},
+                                   {"_id": 0, "work_order_no": 1, "address": 1, "service_address": 1})
+        if j:
+            inv["work_order_no"] = j.get("work_order_no") or ""
+            inv["service_address"] = j.get("service_address") or j.get("address") or ""
+    if not inv.get("service_address") and inv.get("estimate_id"):
+        est = await db.estimates.find_one({"id": inv["estimate_id"]}, {"_id": 0, "service_address": 1})
+        if est:
+            inv["service_address"] = est.get("service_address") or ""
+    return inv
+
+
 def _customer_invoice_html(*, invoice: dict, pay_url: str) -> str:
     kind = invoice.get("kind", "standard")
     title_map = {
@@ -1656,7 +1680,7 @@ async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
     branding = await _branding_for(invoice)
     await _attach_doc_refs(invoice, "invoice")
     try:
-        pdf_bytes = build_invoice_pdf(invoice, pay_url=pay_url, hst_number=hst_no, branding=branding, etransfer_email=_etransfer_email_for(invoice))
+        pdf_bytes = build_invoice_pdf(await _enrich_invoice_for_pdf(invoice), pay_url=pay_url, hst_number=hst_no, branding=branding, etransfer_email=_etransfer_email_for(invoice))
     except Exception as e:
         logging.warning(f"Invoice PDF build failed: {e}")
         pdf_bytes = None
@@ -1689,7 +1713,7 @@ async def admin_invoice_pdf(iid: str, user: dict = Depends(get_current_user)):
     pay_url = f"{frontend}/invoice/{iid}?token={inv.get('public_token','')}" if (frontend and inv.get("public_token")) else ""
     pricing = await get_pricing_doc()
     await _attach_doc_refs(inv, "invoice")
-    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
+    pdf_bytes = build_invoice_pdf(await _enrich_invoice_for_pdf(inv), pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
                                   branding=await _branding_for(inv), etransfer_email=_etransfer_email_for(inv))
     brand = await _doc_brand_slug(inv)
     return FastAPIResponse(
@@ -1708,7 +1732,7 @@ async def public_invoice_pdf(iid: str, token: str):
     pay_url = f"{frontend}/invoice/{iid}?token={token}" if frontend else ""
     pricing = await get_pricing_doc()
     await _attach_doc_refs(inv, "invoice")
-    pdf_bytes = build_invoice_pdf(inv, pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
+    pdf_bytes = build_invoice_pdf(await _enrich_invoice_for_pdf(inv), pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
                                   branding=await _branding_for(inv), etransfer_email=_etransfer_email_for(inv))
     brand = await _doc_brand_slug(inv)
     return FastAPIResponse(

@@ -174,7 +174,34 @@ def build_invoice_pdf(inv: Dict[str, Any], pay_url: str = "", hst_number: str = 
         to_block.append(Paragraph(inv["customer_email"], sub))
     if inv.get("customer_phone"):
         to_block.append(Paragraph(inv["customer_phone"], sub))
-    party = Table([[from_block, to_block]], colWidths=[3.6 * inch, 3.6 * inch])
+    ba = inv.get("billing_address") or {}
+    if isinstance(ba, dict):
+        street = " ".join(filter(None, [ba.get("street"), f"Unit {ba['suite']}" if ba.get("suite") else ""])).strip()
+        city_line = " ".join(filter(None, [ba.get("city"), ba.get("province"), ba.get("postal_code")])).strip()
+        for line in (street, city_line):
+            if line:
+                to_block.append(Paragraph(line, sub))
+
+    # Service location + work order reference (from the linked work order/estimate)
+    svc_block = []
+    sa = inv.get("service_address")
+    if inv.get("work_order_no") or sa:
+        svc_block.append(Paragraph("SERVICE LOCATION", label))
+        if inv.get("work_order_no"):
+            svc_block.append(Paragraph(f"<b>Work Order {inv['work_order_no']}</b>", value))
+        if isinstance(sa, dict):
+            street = " ".join(filter(None, [sa.get("street"), f"Unit {sa['suite']}" if sa.get("suite") else ""])).strip()
+            city_line = " ".join(filter(None, [sa.get("city"), sa.get("province"), sa.get("postal_code")])).strip()
+            for line in ((sa.get("label") or ""), street, city_line):
+                if line:
+                    svc_block.append(Paragraph(line, sub))
+        elif sa:
+            svc_block.append(Paragraph(str(sa), sub))
+
+    if svc_block:
+        party = Table([[from_block, to_block, svc_block]], colWidths=[2.6 * inch, 2.4 * inch, 2.2 * inch])
+    else:
+        party = Table([[from_block, to_block]], colWidths=[3.6 * inch, 3.6 * inch])
     party.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
     story.append(party)
     story.append(Spacer(1, 14))

@@ -102,6 +102,11 @@
 2. Pivoted: rebuild the public-facing site as the user's real business website (https://www.simcoemobilewash.com — currently offline). Dashboard remains the owner's private back-office.
 3. Multi-tenancy added: second business "scoopit.dog" (Scoop It — pet waste removal) operating from the same dashboard with distinct branding and a shared schedule.
 
+## Latest changes (2026-07-15 — Full contact + work order info on invoices)
+- **PDF enrichment** (`_enrich_invoice_for_pdf` in server.py, applied at all 3 build sites incl. email dispatch & public PDF): pulls email/phone/billing_address from the linked customer, work_order_no + service address from the linked job (fallback: estimate's service_address). Works retroactively for old invoices with linked ids.
+- **PDF layout** (`invoice_pdf.py`): BILL TO now includes phone + billing address lines; new third column "SERVICE LOCATION" (Work Order #, address label, street, city/prov/postal) when available.
+- **Verified**: pypdf assertions on all fields + visual render + 21 endpoint regressions pass. **Redeploy needed.**
+
 ## Latest changes (2026-07-15 — PAY NOW button on invoice PDF)
 - Invoice PDF's "Pay online: <raw url>" replaced with a centered clickable orange **PAY NOW →** button (ReportLab `<link>` inside rounded orange table cell; verified 1 link annotation, no URL text). Emails already had a button.
 - Verified: pypdf (no raw URL, working link) + visual render + invoice pytest 2/2. **Redeploy needed.**
