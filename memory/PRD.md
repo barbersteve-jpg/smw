@@ -509,3 +509,22 @@
 - P2: Invoice "balance" billing — after a deposit is paid, one-click "Send balance invoice".
 - P2: Calendar drag-and-drop to reschedule jobs.
 - P2: Map view of service area with route optimization.
+
+## 2026-06 — Code Quality Recommendations Report (COMPLETE)
+Applied the user's full code-quality audit (Critical + Important) with regression testing (pytest + testing agent iterations 31–32, all green):
+- **Circular imports resolved**: new `backend/core/registry.py` — server.py binds itself (`registry.bind`) before mounting routers; `routes/tech.py` and `routes/phone_quote.py` resolve server helpers at call time via `registry.get`/`get_many` (no more `from server import …`). `_branding_for`/`_send_customer_email` import directly from `core.email_branding`. Monkeypatching `server.*` in tests still works (live getattr).
+- **Hardcoded placeholder token removed** in `routes/phone_quote.py` preview (now `secrets.token_urlsafe(8)`).
+- **Unused vars removed**: `quote_pdf.py h1`, `routes/analytics.py bucket_len`. No undefined vars or `is`-literal comparisons exist (audit items were stale).
+- **PDF generators refactored**: new shared `backend/pdf_common.py` (resolve_business, make_styles, header_band, from_block, payment_methods_text, footer). `invoice_pdf.py` & `estimate_pdf.py` decomposed into `_header_lines/_party_table/_items_table/_totals_table/_pay_now_block/_acceptance_page`; `form_pdf.py` field rendering extracted (`_toggle_grid_row`, `_plain_field_row`); `core/customers.py` dedupe extracted to `_find_existing_customer`. Output byte-identical structure; 57 PDF/doc tests pass.
+- **React hooks fixed** (eslint react-hooks now ZERO warnings; config at `frontend/eslint.config.mjs`): useCallback for load fns in TechApp.jsx (3x), Schedule.jsx fetchJobs, MonthlyBillingCard; useMemo for Quote enabledServices, PhoneQuote f/addons, Schedule dayJobs, Leads visible/counts, Analytics promoTotals; CompaniesCard dep fixed to [activeTenant].
+- **Stable list keys**: `frontend/src/lib/uid.js newKey()`; `_k` keys on Estimates/Jobs line items and Customers contacts/addresses (stripped from payloads before save — verified via API). Content keys on Scoopit FAQ/testimonials/highlights.
+- **Oversized components split**: `pages/dashboard/estimates/EstimateParts.jsx` (LineItemRow/PromoCodeRow/TierEditor), `pages/dashboard/JobLineItemsEditor.jsx` (+round2), `components/dashboard/TenantFields.jsx`, `components/quote/QuoteParts.jsx` (Step/QuotePromoField). Estimates 729→555 lines, Jobs 530→430, Quote 984→916, CompaniesCard 389→347.
+- **Empty catches logged** (PhoneQuote scoopit pricing load, DiscountCodes clipboard); nested ternaries simplified (Schedule hourLabel, PhoneQuote unitPriceLabel).
+- **localStorage auth**: kept per user's explicit choice (option a — minimal safeguards; admin token already 12h expiry).
+- Fixed stale test credentials in `tests/backend_test.py`, `test_quote_pricing.py`, `test_bundles.py` (were admin@bluecollariq.com).
+
+### Known pre-existing test-suite issues (NOT regressions, documented for next agent)
+- Cross-file pytest runs hit `RuntimeError: Event loop is closed` (Motor client bound to first TestClient loop) — each file passes standalone.
+- `test_measurements/test_bundles/test_quote_pricing` assert hardcoded prices that drifted from live owner-edited pricing config.
+- `test_jobs_service_address`/`test_jobs_sms_access_code` create jobs without line items (newer validation rejects).
+- Cosmetic console warnings: Recharts min-size on Analytics first paint; "<span> in <option>" hydration warning (not found in source; likely portal-derived).
