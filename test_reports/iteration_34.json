@@ -1,0 +1,45 @@
+{
+  "summary": "Square (SANDBOX) hosted-checkout E2E test for SMW invoices. All API-level pieces pass (test_square_payments.py: 4/4). Full browser E2E is BLOCKED by a payment-detection bug: the backend get_order_payment_state() does not recognise the Square Sandbox Testing Panel's tender.type='OTHER' as paid, so after a successful sandbox payment the invoice stays 'unpaid', /public/invoice/{iid}/payment/status returns payment_status=pending, and the success page shows 'Still processing…' instead of the paid confirmation. Cleanup completed (invoice + customer deleted).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/public/invoice/{iid}/payment/status (provider=square)  AND  backend/square_payments.py::get_order_payment_state", "issue": "After sandbox payment completes (order.state=OPEN, tender.type='OTHER', payment.status='COMPLETED', source_type=EXTERNAL from 'Sandbox Testing Panel'), backend returns payment_status='pending' and never marks the invoice paid. Current logic only accepts tender.type in (CASH, WALLET, SQUARE_GIFT_CARD, BANK_ACCOUNT) or card_details.status='CAPTURED'. Confirmed the Payments API returns status=COMPLETED for the same order — recommended fix: additionally call payments.get(tender.payment_id) and treat payment.status in ('COMPLETED','APPROVED') as paid; OR add 'OTHER' to accepted tender types when the linked payment is COMPLETED. This blocks the full E2E flow described in the task.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/webhook/square", "issue": "SQUARE_WEBHOOK_SIGNATURE_KEY is empty in backend/.env so webhook returns 503 (expected per playbook). Without a webhook, marking-paid relies solely on the poll from the success page — which currently never sees paid (see critical). Once signature key is configured, webhook could unblock this path independently of the polling bug."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Invoice.jsx (public pay page)", "issue": "For SMW tenant the helper text below the pay button still reads 'Secure checkout via Stripe · Credit card · Apple Pay · Google Pay'. SMW pays through Square now — this string is misleading and should say Square (or be tenant-aware).", "selector": ".btn-primary + p.text-xs (line 167)", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Public invoice → Pay $56.50 now → Square sandbox → redirect back to /invoice/{iid}/success?provider=square", "issue": "Redirect chain works, InvoiceSuccess.jsx correctly polls with provider=square, but polling never resolves to 'paid' because of the backend detection bug above. UI ends at 'Still processing…' state after MAX_POLLS×POLL_MS (30s).", "affected_selectors": ["[data-testid=invoice-success-state]", "[data-testid=paid-headline] (never rendered)"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_square_payments.py",
+    "/app/backend/tests/test_square_e2e_setup.py"
+  ],
+  "action_items": [
+    "FIX get_order_payment_state() in /app/backend/square_payments.py so that a Square Sandbox Testing Panel 'Test Payment' (order.state=OPEN + tender.type='OTHER' + payment.status='COMPLETED') is recognised as paid. Suggested: after fetching the Order, if any tender.payment_id exists, call payments.get(payment_id) and treat status in ('COMPLETED','APPROVED') as paid. This will also make real production card payments more robust (belt-and-braces vs. relying only on card_details.status).",
+    "After fix, re-run E2E: create invoice, click pay, click 'Test Payment' in the sandbox panel, confirm /invoice/{iid}/success shows paid-headline and GET /api/invoices marks the invoice status=paid with paid_at set.",
+    "Update the fine-print under the pay button (Invoice.jsx line 167) so SMW invoices don't advertise 'Stripe' checkout when they actually use Square. Consider a tenant-based conditional.",
+    "(Follow-up, optional) Configure SQUARE_WEBHOOK_SIGNATURE_KEY + SQUARE_WEBHOOK_NOTIFICATION_URL so payment.updated webhooks can independently mark invoices paid."
+  ],
+  "critical_code_review_comments": [
+    "square_payments.get_order_payment_state: relying only on card_details.status='CAPTURED' misses several legitimate paid states (external/BNPL/sandbox testing panel). Add a Payments API fallback via tender.payment_id → payments.get() for authoritative status.",
+    "server.py public_invoice_payment_status: mark-paid is only triggered when polling returns paid; without a webhook this is single-point-of-failure. Consider a small background sweeper for Square orders that were initiated >N minutes ago and are still unpaid, to reconcile missed captures.",
+    "Invoice.jsx displays 'Secure checkout via Stripe' unconditionally — should be tenant-aware or read from the invoice payload."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_square_e2e_setup.py (NEW helper for E2E create/verify/cleanup)"
+  ],
+  "success_rate": {"backend": "80% (4/4 API tests pass, but end-to-end paid detection fails)", "frontend": "60% (pay button works, redirect works, success polling stuck at 'Still processing…')"},
+  "test_credentials": "Admin steve@simcoemobilewash.com / Harman68# (used).",
+  "seed_data_creation": "Created SQUARE E2E Test customer + SMW-2026-0046 invoice ($56.50 CAD) → paid via Square sandbox testing panel (order FtnhJ0MhVxI2gsMqZZQ8hPRHaDVZY, tender/payment 75QfbkqMunD7VxZvFRnNVH8HeHTZY, sandbox link https://sandbox.square.link/u/JeiCeND2). Invoice + customer were DELETED at end of test. Square-side order/payment stays in the sandbox account (expected, harmless).",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Sandbox behaviour: pay-now-btn on /invoice/{iid}?token=... redirects to https://connect.squareupsandbox.com/v2/online-checkout/sandbox-testing-panel/{MERCHANT}/{PAYMENT_LINK_ID} (Square's Sandbox Testing Panel is Square's default UX for sandbox payment links; sandbox.square.link/u/... redirects here). Completing payment via the panel: click Next → Test Payment → 'Checkout Complete' triggers redirect to /invoice/{iid}/success?provider=square&token=... . The panel produces order.state=OPEN + tender.type='OTHER' + payment.status='COMPLETED' (source Developer Control Panel). The current get_order_payment_state() rejects this combo and reports paid=false. Use test_square_e2e_setup.py to spin up throwaway invoices: `python backend/tests/test_square_e2e_setup.py create`, then verify with `... verify <iid>`, cleanup with `... cleanup <iid> <cid>`.",
+  "rca of the issue": "get_order_payment_state() (square_payments.py L73-92) derives paid state ONLY from order.state and tender-level fields. In Sandbox, when the Testing Panel simulates payment it creates a tender with type='OTHER' (external, source='Developer Control Panel') and leaves order.state='OPEN'. The current predicate `state=='COMPLETED' or (state=='OPEN' and captured)` never fires because `captured` requires tender.type in a hard-coded whitelist OR card_details.status=='CAPTURED'. Both fail here. Fix: additionally consult the Payments API — resp = payments.get(payment_id=tender.payment_id) and treat payment.status in ('COMPLETED','APPROVED') as paid. This is more robust than the current tender-only heuristic and will also cover future scenarios (e.g. Apple Pay, external card processors) without needing a whitelist. Reproduction: (1) POST /api/invoices for SMW customer, (2) POST /api/invoices/{iid}/send, (3) POST /api/public/invoice/{iid}/pay → redirected to sandbox testing panel, (4) walk panel to 'Test Payment', (5) GET /api/public/invoice/{iid}/payment/status?token=...&provider=square returns payment_status='pending' (should be 'paid'). Mitigation: apply suggested Payments API fallback OR configure the Square webhook (SQUARE_WEBHOOK_SIGNATURE_KEY) so payment.updated events mark the invoice paid independently of polling."
+}

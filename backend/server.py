@@ -30,6 +30,9 @@ from quote_pdf import build_quote_pdf
 from estimate_pdf import build_estimate_pdf
 from form_pdf import build_form_submission_pdf
 from invoice_pdf import build_invoice_pdf
+import base64
+import json
+from square_payments import square_enabled, create_invoice_payment_link, get_order_payment_state
 from work_order_pdf import build_work_order_pdf
 from notifications import send_sms_safe, send_email_with_attachment
 from zoho_integration import (
@@ -2661,10 +2664,41 @@ async def pay_public_invoice(iid: str, body: InvoicePayIn, request: Request):
     amount = float(inv.get("amount") or 0)
     if amount <= 0:
         raise HTTPException(status_code=400, detail="Invoice amount must be positive")
+    origin = body.origin_url.rstrip("/")
+
+    # SMW invoices pay through Square hosted checkout; Scoop It keeps Stripe.
+    tenant = inv.get("tenant_id") or DEFAULT_TENANT_ID
+    if tenant == DEFAULT_TENANT_ID and square_enabled():
+        redirect_url = f"{origin}/invoice/{iid}/success?provider=square&token={body.token}"
+        try:
+            link = await asyncio.get_event_loop().run_in_executor(
+                None, lambda: create_invoice_payment_link(inv, redirect_url))
+        except Exception as e:
+            logger.error(f"Square payment link failed for invoice {iid}: {e}")
+            raise HTTPException(status_code=502, detail="Could not start Square checkout")
+        await db.payment_transactions.insert_one({
+            "id": str(uuid.uuid4()),
+            "provider": "square",
+            "square_order_id": link["order_id"],
+            "square_payment_link_id": link["payment_link_id"],
+            "invoice_id": iid,
+            "amount": amount,
+            "currency": (inv.get("currency", "CAD") or "CAD").lower(),
+            "status": "initiated",
+            "payment_status": "pending",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        await db.invoices.update_one({"id": iid}, {"$set": {
+            "payment_provider": "square",
+            "square_order_id": link["order_id"],
+            "square_payment_link_id": link["payment_link_id"],
+            "square_payment_link_url": link["url"],
+        }})
+        return {"url": link["url"], "provider": "square"}
+
     host_url = str(request.base_url).rstrip("/")
     webhook_url = f"{host_url}/api/webhook/stripe"
     sc = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
-    origin = body.origin_url.rstrip("/")
     success_url = f"{origin}/invoice/{iid}/success?session_id={{CHECKOUT_SESSION_ID}}&token={body.token}"
     cancel_url = f"{origin}/invoice/{iid}?token={body.token}"
     ckreq = CheckoutSessionRequest(
@@ -2726,10 +2760,39 @@ async def _mark_invoice_paid(invoice: dict, background: Optional[BackgroundTasks
 
 
 @api.get("/public/invoice/{iid}/payment/status")
-async def public_invoice_payment_status(iid: str, token: str, session_id: str, request: Request, background: BackgroundTasks):
+async def public_invoice_payment_status(iid: str, token: str, request: Request, background: BackgroundTasks,
+                                        session_id: str = "", provider: str = ""):
     inv = await db.invoices.find_one({"id": iid})
     if not inv or inv.get("public_token") != token:
         raise HTTPException(status_code=404, detail="Invoice not found")
+
+    # Square-paid invoices: check the order behind the payment link.
+    if provider == "square" or (not session_id and inv.get("square_order_id")):
+        order_id = inv.get("square_order_id")
+        if not order_id:
+            raise HTTPException(status_code=400, detail="No Square payment in progress for this invoice")
+        try:
+            state = await asyncio.get_event_loop().run_in_executor(
+                None, lambda: get_order_payment_state(order_id))
+        except Exception as e:
+            logger.error(f"Square status check failed for invoice {iid}: {e}")
+            raise HTTPException(status_code=502, detail="Could not check Square payment status")
+        if state["paid"]:
+            await db.payment_transactions.update_one(
+                {"square_order_id": order_id},
+                {"$set": {"payment_status": "paid", "status": "complete",
+                          "square_payment_id": state.get("payment_id", "")}},
+            )
+            await _mark_invoice_paid(inv, background)
+        fresh = await db.invoices.find_one({"id": iid}, {"_id": 0, "status": 1})
+        return {
+            "status": state["state"].lower(),
+            "payment_status": "paid" if state["paid"] else "pending",
+            "invoice_status": fresh["status"],
+        }
+
+    if not session_id:
+        raise HTTPException(status_code=400, detail="Missing payment session")
     host_url = str(request.base_url).rstrip("/")
     sc = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=f"{host_url}/api/webhook/stripe")
     status: CheckoutStatusResponse = await sc.get_checkout_status(session_id)
@@ -2877,6 +2940,45 @@ async def stripe_webhook(request: Request, background: BackgroundTasks):
                 await _mark_invoice_paid(inv, background)
     except Exception as e:
         logging.warning(f"Stripe webhook error: {e}")
+    return JSONResponse({"received": True})
+
+@api.post("/webhook/square")
+async def square_webhook(request: Request, background: BackgroundTasks):
+    """Square payment webhooks (payment.created / payment.updated).
+
+    HMAC-SHA256 signature verification per Square docs. Requires
+    SQUARE_WEBHOOK_SIGNATURE_KEY (+ SQUARE_WEBHOOK_NOTIFICATION_URL, the exact
+    URL configured in the Square Developer Console subscription).
+    """
+    sig_key = os.environ.get("SQUARE_WEBHOOK_SIGNATURE_KEY", "")
+    if not sig_key:
+        raise HTTPException(status_code=503, detail="Square webhook not configured")
+    body = await request.body()
+    notification_url = os.environ.get("SQUARE_WEBHOOK_NOTIFICATION_URL", "") or str(request.url)
+    import hmac as _hmac
+    import hashlib as _hashlib
+    expected = base64.b64encode(
+        _hmac.new(sig_key.encode(), notification_url.encode() + body, _hashlib.sha256).digest()
+    ).decode()
+    header_sig = request.headers.get("x-square-hmacsha256-signature", "")
+    if not _hmac.compare_digest(header_sig, expected):
+        raise HTTPException(status_code=400, detail="Invalid signature")
+    try:
+        evt = json.loads(body)
+        payment = ((evt.get("data") or {}).get("object") or {}).get("payment") or {}
+        order_id = payment.get("order_id")
+        pay_status = (payment.get("status") or "").upper()
+        if order_id and pay_status == "COMPLETED":
+            await db.payment_transactions.update_one(
+                {"square_order_id": order_id},
+                {"$set": {"payment_status": "paid", "status": "complete",
+                          "square_payment_id": payment.get("id", "")}},
+            )
+            inv = await db.invoices.find_one({"square_order_id": order_id})
+            if inv:
+                await _mark_invoice_paid(inv, background)
+    except Exception as e:
+        logging.warning(f"Square webhook processing error: {e}")
     return JSONResponse({"received": True})
 
 # ---------------------------- Twilio SMS ----------------------------

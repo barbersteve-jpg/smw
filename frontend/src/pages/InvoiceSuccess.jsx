@@ -13,19 +13,20 @@ export default function InvoiceSuccess() {
   const [params] = useSearchParams();
   const token = params.get("token");
   const sessionId = params.get("session_id");
+  const provider = params.get("provider") || (sessionId ? "stripe" : "");
   const nav = useNavigate();
 
   const [state, setState] = useState({ phase: "polling", payment_status: "pending", invoice_status: "unpaid" });
   const tries = useRef(0);
 
   const poll = useCallback(async () => {
-    if (!token || !sessionId) {
+    if (!token || (!sessionId && provider !== "square")) {
       setState({ phase: "error", message: "Missing payment session." });
       return;
     }
     try {
       const { data } = await api.get(`/public/invoice/${id}/payment/status`, {
-        params: { token, session_id: sessionId },
+        params: provider === "square" ? { token, provider: "square" } : { token, session_id: sessionId },
       });
       if (data.payment_status === "paid" || data.invoice_status === "paid") {
         setState({ phase: "paid", ...data });
@@ -44,7 +45,7 @@ export default function InvoiceSuccess() {
     } catch (e) {
       setState({ phase: "error", message: e.response?.data?.detail || "Could not check status." });
     }
-  }, [id, token, sessionId]);
+  }, [id, token, sessionId, provider]);
 
   useEffect(() => { poll(); }, [poll]);
 
