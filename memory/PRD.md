@@ -550,3 +550,8 @@ Applied the user's full code-quality audit (Critical + Important) with regressio
 - Verified live: token authenticates, locations list returns active SMW location, backend boots with production config.
 - tests/test_square_payments.py: payment-link creation tests auto-SKIP when SQUARE_ENVIRONMENT=production (never create live links from tests); 2 security tests still pass.
 - ⚠️ SMW invoice PAY NOW now charges REAL cards. User must REDEPLOY for production app to pick up the new env.
+
+## 2026-06 — GST/HST number + small invoice tweaks
+- HST number **767261811RT0001** saved in pricing_config (via PUT /api/pricing/config, admin-editable) — renders as "GST/HST: 767261811RT0001" in the FROM block on all SMW invoice AND estimate PDFs (verified via pdfminer text extraction).
+- New `_hst_for_doc(doc)` helper in server.py: HST prints ONLY on SMW-tenant documents (never leaks onto Scoop It-branded PDFs). Removed redundant pricing fetches at PDF call sites.
+- Invoice payment success page note changed from "We'll be in touch about scheduling" to just "Thank you!" (InvoiceSuccess.jsx).

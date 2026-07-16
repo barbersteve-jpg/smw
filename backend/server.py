@@ -1568,6 +1568,14 @@ async def _enrich_invoice_for_pdf(inv: dict) -> dict:
     return inv
 
 
+async def _hst_for_doc(doc: dict) -> str:
+    """SMW's GST/HST number belongs only on SMW-tenant documents."""
+    if (doc.get("tenant_id") or DEFAULT_TENANT_ID) != DEFAULT_TENANT_ID:
+        return ""
+    pricing = await get_pricing_doc()
+    return (pricing.get("hst_number") or "").strip()
+
+
 def _customer_invoice_html(*, invoice: dict, pay_url: str) -> str:
     kind = invoice.get("kind", "standard")
     title_map = {
@@ -1679,8 +1687,7 @@ async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{invoice['id']}?token={invoice['public_token']}" if frontend else ""
     subj = f"Simcoe Mobile Wash {('Deposit ' if invoice.get('kind')=='deposit' else 'Prepayment ' if invoice.get('kind')=='prepay' else '')}invoice {invoice.get('invoice_no','')} — ${float(invoice.get('amount') or 0):.2f}"
-    pricing = await get_pricing_doc()
-    hst_no = (pricing.get("hst_number") or "").strip()
+    hst_no = await _hst_for_doc(invoice)
     branding = await _branding_for(invoice)
     await _attach_doc_refs(invoice, "invoice")
     try:
@@ -1715,9 +1722,8 @@ async def admin_invoice_pdf(iid: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Invoice not found")
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{iid}?token={inv.get('public_token','')}" if (frontend and inv.get("public_token")) else ""
-    pricing = await get_pricing_doc()
     await _attach_doc_refs(inv, "invoice")
-    pdf_bytes = build_invoice_pdf(await _enrich_invoice_for_pdf(inv), pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
+    pdf_bytes = build_invoice_pdf(await _enrich_invoice_for_pdf(inv), pay_url=pay_url, hst_number=await _hst_for_doc(inv),
                                   branding=await _branding_for(inv), etransfer_email=_etransfer_email_for(inv))
     brand = await _doc_brand_slug(inv)
     return FastAPIResponse(
@@ -1734,9 +1740,8 @@ async def public_invoice_pdf(iid: str, token: str):
         raise HTTPException(status_code=404, detail="Invoice not found")
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{iid}?token={token}" if frontend else ""
-    pricing = await get_pricing_doc()
     await _attach_doc_refs(inv, "invoice")
-    pdf_bytes = build_invoice_pdf(await _enrich_invoice_for_pdf(inv), pay_url=pay_url, hst_number=(pricing.get("hst_number") or "").strip(),
+    pdf_bytes = build_invoice_pdf(await _enrich_invoice_for_pdf(inv), pay_url=pay_url, hst_number=await _hst_for_doc(inv),
                                   branding=await _branding_for(inv), etransfer_email=_etransfer_email_for(inv))
     brand = await _doc_brand_slug(inv)
     return FastAPIResponse(
@@ -2109,10 +2114,9 @@ async def send_estimate(eid: str, background: BackgroundTasks, user: dict = Depe
         raise HTTPException(status_code=400, detail="Customer has no email or phone on file — add one to the estimate's customer info first")
     if email:
         try:
-            pricing = await get_pricing_doc()
             await _attach_doc_refs(est, "estimate")
             est_branding = await _branding_for(est)
-            pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip(),
+            pdf_bytes = build_estimate_pdf(est, hst_number=await _hst_for_doc(est),
                                            branding=est_branding, etransfer_email=_etransfer_email_for(est))
         except Exception as e:
             logging.warning(f"Estimate PDF generation failed: {e}")
@@ -2141,9 +2145,8 @@ async def admin_estimate_pdf(eid: str, user: dict = Depends(get_current_user)):
     doc = await db.estimates.find_one({"id": eid, "owner_id": user["id"]}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Estimate not found")
-    pricing = await get_pricing_doc()
     await _attach_doc_refs(doc, "estimate")
-    pdf_bytes = build_estimate_pdf(doc, hst_number=(pricing.get("hst_number") or "").strip(),
+    pdf_bytes = build_estimate_pdf(doc, hst_number=await _hst_for_doc(doc),
                                    branding=await _branding_for(doc), etransfer_email=_etransfer_email_for(doc))
     brand = await _doc_brand_slug(doc)
     return FastAPIResponse(
@@ -2208,9 +2211,8 @@ async def get_public_estimate_pdf(eid: str, token: str):
     est = await db.estimates.find_one({"id": eid}, {"_id": 0})
     if not est or est.get("public_token") != token:
         raise HTTPException(status_code=404, detail="Estimate not found")
-    pricing = await get_pricing_doc()
     await _attach_doc_refs(est, "estimate")
-    pdf_bytes = build_estimate_pdf(est, hst_number=(pricing.get("hst_number") or "").strip(),
+    pdf_bytes = build_estimate_pdf(est, hst_number=await _hst_for_doc(est),
                                    branding=await _branding_for(est), etransfer_email=_etransfer_email_for(est))
     brand = await _doc_brand_slug(est)
     return FastAPIResponse(

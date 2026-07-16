@@ -79,7 +79,7 @@ export default function InvoiceSuccess() {
             <>
               <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto"><Check size={28} /></div>
               <h1 className="font-display font-black text-3xl text-firefox-deep mt-5" data-testid="paid-headline">Payment received — thank you!</h1>
-              <p className="text-firefox-deep/65 mt-2">A confirmation has been sent. We&apos;ll be in touch about scheduling.</p>
+              <p className="text-firefox-deep/65 mt-2">Thank you!</p>
               <button onClick={() => nav(`/invoice/${id}?token=${encodeURIComponent(token)}`)} className="btn-secondary mt-6 px-5 py-2.5 rounded-md font-bold">View invoice</button>
             </>
           )}
