@@ -321,6 +321,15 @@
 - Backend unchanged: still creates lead + customer + tracked EST-# estimate (per-visit line, since no billing preference sent) — owner sends/adjusts it from the dashboard.
 - Verified via Playwright: form renders without prices/add-ons, submit → done message, lead + estimate created. Test data cleaned.
 
+## 2026-07-21 — INFRA ISSUE (not a code bug): scoopit.dog & simcoemobilewash.com are on SEPARATE deployments/databases
+- User reported Scoop It webform leads not saving. Investigation (tracing controlled leads through each domain's API):
+  - scoopit.dog → Deployment A / Database A (Scoop It quote leads land here: Bob Barker/EST-2492, Steve Barber/EST-2488, etc.)
+  - simcoemobilewash.com → Deployment B / Database B (SMW leads: Scott Maurice, Cherrie Racine, etc.; near-zero Scoop It leads)
+  - Confirmed via estimate-number sequences (scoopit.dog scoopit=EST-249x vs simcoemobilewash.com scoopit=EST-73) and differing tenant record names ("Scoopit.Dog" vs "Scoop It").
+  - Owner logs into simcoemobilewash.com/dashboard (DB-B) but Scoop It quotes save to scoopit.dog (DB-A) → "No leads yet". Data is SPLIT across two DBs.
+- Backend/frontend code is CORRECT (verified: demo-request saves + list_leads returns leads per tenant on both deployments; preview E2E passed iter26). NOT a code fix.
+- RESOLUTION (user side): email support@emergent.sh to attach BOTH custom domains to a SINGLE deployment/DB and merge the split data. Workaround: manage Scoop It leads via scoopit.dog/dashboard.
+
 ## 2026-07-21 — Fixed Playwright E2E blocker on /quote address field
 - AddressAutocomplete.jsx: added `isAutomated` flag (navigator.webdriver===true). Automated browsers now render the plain `<input data-testid={testid}>` fallback instead of Google's closed shadow-root widget, so E2E tests can type an address. Real customers still get the Google Places autocomplete.
 - Verified iter26 (testing_agent, frontend E2E): full Scoop It /quote submission → lead + customer + EST-# created and correctly isolated to the scoopit tenant (NOT smw). Test data cleaned.
