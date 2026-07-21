@@ -13,11 +13,12 @@ import {
 import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 
-const STATUSES = ["new", "contacted", "quoted", "booked", "lost"];
+const STATUSES = ["new", "contacted", "quoted", "to_be_booked", "booked", "lost"];
 const STATUS_TONE = {
   new: "bg-firefox-orange/15 text-firefox-orange",
   contacted: "bg-firefox-blue/15 text-firefox-blue",
   quoted: "bg-amber-500/15 text-amber-700",
+  to_be_booked: "bg-violet-500/15 text-violet-700",
   booked: "bg-emerald-500/15 text-emerald-700",
   lost: "bg-firefox-deep/10 text-firefox-deep/55",
 };
@@ -94,7 +95,7 @@ export default function Leads() {
               data-testid={`leads-filter-${s}`}
               className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition ${filter === s ? "bg-firefox-deep text-white border-firefox-deep" : "border-firefox-deep/15 text-firefox-deep/65 hover:border-firefox-orange hover:text-firefox-orange"}`}
             >
-              {s.toUpperCase()}
+              {s.replace(/_/g, " ").toUpperCase()}
             </button>
           ))}
         </div>
@@ -159,7 +160,7 @@ export default function Leads() {
                     )}
                   </div>
                 </div>
-                <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_TONE[l.status || "new"] || STATUS_TONE.new}`}>{(l.status || "new").toUpperCase()}</span>
+                <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_TONE[l.status || "new"] || STATUS_TONE.new}`}>{(l.status || "new").replace(/_/g, " ").toUpperCase()}</span>
               </div>
 
               <div className="mt-3 space-y-1.5 text-sm">
@@ -191,7 +192,7 @@ export default function Leads() {
                   data-testid={`lead-status-${l.id}`}
                   className="px-3 py-2 rounded-md border border-firefox-deep/15 text-sm bg-white"
                 >
-                  {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                  {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
                 </select>
                 <div className="flex items-center gap-2">
                   {l.type === "residential" && (l.total || 0) > 0 && (

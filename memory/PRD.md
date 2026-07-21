@@ -322,7 +322,8 @@
 - Verified via Playwright: form renders without prices/add-ons, submit → done message, lead + estimate created. Test data cleaned.
 
 ## 2026-07-21 — Nexel inbound webhook (new approved-client → Lead + Customer)
-- New endpoint `POST /api/webhooks/nexel` (server.py, after demo_request). Nexel POSTs a new client with an approved quote; we create BOTH a Customer (dedupe by email/phone via ensure_customer_for_lead, source="nexel") AND a Lead (demo_requests, tenant=scoopit, type=pet_waste, status="booked", source="nexel") linked by customer_id.
+- New endpoint `POST /api/webhooks/nexel` (server.py, after demo_request). Nexel POSTs a new client with an approved quote; we create BOTH a Customer (dedupe by email/phone via ensure_customer_for_lead, source="nexel") AND a Lead (demo_requests, tenant=scoopit, type=pet_waste, status="to_be_booked", source="nexel") linked by customer_id.
+- New pipeline stage **"to_be_booked"** (label "TO BE BOOKED", violet badge) added to Leads.jsx STATUSES + STATUS_TONE + filter/badge/dropdown (underscores rendered as spaces). Nexel clients land here (approved but need scheduling); "Book now" available.
 - Auth: shared secret via `X-Nexel-Secret` header OR `?secret=` query param, compared (constant-time) against env `NEXEL_WEBHOOK_SECRET`. Missing/wrong secret → 401.
 - Payload model `NexelClientIn` (models.py): name, email, phone, address, city, postal_code, dogs, frequency, notes, price (accepts number or string like "$150/month" — parsed to numeric `quoted_price` via `_parse_price_to_float`; raw kept in notes).
 - Env: `NEXEL_WEBHOOK_SECRET` added to backend/.env.

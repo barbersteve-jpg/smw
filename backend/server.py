@@ -3145,7 +3145,7 @@ async def nexel_webhook(body: NexelClientIn, request: Request):
     lead_doc = {
         "id": lead_id,
         "created_at": now_iso,
-        "status": "booked",  # Nexel clients arrive with an already-approved quote
+        "status": "to_be_booked",  # Nexel clients arrive approved but still need scheduling
         "tenant_id": tid,
         "type": "pet_waste",
         "source": "nexel",
