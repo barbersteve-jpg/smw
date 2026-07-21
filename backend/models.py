@@ -230,6 +230,8 @@ class DemoRequestIn(BaseModel):
     deodorize: Optional[bool] = False
     take_away: Optional[bool] = False
     address: Optional[str] = ""
+    city: Optional[str] = ""
+    postal_code: Optional[str] = ""
     billing_preference: Optional[str] = ""  # "per_visit" | "monthly"
 
 

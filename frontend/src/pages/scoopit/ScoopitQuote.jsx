@@ -5,10 +5,9 @@ import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { CheckCircle2, PawPrint, ArrowLeft } from "lucide-react";
 import { SITES } from "@/lib/site";
+import AddressAutocomplete from "@/components/AddressAutocomplete";
 
 const SITE = SITES.scoopit;
-
-const CITIES = ["Barrie", "Innisfil", "Bradford", "Newmarket", "Aurora", "King City", "Vaughan", "Orillia", "Midland", "Wasaga Beach", "Collingwood", "Other"];
 
 export default function ScoopitQuote() {
   const [dogs, setDogs] = useState(1);
@@ -17,7 +16,8 @@ export default function ScoopitQuote() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
-  const [city, setCity] = useState("Barrie");
+  const [city, setCity] = useState("");
+  const [postal, setPostal] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
 
@@ -26,13 +26,19 @@ export default function ScoopitQuote() {
       toast.error("Please fill in name, email and mobile.");
       return;
     }
+    if (!address.trim() || !city.trim() || !postal.trim()) {
+      toast.error("Please fill in your full address including postal code.");
+      return;
+    }
     setSubmitting(true);
     try {
       await api.post("/public/demo-request", {
         name: name.trim(),
         email: email.trim(),
         phone: phone.trim(),
-        address: `${address}, ${city}`.replace(/^,\s*/, ""),
+        address: address.trim(),
+        city: city.trim(),
+        postal_code: postal.trim().toUpperCase(),
         message: `Quote request — Dogs: ${dogs}, Frequency: ${frequency}`,
         tenant_slug: "scoopit",
         dogs,
@@ -143,16 +149,29 @@ export default function ScoopitQuote() {
             <label className="font-bold text-emerald-950 text-sm block mb-1.5">Email *</label>
             <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="jane@example.com" type="email" className="w-full px-3 py-2.5 rounded-md border-2 border-emerald-200 focus:border-emerald-600 focus:outline-none" data-testid="scoopit-email" />
           </div>
-          <div className="grid sm:grid-cols-[2fr_1fr] gap-4">
+          <div>
+            <label className="font-bold text-emerald-950 text-sm block mb-1.5">Street address *</label>
+            <AddressAutocomplete
+              value={address}
+              onChange={(v) => setAddress(v)}
+              onSelect={(a) => {
+                setAddress(a.street || a.formatted || "");
+                if (a.city) setCity(a.city);
+                if (a.postal_code) setPostal(a.postal_code);
+              }}
+              placeholder="Start typing your address…"
+              testid="scoopit-address"
+              className="w-full px-3 py-2.5 rounded-md border-2 border-emerald-200 focus:border-emerald-600 focus:outline-none"
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4">
             <div>
-              <label className="font-bold text-emerald-950 text-sm block mb-1.5">Street address</label>
-              <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="123 Maple St" className="w-full px-3 py-2.5 rounded-md border-2 border-emerald-200 focus:border-emerald-600 focus:outline-none" data-testid="scoopit-address" />
+              <label className="font-bold text-emerald-950 text-sm block mb-1.5">City *</label>
+              <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Barrie" className="w-full px-3 py-2.5 rounded-md border-2 border-emerald-200 focus:border-emerald-600 focus:outline-none" data-testid="scoopit-city" />
             </div>
             <div>
-              <label className="font-bold text-emerald-950 text-sm block mb-1.5">City</label>
-              <select value={city} onChange={(e) => setCity(e.target.value)} className="w-full px-3 py-2.5 rounded-md border-2 border-emerald-200 focus:border-emerald-600 focus:outline-none bg-white" data-testid="scoopit-city">
-                {CITIES.map((c) => <option key={c}>{c}</option>)}
-              </select>
+              <label className="font-bold text-emerald-950 text-sm block mb-1.5">Postal code *</label>
+              <input value={postal} onChange={(e) => setPostal(e.target.value)} placeholder="L4M 1A1" className="w-full px-3 py-2.5 rounded-md border-2 border-emerald-200 focus:border-emerald-600 focus:outline-none" data-testid="scoopit-postal" />
             </div>
           </div>
 

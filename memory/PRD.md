@@ -320,3 +320,8 @@
 - Done screen shows exactly: "We'll get back to you with your quote."
 - Backend unchanged: still creates lead + customer + tracked EST-# estimate (per-visit line, since no billing preference sent) — owner sends/adjusts it from the dashboard.
 - Verified via Playwright: form renders without prices/add-ons, submit → done message, lead + estimate created. Test data cleaned.
+
+## 2026-07-21 — Google Places autocomplete + postal code on /quote
+- ScoopitQuote.jsx: street field now uses existing `AddressAutocomplete` component (Google Places New, Ontario-biased, plain-input fallback). Selecting a suggestion auto-fills City + Postal code (both editable). Address, city, postal are now required.
+- models.py DemoRequestIn: added `city`, `postal_code` — flows into customer record (street/city/postal) via ensure_customer_for_lead.
+- Verified via Playwright: suggestion picked → city "Barrie" + postal "L4M 1A3" auto-filled, submit OK, customer billing_address saved with postal. Test data cleaned.
