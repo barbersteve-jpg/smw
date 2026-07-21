@@ -314,3 +314,9 @@
 - `ScoopitQuote.jsx`: fetches config on mount (DEFAULT_CFG fallback), computePrice(cfg), add-on price labels dynamic. Landing copy → "~$108/month".
 - `PricingAdmin.jsx`: when activeTenant.id === "scoopit" renders ScoopitPricingAdmin (7 editable fields + live monthly-math preview). NOTE: file got corrupted during editing — restored from git f9a6ef7 and re-applied cleanly.
 - Verified: curl (GET/PUT, estimate at $26 → 112.67+HST=127.32), quote page shows 108.33/~4.3 visits, dashboard editor renders on Scoop It tenant. Pricing reset to defaults, test data cleaned.
+
+## 2026-07-21 — Simplified public /quote form (user request)
+- ScoopitQuote.jsx rewritten: collects ONLY name, mobile, email, street + city, dogs, frequency. Removed price display, add-on checkboxes, billing preference, 2-step wizard, pricing fetch, and the redirect to the estimate approval page.
+- Done screen shows exactly: "We'll get back to you with your quote."
+- Backend unchanged: still creates lead + customer + tracked EST-# estimate (per-visit line, since no billing preference sent) — owner sends/adjusts it from the dashboard.
+- Verified via Playwright: form renders without prices/add-ons, submit → done message, lead + estimate created. Test data cleaned.
