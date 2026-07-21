@@ -210,7 +210,7 @@ export default function ScoopitQuote() {
                   <div className="font-bold text-emerald-950 text-sm">🐾 Take the Poop With Us</div>
                   <div className="text-xs text-emerald-900/65">Bag it and remove it</div>
                 </div>
-                <span className="font-bold text-emerald-700 text-sm">+$5/visit</span>
+                <span className="font-bold text-emerald-700 text-sm">+${cfg.takeaway_addon}/visit</span>
               </label>
             </div>
 
