@@ -5,6 +5,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 import os
+import re
 import uuid
 import logging
 import secrets
@@ -2995,13 +2996,26 @@ async def demo_request(body: DemoRequestIn):
     doc["id"] = str(uuid.uuid4())
     doc["created_at"] = datetime.now(timezone.utc).isoformat()
     doc["status"] = "new"
-    # Tenant resolution: trust client-provided tenant_slug only if it maps to a real tenant.
+    # Tenant resolution: trust client-provided tenant_slug only if it maps to a real
+    # tenant. Match by id, then slug (prod tenants may have generated ids), then a
+    # name prefix as last resort so Scoop It submissions never land under SMW.
     requested_tid = (doc.pop("tenant_slug", "") or "").strip().lower()
     tid = DEFAULT_TENANT_ID
     if requested_tid:
-        t = await db.tenants.find_one({"id": requested_tid}, {"_id": 0, "id": 1})
-        if t:
+        t = await db.tenants.find_one(
+            {"$or": [
+                {"id": requested_tid},
+                {"slug": requested_tid},
+                {"name": {"$regex": f"^{re.escape(requested_tid)}", "$options": "i"}},
+            ]},
+            {"_id": 0, "id": 1},
+        )
+        if t and t.get("id"):
             tid = t["id"]
+        else:
+            logging.getLogger(__name__).warning(
+                f"demo-request: tenant_slug '{requested_tid}' did not match any tenant; falling back to '{DEFAULT_TENANT_ID}'"
+            )
     doc["tenant_id"] = tid
     # Auto-derive a type from quote shape so the Leads dashboard groups Scoop It properly.
     if not doc.get("type"):
