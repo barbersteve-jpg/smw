@@ -101,6 +101,7 @@ from models import (
     InvoicePayIn,
     PaymentRequestIn,
     DemoRequestIn,
+    NexelClientIn,
     ResidentialQuoteIn,
     CommercialQuoteIn,
     ApproveQuoteIn,
@@ -3071,6 +3072,103 @@ async def demo_request(body: DemoRequestIn):
         except Exception as e:
             logger.error(f"scoopit public estimate creation failed: {e}")
     return {"ok": True, "id": doc["id"], **estimate_out}
+
+
+def _parse_price_to_float(v: Any) -> float:
+    """Best-effort parse of a price that may arrive as a number or a string
+    like '$140/month' or '140.00 CAD'. Returns 0.0 when nothing numeric found."""
+    if v is None:
+        return 0.0
+    if isinstance(v, (int, float)):
+        return float(v)
+    m = re.findall(r"\d+(?:\.\d+)?", str(v))
+    try:
+        return float(m[0]) if m else 0.0
+    except (ValueError, IndexError):
+        return 0.0
+
+
+@api.post("/webhooks/nexel")
+async def nexel_webhook(body: NexelClientIn, request: Request):
+    """Inbound webhook: Nexel POSTs a new client (with an approved quote). We
+    create BOTH a Customer record and a Lead in the Scoop It tenant.
+
+    Auth: shared secret via the `X-Nexel-Secret` header (or `?secret=` query
+    param). Configure the same value as NEXEL_WEBHOOK_SECRET in the backend env.
+    """
+    provided = (
+        request.headers.get("X-Nexel-Secret")
+        or request.headers.get("X-Webhook-Secret")
+        or request.query_params.get("secret")
+        or ""
+    ).strip()
+    expected = (os.environ.get("NEXEL_WEBHOOK_SECRET") or "").strip()
+    if not expected or not secrets.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing webhook secret")
+
+    # Resolve the Scoop It tenant (match by id, slug, then name prefix).
+    tenant = await db.tenants.find_one(
+        {"$or": [
+            {"id": "scoopit"},
+            {"slug": "scoopit"},
+            {"name": {"$regex": "^scoop", "$options": "i"}},
+        ]},
+        {"_id": 0, "id": 1},
+    )
+    tid = (tenant or {}).get("id") or "scoopit"
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    full_name = (body.name or "").strip() or (body.email or body.phone or "Nexel client")
+
+    note_parts: List[str] = []
+    if body.notes:
+        note_parts.append(str(body.notes).strip())
+    if body.price not in (None, ""):
+        note_parts.append(f"Approved quote price: {body.price}")
+    notes_combined = " · ".join([p for p in note_parts if p])
+
+    customer_id = await ensure_customer_for_lead(
+        customer_id="",
+        name=full_name,
+        email=body.email or "",
+        phone=body.phone or "",
+        street=body.address or "",
+        city=body.city or "",
+        postal=body.postal_code or "",
+        notes=notes_combined,
+        tenant_id=tid,
+        source="nexel",
+        kind="residential",
+    )
+
+    lead_id = str(uuid.uuid4())
+    lead_doc = {
+        "id": lead_id,
+        "created_at": now_iso,
+        "status": "booked",  # Nexel clients arrive with an already-approved quote
+        "tenant_id": tid,
+        "type": "pet_waste",
+        "source": "nexel",
+        "name": full_name,
+        "email": body.email or "",
+        "phone": body.phone or "",
+        "business_name": "",
+        "address": body.address or "",
+        "city": body.city or "",
+        "postal_code": body.postal_code or "",
+        "dogs": body.dogs,
+        "frequency": body.frequency or "",
+        "quoted_price": _parse_price_to_float(body.price),
+        "message": notes_combined,
+        "notes": notes_combined,
+        "referral_slug": "",
+        "referral_name": "",
+        "customer_id": customer_id,
+    }
+    await db.demo_requests.insert_one(lead_doc)
+    lead_doc.pop("_id", None)
+    logger.info(f"Nexel webhook: created lead {lead_id} + customer {customer_id} in tenant '{tid}'")
+    return {"ok": True, "lead_id": lead_id, "customer_id": customer_id, "tenant_id": tid}
 
 
 # Editable Scoop It quote pricing (stored in pricing_config, id="scoopit").

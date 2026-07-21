@@ -292,6 +292,22 @@ class EmailRequest(BaseModel):
     body: str
 
 
+# ---------------------------- Nexel webhook ----------------------------
+class NexelClientIn(BaseModel):
+    """Inbound payload from Nexel — a new client with an already-approved quote.
+    All fields optional except a way to identify the person (name/email/phone)."""
+    name: Optional[str] = ""
+    email: Optional[str] = ""
+    phone: Optional[str] = ""
+    address: Optional[str] = ""
+    city: Optional[str] = ""
+    postal_code: Optional[str] = ""
+    dogs: Optional[int] = None
+    frequency: Optional[str] = ""
+    notes: Optional[str] = ""
+    price: Optional[Any] = None  # accepts number or string like "$140/month"
+
+
 # ---------------------------- Partners ----------------------------
 class PartnerIn(BaseModel):
     slug: str

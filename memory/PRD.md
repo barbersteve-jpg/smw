@@ -321,6 +321,14 @@
 - Backend unchanged: still creates lead + customer + tracked EST-# estimate (per-visit line, since no billing preference sent) — owner sends/adjusts it from the dashboard.
 - Verified via Playwright: form renders without prices/add-ons, submit → done message, lead + estimate created. Test data cleaned.
 
+## 2026-07-21 — Nexel inbound webhook (new approved-client → Lead + Customer)
+- New endpoint `POST /api/webhooks/nexel` (server.py, after demo_request). Nexel POSTs a new client with an approved quote; we create BOTH a Customer (dedupe by email/phone via ensure_customer_for_lead, source="nexel") AND a Lead (demo_requests, tenant=scoopit, type=pet_waste, status="booked", source="nexel") linked by customer_id.
+- Auth: shared secret via `X-Nexel-Secret` header OR `?secret=` query param, compared (constant-time) against env `NEXEL_WEBHOOK_SECRET`. Missing/wrong secret → 401.
+- Payload model `NexelClientIn` (models.py): name, email, phone, address, city, postal_code, dogs, frequency, notes, price (accepts number or string like "$150/month" — parsed to numeric `quoted_price` via `_parse_price_to_float`; raw kept in notes).
+- Env: `NEXEL_WEBHOOK_SECRET` added to backend/.env.
+- Verified on preview via curl: 401 without secret; header & query-param secret both create Lead + Customer in scoopit tenant with correct dogs/frequency/price/address; test data cleaned.
+- DEPLOYMENT NOTE: endpoint lives in code — must be deployed to the deployment that serves scoopit.dog for it to feed the DB the owner reviews (see 2026-07-21 split-deployment infra note). Point Nexel at `https://scoopit.dog/api/webhooks/nexel` (or the consolidated domain).
+
 ## 2026-07-21 — INFRA ISSUE (not a code bug): scoopit.dog & simcoemobilewash.com are on SEPARATE deployments/databases
 - User reported Scoop It webform leads not saving. Investigation (tracing controlled leads through each domain's API):
   - scoopit.dog → Deployment A / Database A (Scoop It quote leads land here: Bob Barker/EST-2492, Steve Barber/EST-2488, etc.)
