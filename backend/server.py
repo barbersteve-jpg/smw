@@ -1794,6 +1794,11 @@ async def send_invoice(iid: str, background: BackgroundTasks, user: dict = Depen
         inv["public_token"] = secrets.token_urlsafe(24)
         await db.invoices.update_one({"id": iid}, {"$set": {"public_token": inv["public_token"]}})
     out = await _dispatch_invoice(inv, background)
+    # Mirror estimates: flip draft/unpaid → sent and stamp sent_at
+    upd = {"sent_at": datetime.now(timezone.utc).isoformat()}
+    if (inv.get("status") or "").lower() in ("draft", "unpaid"):
+        upd["status"] = "sent"
+    await db.invoices.update_one({"id": iid}, {"$set": upd})
     return {"ok": True, **out}
 
 
@@ -2835,7 +2840,7 @@ async def dashboard_overview(user: dict = Depends(get_current_user)):
 
     invoices = await db.invoices.find(_scope(user), {"_id": 0}).to_list(2000)
     revenue_paid = sum(float(i.get("amount", 0)) for i in invoices if i.get("status") == "paid")
-    revenue_outstanding = sum(float(i.get("amount", 0)) for i in invoices if i.get("status") in ("unpaid", "overdue"))
+    revenue_outstanding = sum(float(i.get("amount", 0)) for i in invoices if i.get("status") in ("unpaid", "overdue", "sent"))
 
     # last 6 month revenue
     now = datetime.now(timezone.utc)

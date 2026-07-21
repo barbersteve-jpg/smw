@@ -555,3 +555,10 @@ Applied the user's full code-quality audit (Critical + Important) with regressio
 - HST number **767261811RT0001** saved in pricing_config (via PUT /api/pricing/config, admin-editable) — renders as "GST/HST: 767261811RT0001" in the FROM block on all SMW invoice AND estimate PDFs (verified via pdfminer text extraction).
 - New `_hst_for_doc(doc)` helper in server.py: HST prints ONLY on SMW-tenant documents (never leaks onto Scoop It-branded PDFs). Removed redundant pricing fetches at PDF call sites.
 - Invoice payment success page note changed from "We'll be in touch about scheduling" to just "Thank you!" (InvoiceSuccess.jsx).
+
+## 2026-06 — Invoice creation mirrors the estimate flow
+- New full-page **InvoiceEditor** (`/dashboard/invoices/new`, `/dashboard/invoices/{id}/edit`) mirroring the estimate editor: customer picker (auto-fills email/phone), invoice type (standard/deposit/prepay), due date, status, itemized line items from Items catalog (shared LineItemRow), promo code (shared PromoCodeRow), live subtotal → promo → HST → computed Amount Due (no manual amount entry), notes, Save draft / Save & send, Preview PDF, Send/Resend.
+- Invoices list: modal dialog removed — New invoice + pencil edit navigate to the editor; legacy `?new=1&customer_id` deep-link forwards; CustomerProfile "New invoice" → `/dashboard/invoices/new?customer_id=X`.
+- Legacy amount-only invoices open with a seeded "Service" line equal to the old amount (totals unchanged on save).
+- Backend: new `GET /api/invoices/{iid}`; InvoiceIn gained discount_code/type/value/amount fields (persist + render on PDF); **fixed** POST /invoices/{iid}/send to flip draft/unpaid → sent + set sent_at (mirrors estimates; found by testing agent iter 36); revenue_outstanding metric now includes "sent" invoices.
+- Tested: testing agent iteration 36 (editor math, promo, save, PDF, legacy invoices, estimates regression — all pass) + curl verification of the send-status fix.
