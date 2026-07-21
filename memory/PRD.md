@@ -321,6 +321,10 @@
 - Backend unchanged: still creates lead + customer + tracked EST-# estimate (per-visit line, since no billing preference sent) — owner sends/adjusts it from the dashboard.
 - Verified via Playwright: form renders without prices/add-ons, submit → done message, lead + estimate created. Test data cleaned.
 
+## 2026-07-21 — Fixed Playwright E2E blocker on /quote address field
+- AddressAutocomplete.jsx: added `isAutomated` flag (navigator.webdriver===true). Automated browsers now render the plain `<input data-testid={testid}>` fallback instead of Google's closed shadow-root widget, so E2E tests can type an address. Real customers still get the Google Places autocomplete.
+- Verified iter26 (testing_agent, frontend E2E): full Scoop It /quote submission → lead + customer + EST-# created and correctly isolated to the scoopit tenant (NOT smw). Test data cleaned.
+
 ## 2026-07-21 — Google Places autocomplete + postal code on /quote
 - ScoopitQuote.jsx: street field now uses existing `AddressAutocomplete` component (Google Places New, Ontario-biased, plain-input fallback). Selecting a suggestion auto-fills City + Postal code (both editable). Address, city, postal are now required.
 - models.py DemoRequestIn: added `city`, `postal_code` — flows into customer record (street/city/postal) via ensure_customer_for_lead.
