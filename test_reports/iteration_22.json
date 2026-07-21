@@ -38,7 +38,7 @@
       ]
     },
     "frontend_playwright": {
-      "url": "https://wash-admin-hub-1.preview.emergentagent.com/estimate/0fb0b5f2-6f71-446f-8407-ce690966a609?token=…",
+      "url": "https://multi-brand-dispatch.preview.emergentagent.com/estimate/0fb0b5f2-6f71-446f-8407-ce690966a609?token=…",
       "results": [
         "Header logo img src = 'https://customer-assets.emergentagent.com/job_service-dispatch-50/artifacts/0hi3yrg9_22.png' — matches Scoop It artifact",
         "Brand display name renders 'Scoop It' (NOT 'Simcoe Mobile Wash')",

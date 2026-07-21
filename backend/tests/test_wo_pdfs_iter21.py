@@ -23,7 +23,7 @@ from pypdf import PdfReader
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-API = os.environ.get("REACT_APP_BACKEND_URL", "https://wash-admin-hub-1.preview.emergentagent.com").rstrip("/")
+API = os.environ.get("REACT_APP_BACKEND_URL", "https://multi-brand-dispatch.preview.emergentagent.com").rstrip("/")
 ADMIN_EMAIL = os.environ.get("TEST_ADMIN_EMAIL", "steve@simcoemobilewash.com")
 ADMIN_PASSWORD = os.environ.get("TEST_ADMIN_PASSWORD", "Harman68#")
 
