@@ -30,6 +30,7 @@ import Customers from "@/pages/dashboard/Customers";
 import CustomerProfile from "@/pages/dashboard/CustomerProfile";
 import Jobs from "@/pages/dashboard/Jobs";
 import Invoices from "@/pages/dashboard/Invoices";
+import InvoiceEditor from "@/pages/dashboard/InvoiceEditor";
 import Schedule from "@/pages/dashboard/Schedule";
 import Billing from "@/pages/dashboard/Billing";
 import ScoopitBilling from "@/pages/dashboard/ScoopitBilling";
@@ -89,6 +90,8 @@ function App() {
                 <Route path="customers/:id" element={<CustomerProfile />} />
                 <Route path="jobs" element={<Jobs />} />
                 <Route path="invoices" element={<Invoices />} />
+                <Route path="invoices/new" element={<InvoiceEditor />} />
+                <Route path="invoices/:id/edit" element={<InvoiceEditor />} />
                 <Route path="items" element={<Items />} />
                 <Route path="estimates" element={<EstimatesList />} />
                 <Route path="estimates/new" element={<EstimateEditor />} />

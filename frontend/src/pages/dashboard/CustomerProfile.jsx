@@ -130,7 +130,7 @@ export default function CustomerProfile() {
             <ClipboardList size={13} /> New work order
           </button>
           <button
-            onClick={() => nav(`/dashboard/invoices?new=1&customer_id=${id}`)}
+            onClick={() => nav(`/dashboard/invoices/new?customer_id=${id}`)}
             data-testid="customer-profile-new-invoice"
             className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5"
             title="Create a new invoice for this customer"

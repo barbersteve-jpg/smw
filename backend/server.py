@@ -1428,6 +1428,14 @@ async def list_invoices(user: dict = Depends(get_current_user)):
     return await db.invoices.find(_scope(user), {"_id": 0}).sort("created_at", -1).to_list(1000)
 
 
+@api.get("/invoices/{iid}")
+async def get_invoice(iid: str, user: dict = Depends(get_current_user)):
+    inv = await db.invoices.find_one({"id": iid, **_scope(user)}, {"_id": 0})
+    if not inv:
+        raise HTTPException(status_code=404, detail="Not found")
+    return inv
+
+
 @api.post("/invoices")
 async def create_invoice(body: InvoiceIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     doc = body.model_dump()

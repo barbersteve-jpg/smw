@@ -1,15 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Plus, Trash2, Pencil, Send, ExternalLink, FileDown } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 import ViewActivity from "@/components/ViewActivity";
-
-const EMPTY = { customer_id: "", customer_name: "", customer_email: "", customer_phone: "", job_id: "", amount: 0, status: "unpaid", due_date: "", notes: "" };
 
 const KIND_BADGE = {
   deposit: "bg-firefox-blue/15 text-firefox-blue",
@@ -19,68 +16,22 @@ const KIND_BADGE = {
 
 export default function Invoices() {
   const [items, setItems] = useState([]);
-  const [customers, setCustomers] = useState([]);
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState(EMPTY);
   const nav = useNavigate();
-  // Set when the modal was opened from a customer profile (?new=1&customer_id=X):
-  // after saving, return to that profile instead of staying on the invoice list.
-  const [returnToProfileId, setReturnToProfileId] = useState(null);
 
   const load = async () => {
-    const [i, c] = await Promise.all([api.get("/invoices"), api.get("/customers")]);
-    setItems(i.data); setCustomers(c.data);
+    const { data } = await api.get("/invoices");
+    setItems(data);
   };
   useEffect(() => { load(); }, []);
 
-  // Auto-open the "New invoice" modal with a prefilled customer when we
-  // arrive from a customer profile via ?new=1&customer_id=X.
-  const [searchParams, setSearchParams] = useSearchParams();
+  // Legacy deep-link (?new=1&customer_id=X) → forward to the full-page editor.
+  const [searchParams] = useSearchParams();
   useEffect(() => {
     if (searchParams.get("new") !== "1") return;
-    if (customers.length === 0) return;
-    if (open) return;
     const cid = searchParams.get("customer_id") || "";
-    const c = cid ? customers.find((x) => x.id === cid) : null;
-    setEditing(null);
-    setReturnToProfileId(cid || null);
-    setForm({
-      ...EMPTY,
-      customer_id: c?.id || "",
-      customer_name: c?.name || "",
-      customer_email: c?.email || "",
-      customer_phone: c?.phone || "",
-    });
-    setOpen(true);
-    const next = new URLSearchParams(searchParams);
-    next.delete("new");
-    next.delete("customer_id");
-    setSearchParams(next, { replace: true });
-  }, [customers, searchParams, setSearchParams, open]);
-  const upd = (k) => (e) => setForm((s) => ({ ...s, [k]: e.target.value }));
+    nav(`/dashboard/invoices/new${cid ? `?customer_id=${cid}` : ""}`, { replace: true });
+  }, [searchParams, nav]);
 
-  const save = async (e) => {
-    e.preventDefault();
-    const payload = { ...form, amount: parseFloat(form.amount) || 0 };
-    if (form.customer_id) {
-      const c = customers.find((x) => x.id === form.customer_id);
-      if (c) {
-        payload.customer_name = c.name || "";
-        payload.customer_email = payload.customer_email || c.email || "";
-        payload.customer_phone = payload.customer_phone || c.phone || "";
-      }
-    }
-    try {
-      if (editing) await api.put(`/invoices/${editing.id}`, payload);
-      else await api.post("/invoices", payload);
-      toast.success(editing ? "Invoice updated" : "Invoice created");
-      setOpen(false); setEditing(null); setForm(EMPTY);
-      if (returnToProfileId) { nav(`/dashboard/customers/${returnToProfileId}`); return; }
-      load();
-    } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
-  };
-  const startEdit = (it) => { setEditing(it); setForm({ ...EMPTY, ...it }); setOpen(true); };
   const remove = async (id) => { if (!window.confirm("Delete?")) return; await api.delete(`/invoices/${id}`); toast.success("Deleted"); load(); };
 
   const sendInvoice = async (inv) => {
@@ -109,32 +60,7 @@ export default function Invoices() {
           <span className="label-eyebrow text-firefox-orange">Invoices</span>
           <h1 className="font-display font-black text-3xl text-firefox-deep mt-1">Get paid</h1>
         </div>
-        <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setEditing(null); setForm(EMPTY); setReturnToProfileId(null); } }}>
-          <DialogTrigger asChild>
-            <button data-testid={DASH.newInvoiceBtn} className="btn-primary px-4 py-2.5 rounded-md text-sm inline-flex items-center gap-2"><Plus size={16} /> New invoice</button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader><DialogTitle>{editing ? "Edit invoice" : "New invoice"}</DialogTitle></DialogHeader>
-            <form onSubmit={save} className="space-y-3">
-              <select value={form.customer_id} onChange={upd("customer_id")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
-                <option value="">— Existing customer (optional) —</option>
-                {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-              <input placeholder="Customer name" value={form.customer_name} onChange={upd("customer_name")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input type="email" placeholder="customer@email.com" value={form.customer_email} onChange={upd("customer_email")} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-                <input placeholder="+17055550100" value={form.customer_phone} onChange={upd("customer_phone")} className="px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              </div>
-              <input required type="number" step="0.01" placeholder="Amount ($)" value={form.amount} onChange={upd("amount")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <input type="date" value={form.due_date} onChange={upd("due_date")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <select value={form.status} onChange={upd("status")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white">
-                {["unpaid","paid","overdue"].map(s => <option key={s} value={s}>{s}</option>)}
-              </select>
-              <textarea rows={3} placeholder="Notes" value={form.notes} onChange={upd("notes")} className="w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" />
-              <button data-testid={DASH.saveBtn} className="btn-primary w-full py-2.5 rounded-md font-bold">Save</button>
-            </form>
-          </DialogContent>
-        </Dialog>
+        <button data-testid={DASH.newInvoiceBtn} onClick={() => nav("/dashboard/invoices/new")} className="btn-primary px-4 py-2.5 rounded-md text-sm inline-flex items-center gap-2"><Plus size={16} /> New invoice</button>
       </div>
 
       <BulkDeleteBar
@@ -219,7 +145,7 @@ export default function Invoices() {
                     {i.public_token && (
                       <button data-testid={`invoice-copy-${i.id}`} onClick={() => copyPayLink(i)} title="Copy public pay link" className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><ExternalLink size={14} /></button>
                     )}
-                    <button data-testid={DASH.editBtn(i.id)} onClick={() => startEdit(i)} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
+                    <button data-testid={DASH.editBtn(i.id)} onClick={() => nav(`/dashboard/invoices/${i.id}/edit`)} className="p-2 rounded hover:bg-firefox-blue/10 text-firefox-blue"><Pencil size={14} /></button>
                     <button data-testid={DASH.deleteBtn(i.id)} onClick={() => remove(i.id)} className="p-2 rounded hover:bg-destructive/10 text-destructive"><Trash2 size={14} /></button>
                   </td>
                 </tr>

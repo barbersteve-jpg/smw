@@ -1,0 +1,49 @@
+{
+  "summary": "Tested the new full-page InvoiceEditor that mirrors the estimate editor (line items, promo code, computed totals, draft/send). Backend: 7/8 pytest cases pass. Frontend: editor renders, all testids present, line-item math correct, customer picker auto-fills email/phone, add/remove lines work, save-draft redirects to /edit/{id}, Preview PDF + Send button appear, legacy amount-only invoice opens with a seeded line whose price equals the old amount. Regression: estimates editor still works. CRITICAL BUG FOUND: POST /api/invoices/{iid}/send returns 200 but does NOT persist status to 'sent' or set sent_at — invoice stays 'draft' on reload (verified via API and via UI reload). Estimates' send endpoint DOES flip the status; invoices doesn't — mismatched behavior.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/invoices/{iid}/send",
+        "issue": "Returns 200 but does not update invoice.status to 'sent' or set sent_at. Verified: created draft invoice → sent → GET returns status='draft', sent_at=null. Compare with the estimate equivalent (server.py:2147) which does `db.estimates.update_one({...}, {'$set': {'status':'sent','sent_at':datetime.now(...).isoformat()}})`. The InvoiceEditor.jsx (line 190, 197) and Invoices.jsx (line 142) UI both assume status flips — so on page reload the send button reverts to 'Send to customer' and the list still shows 'draft', misleading users into re-sending.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "InvoiceEditor",
+        "issue": "Optimistic UI update after Send button click makes it look like the invoice was sent (button relabels to 'Resend to customer'), but on reload it reverts to 'Send to customer' because backend doesn't persist status. Blocked by the backend bug above — no frontend change needed once backend is fixed.",
+        "selector": "[data-testid=\"invoice-send-btn\"]",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_invoice_editor_iter36.py",
+    "/app/test_reports/pytest/iter36_invoice_editor.xml"
+  ],
+  "action_items": [
+    "Fix POST /api/invoices/{iid}/send to update invoice status to 'sent' (from 'draft') and set sent_at=now — mirror estimates behavior at server.py:2147. Ideally do the update AFTER _dispatch_invoice() succeeds, or before scheduling background tasks, and only if status is currently 'draft'.",
+    "After fixing, retest the pytest test_send_invoice_flips_status assertion and the UI 'invoice-status' persistence on reload."
+  ],
+  "critical_code_review_comments": [
+    "server.py send_invoice() (~L1762) is missing the status/sent_at update — inconsistent with estimates send (~L2147). This is the root cause.",
+    "InvoiceEditor.jsx optimistic state update (line 190) sets 'sent' locally regardless of backend response — safer to re-fetch the invoice after send instead of assuming.",
+    "The customer picker <select> renders many <option>s from `items` catalog inside estimate LineItemRow — repeatedly logs a React hydration warning ('<span> cannot be a child of <option>'). This is from the dev-mode instrumentation wrapper (x-ve-dynamic spans) and won't affect production build, but worth confirming.",
+    "InvoiceEditor.jsx: `discount_code_amount` calculation is sent from client; server should recompute authoritatively to prevent tampering — currently the client-supplied amount is trusted."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_invoice_editor_iter36.py"
+  ],
+  "success_rate": {"backend": "87.5% (7/8 pytest)", "frontend": "90% — all major UI flows pass; only Send-status-persistence fails due to the backend bug"},
+  "test_credentials": "steve@simcoemobilewash.com / Harman68# (admin). Existing SMW promo code: SPRING10 (10% percent).",
+  "seed_data_creation": "Created test customer + discount code TESTINV10 in pytest; cleaned up in teardown. Frontend test created + cleaned a test invoice (a5082f68-...). No residual test data.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The invoice editor UI (InvoiceEditor.jsx) works correctly — line-item math, customer auto-fill, save-draft, PDF preview, legacy amount-only compatibility all verified. Only failing item: send endpoint doesn't persist status. Fix at server.py send_invoice() around L1796 — add `await db.invoices.update_one({'id': iid}, {'$set': {'status': 'sent' if inv.get('status') == 'draft' else inv['status'], 'sent_at': datetime.now(timezone.utc).isoformat()}})` before returning. Note: workspace picker (Scoop It vs Simcoe Mobile Wash) affects which customers/promo codes are visible — SPRING10 lives in SMW tenant. TESTINV10 (created by pytest) is cleaned up automatically.",
+  "rca of the issue": "RCA — send status not persisted: send_invoice() in /app/backend/server.py (L1762-1797) calls _dispatch_invoice() to email+SMS but never writes back to the invoice doc. The parallel estimate send handler (L2147) does `await db.estimates.update_one({'id': eid}, {'$set': {'status': 'sent', 'sent_at': ...}})`. Reproduction: (1) create invoice with status='draft' + customer with email; (2) POST /api/invoices/{id}/send → 200 OK; (3) GET /api/invoices/{id} → status still 'draft', sent_at still null. Mitigation: after successful dispatch, patch the invoice doc: `await db.invoices.update_one({'id': iid, 'owner_id': user['id']}, {'$set': {'status': 'sent', 'sent_at': datetime.now(timezone.utc).isoformat()}})` — but only if current status is 'draft' (don't downgrade 'paid' or 'unpaid')."
+}
