@@ -113,6 +113,7 @@ from models import (
     EmailRequest,
     PartnerIn,
     ExternalCustomerIn,
+    ExternalApprovedQuoteIn,
 )
 
 
@@ -460,6 +461,102 @@ async def external_create_customer(body: ExternalCustomerIn, request: Request, b
     doc.pop("_id", None)
     schedule_customer_sync(background, db, rec["owner_id"], doc["id"])
     return {"ok": True, "created": True, "customer_id": doc["id"], "customer": doc}
+
+
+@api.post("/external/scoopit/approved-quote")
+async def external_approved_quote(body: ExternalApprovedQuoteIn, request: Request, background: BackgroundTasks):
+    """Nexel webhook: client with an APPROVED quote → Customer + Lead + unscheduled Work Order."""
+    rec = await _require_api_key(request)
+    tid = rec["tenant_id"]
+    d = body.model_dump()
+    name = (d.get("name") or "").strip() \
+        or f"{(d.get('first_name') or '').strip()} {(d.get('last_name') or '').strip()}".strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Provide name or first_name/last_name")
+    price = next((float(v) for v in (d.get("pricing"), d.get("price"), d.get("total"), d.get("monthly_total")) if v is not None), 0.0)
+    freq = (d.get("frequency") or "").strip().lower()
+    dogs = d.get("dogs")
+    now = datetime.now(timezone.utc).isoformat()
+
+    # 1) Customer (deduped on email/phone)
+    customer_id = await ensure_customer_for_lead(
+        customer_id="", name=name,
+        email=d.get("email") or "", phone=d.get("phone") or "",
+        street=d.get("address") or "", city=d.get("city") or "",
+        postal=d.get("postal_code") or "",
+        notes=d.get("notes") or "",
+        tenant_id=tid, source="nexel", kind="residential",
+    )
+
+    # 2) Lead in the pipeline — already approved, no GHL echo (it came FROM Nexel)
+    lead = {
+        "id": str(uuid.uuid4()),
+        "tenant_id": tid,
+        "type": "pet_waste" if (dogs or freq) else "general",
+        "status": "approved",
+        "source": "nexel",
+        "name": name,
+        "email": d.get("email") or "",
+        "phone": d.get("phone") or "",
+        "address": d.get("address") or "",
+        "city": d.get("city") or "",
+        "dogs": dogs,
+        "frequency": freq,
+        "message": d.get("notes") or "",
+        "total": price,
+        "customer_id": customer_id,
+        "created_at": now,
+    }
+    await db.demo_requests.insert_one(dict(lead))
+
+    # 3) Unscheduled Work Order attached to the customer & lead
+    freq_label = {"weekly": "Weekly", "biweekly": "Bi-weekly", "onetime": "One-time"}.get(freq, freq.title() if freq else "")
+    desc_bits = [b for b in [f"{dogs} dog{'s' if dogs and int(dogs) != 1 else ''}" if dogs else "", freq_label] if b]
+    job = {
+        "id": str(uuid.uuid4()),
+        "owner_id": rec["owner_id"],
+        "tenant_id": tid,
+        "lead_id": lead["id"],
+        "customer_id": customer_id,
+        "customer_name": name,
+        "customer_email": d.get("email") or "",
+        "customer_phone": d.get("phone") or "",
+        "title": ("Dog waste removal" if tid == "scoopit" else "Service") + (f" — {freq_label}" if freq_label else ""),
+        "description": d.get("notes") or "",
+        "address": ", ".join(x for x in [d.get("address") or "", d.get("city") or ""] if x),
+        "price": round(price, 2),
+        "subtotal": round(price, 2),
+        "tax": 0.0,
+        "discount": 0.0,
+        "discount_label": "",
+        "line_items": [{
+            "name": "Dog waste removal" if tid == "scoopit" else "Service",
+            "description": " · ".join(desc_bits),
+            "qty": 1.0,
+            "price": round(price, 2),
+            "line_total": round(price, 2),
+        }],
+        "staff_ids": [],
+        "scheduled_at": None,
+        "status": "unscheduled",
+        "recurrence": freq if freq in ("weekly", "biweekly") else "none",
+        "recurrence_until": None,
+        "parent_job_id": None,
+        "source": "nexel",
+        "created_at": now,
+    }
+    job["work_order_no"] = await _next_work_order_no(tid)
+    await db.jobs.insert_one(job)
+
+    schedule_customer_sync(background, db, rec["owner_id"], customer_id)
+    return {
+        "ok": True,
+        "customer_id": customer_id,
+        "lead_id": lead["id"],
+        "job_id": job["id"],
+        "work_order_no": job["work_order_no"],
+        "status": "unscheduled",
+    }
 
 
 

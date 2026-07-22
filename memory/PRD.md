@@ -562,3 +562,10 @@ Applied the user's full code-quality audit (Critical + Important) with regressio
 - Legacy amount-only invoices open with a seeded "Service" line equal to the old amount (totals unchanged on save).
 - Backend: new `GET /api/invoices/{iid}`; InvoiceIn gained discount_code/type/value/amount fields (persist + render on PDF); **fixed** POST /invoices/{iid}/send to flip draft/unpaid → sent + set sent_at (mirrors estimates; found by testing agent iter 36); revenue_outstanding metric now includes "sent" invoices.
 - Tested: testing agent iteration 36 (editor math, promo, save, PDF, legacy invoices, estimates regression — all pass) + curl verification of the send-status fix.
+
+## 2026-06 — Nexel inbound webhook: approved quote → unscheduled Work Order
+- New endpoint `POST /api/external/scoopit/approved-quote` (X-API-Key auth, same per-tenant keys from Settings → API Access — Nexel must use the **Scoop It** workspace key).
+- Payload: name (or first_name/last_name), email, phone, address, city, postal_code, dogs, frequency (weekly/biweekly/onetime), notes, pricing (aliases accepted: price/total/monthly_total).
+- Creates, in one call: (1) deduped **Customer** (source=nexel), (2) **Lead** in demo_requests (type pet_waste, status=approved, source=nexel — NOT echoed back to GHL to avoid loops), (3) **unscheduled Work Order** with WO number, line item ("Dog waste removal — X dogs · frequency"), price, recurrence mapped from frequency. WO shows in Jobs list with "unscheduled" pill; setting a date flips it to scheduled (existing PUT /jobs behavior).
+- Returns {customer_id, lead_id, job_id, work_order_no, status:"unscheduled"}.
+- Tests: tests/test_nexel_approved_quote.py 3/3 pass (auth required, records created + visible under scoopit tenant via X-Tenant-Id header, 400 on missing name). Note: admin API reads are tenant-scoped via X-Tenant-Id header.

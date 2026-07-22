@@ -55,6 +55,27 @@ class CustomerIn(BaseModel):
     service_addresses: List[Address] = []
 
 
+class ExternalApprovedQuoteIn(BaseModel):
+    """Nexel → app webhook: a client whose quote was approved in Nexel.
+    Creates Customer + Lead + an unscheduled Work Order."""
+    name: Optional[str] = ""
+    first_name: Optional[str] = ""
+    last_name: Optional[str] = ""
+    email: Optional[str] = ""
+    phone: Optional[str] = ""
+    address: Optional[str] = ""
+    city: Optional[str] = ""
+    postal_code: Optional[str] = ""
+    dogs: Optional[int] = None
+    frequency: Optional[str] = ""
+    notes: Optional[str] = ""
+    pricing: Optional[float] = None
+    price: Optional[float] = None
+    total: Optional[float] = None
+    monthly_total: Optional[float] = None
+    source: Optional[str] = "nexel"
+
+
 class ExternalCustomerIn(BaseModel):
     """Payload for the API-key-secured external customer creation endpoint.
     Same shape as CustomerIn but `name` is optional — callers may send
