@@ -474,6 +474,8 @@ async def external_approved_quote(body: ExternalApprovedQuoteIn, request: Reques
     if not name:
         raise HTTPException(status_code=400, detail="Provide name or first_name/last_name")
     price = next((float(v) for v in (d.get("pricing"), d.get("price"), d.get("total"), d.get("monthly_total")) if v is not None), 0.0)
+    notes = next((v.strip() for v in (d.get("notes"), d.get("note"), d.get("message")) if (v or "").strip()), "")
+    d["notes"] = notes
     freq = (d.get("frequency") or "").strip().lower()
     dogs = d.get("dogs")
     now = datetime.now(timezone.utc).isoformat()

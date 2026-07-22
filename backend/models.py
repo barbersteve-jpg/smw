@@ -69,6 +69,8 @@ class ExternalApprovedQuoteIn(BaseModel):
     dogs: Optional[int] = None
     frequency: Optional[str] = ""
     notes: Optional[str] = ""
+    note: Optional[str] = ""
+    message: Optional[str] = ""
     pricing: Optional[float] = None
     price: Optional[float] = None
     total: Optional[float] = None
