@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent, Handshake, PhoneCall, CalendarPlus, X, AlertTriangle } from "lucide-react";
+import { Trash2, Mail, Phone, Building2, CheckCircle2, FileDown, DollarSign, Percent, Handshake, PhoneCall, CalendarPlus, X, AlertTriangle, XCircle, CircleDashed } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate, Link } from "react-router-dom";
 import {
@@ -30,6 +30,54 @@ const STATUS_TONE = {
   booked: "bg-emerald-500/15 text-emerald-700",
   lost: "bg-firefox-deep/10 text-firefox-deep/55",
 };
+
+/* -----------------------------------------------------------
+ * Nexel (GoHighLevel) delivery badge — inline diagnostic so the
+ * admin can see at a glance whether each Scoop It lead reached
+ * the client's CRM. Green = 2xx, red = failure, grey = still
+ * waiting (background task hasn't finished yet or a legacy row
+ * from before the mirror was wired up).
+ * ----------------------------------------------------------- */
+function NexelBadge({ lead }) {
+  const shouldForward = lead.tenant_id === "scoopit" && lead.source !== "nexel";
+  const hasResult = Object.prototype.hasOwnProperty.call(lead, "ghl_forwarded");
+  if (!shouldForward && !hasResult) return null;
+
+  const base = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border";
+
+  if (lead.ghl_forwarded === true) {
+    return (
+      <span
+        title={`Delivered to Nexel (HTTP ${lead.ghl_status_code || 200})`}
+        data-testid={`lead-nexel-badge-${lead.id}`}
+        className={`${base} bg-emerald-500/15 text-emerald-700 border-emerald-200`}
+      >
+        <CheckCircle2 size={10} /> Nexel ✓
+      </span>
+    );
+  }
+  if (lead.ghl_forwarded === false) {
+    const reason = lead.ghl_error || (lead.ghl_status_code ? `HTTP ${lead.ghl_status_code}` : "no response");
+    return (
+      <span
+        title={`Nexel delivery failed: ${reason}`}
+        data-testid={`lead-nexel-badge-${lead.id}`}
+        className={`${base} bg-red-500/15 text-red-700 border-red-200`}
+      >
+        <XCircle size={10} /> Nexel ✗
+      </span>
+    );
+  }
+  return (
+    <span
+      title="Waiting on Nexel delivery response…"
+      data-testid={`lead-nexel-badge-${lead.id}`}
+      className={`${base} bg-slate-100 text-slate-600 border-slate-200`}
+    >
+      <CircleDashed size={10} /> Nexel …
+    </span>
+  );
+}
 
 export default function Leads() {
   const [items, setItems] = useState([]);
@@ -188,11 +236,14 @@ export default function Leads() {
                       <div className="font-display font-bold text-lg text-firefox-deep">{l.name}</div>
                     )}
                     <div className="text-xs text-firefox-deep/55">{new Date(l.created_at).toLocaleString()}</div>
-                    {l.source === "phone_call" && (
-                      <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-firefox-orange text-white" data-testid={`lead-phone-call-${l.id}`}>
-                        <PhoneCall size={10} /> Admin · Phone call{l.created_by_name ? ` · ${l.created_by_name.split(" ")[0]}` : ""}
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      {l.source === "phone_call" && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-firefox-orange text-white" data-testid={`lead-phone-call-${l.id}`}>
+                          <PhoneCall size={10} /> Admin · Phone call{l.created_by_name ? ` · ${l.created_by_name.split(" ")[0]}` : ""}
+                        </span>
+                      )}
+                      <NexelBadge lead={l} />
+                    </div>
                   </div>
                 </div>
                 <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_TONE[l.status || "new"] || STATUS_TONE.new}`}>{STATUS_LABEL[l.status || "new"] || (l.status || "new").toUpperCase()}</span>
