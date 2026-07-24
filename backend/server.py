@@ -3448,6 +3448,36 @@ def _sms_safe_for_lead(lead: dict, message: str) -> None:
     if not result.get("ok"):
         logging.info("SMS skipped/queued for %s: %s", phone, result.get("reason"))
 
+
+def _notify_owner_new_lead(lead: dict) -> None:
+    """Text the owner as soon as a new lead lands on a public form. Configurable
+    via OWNER_ALERT_SMS env var (E.164, e.g. +17053335615). Silent no-op if unset
+    or if Twilio isn't configured — never blocks the request path."""
+    owner_phone = (os.environ.get("OWNER_ALERT_SMS") or "").strip()
+    if not owner_phone:
+        return
+    brand = "Scoop It" if (lead or {}).get("tenant_id") == "scoopit" else "Simcoe Mobile Wash"
+    name = (lead.get("name") or "").strip() or "Unnamed"
+    phone = (lead.get("phone") or "").strip() or "no phone"
+    email = (lead.get("email") or "").strip()
+    addr = (lead.get("address") or "").strip()
+    total = lead.get("total") or lead.get("monthly_total") or lead.get("per_visit_price")
+    parts = [f"{brand}: NEW LEAD — {name}", phone]
+    if email:
+        parts.append(email)
+    if addr:
+        parts.append(addr)
+    if total:
+        try:
+            parts.append(f"${float(total):.2f}")
+        except Exception:
+            pass
+    # Twilio SMS body limit is ~1600 chars but keep it phone-friendly.
+    body = " · ".join(parts)[:320]
+    result = send_sms_safe(owner_phone, body)
+    if not result.get("ok"):
+        logging.info("Owner SMS skipped/queued for %s: %s", owner_phone, result.get("reason"))
+
 def _customer_quote_html(first_name: str, lead_id: str, approve_token: str, line_items: list, subtotal: float, tax: float, total: float, bundle_label: Optional[str], discount: float, currency: str = "CAD", discount_label: Optional[str] = None) -> str:
     frontend = os.environ.get("FRONTEND_URL", "")
     approve_url = f"{frontend.rstrip('/')}/quote/approve/{lead_id}?token={approve_token}"
@@ -3587,6 +3617,7 @@ async def lead_start(req: LeadStartIn, background: BackgroundTasks):
         f"New lead started (contact only) — {lead_doc['name']}",
         _quote_html("Contact-first lead", fields, [], 0),
     )
+    background.add_task(_notify_owner_new_lead, dict(lead_doc))
     return {"ok": True, "lead_id": lead_doc["id"]}
 
 
@@ -3806,6 +3837,9 @@ async def submit_residential_quote(req: ResidentialQuoteIn, background: Backgrou
     )
     background.add_task(_sms_safe_for_lead, lead_doc, sms_body)
 
+    # Owner alert — text the business owner about every new residential quote
+    background.add_task(_notify_owner_new_lead, dict({**lead_doc, "total": total}))
+
     # Auto-create a Draft Estimate so the office can polish & re-issue from the new flow
     await _auto_create_estimate_from_quote_lead(
         lead_doc, line_items, tax_rate=float(pricing.get("tax_rate") or 0.13), job_name="Residential wash quote"
@@ -3943,6 +3977,9 @@ async def submit_commercial_quote(req: CommercialQuoteIn, background: Background
             lead_doc,
             f"Simcoe Mobile Wash: Hi {req.first_name}, we received your quote request for {req.company_name}. We'll be in touch within 24h with your estimate.",
         )
+
+    # Owner alert — text the business owner about every new commercial lead
+    background.add_task(_notify_owner_new_lead, dict(lead_doc))
 
     return {"ok": True, "id": lead_doc["id"]}
 
@@ -4149,6 +4186,8 @@ async def demo_request(body: DemoRequestIn, background: BackgroundTasks):
     # Mirror Scoop It website form submissions to GoHighLevel (fire-and-forget)
     if tid == "scoopit":
         background.add_task(_forward_scoopit_lead_to_ghl, dict(doc))
+    # Owner alert — text the business owner about every new lead
+    background.add_task(_notify_owner_new_lead, dict(doc))
     return {"ok": True, "id": doc["id"]}
 
 # ---------------------------- Admin: Leads ----------------------------
