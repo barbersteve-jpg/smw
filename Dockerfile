@@ -6,25 +6,10 @@ RUN npm ci --legacy-peer-deps
 COPY frontend/ ./
 RUN npm run build
 
-# ---- Stage 2: runtime (FastAPI + MongoDB + static frontend) ----
+# ---- Stage 2: runtime (FastAPI serving the built frontend) ----
+# Slim image: no embedded MongoDB. Set MONGO_URL (e.g. MongoDB Atlas free tier)
+# and DB_NAME as environment variables on the hosting platform.
 FROM python:3.11-slim
-
-RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates libssl3 libcurl4 \
- && apt-get clean && rm -rf /var/lib/apt/lists/*
-
-# Install MongoDB server from the official tarball, matching the build arch
-# (x86_64 -> debian12 build, arm64 -> ubuntu2204 build; both run on bookworm).
-ARG TARGETARCH
-RUN case "$TARGETARCH" in \
-      arm64) MONGO_TGZ="https://fastdl.mongodb.org/linux/mongodb-linux-aarch64-ubuntu2204-8.0.12.tgz" ;; \
-      *)     MONGO_TGZ="https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-debian12-8.0.12.tgz" ;; \
-    esac \
- && curl -fsSL "$MONGO_TGZ" -o /tmp/mongodb.tgz \
- && tar xzf /tmp/mongodb.tgz -C /opt \
- && mv /opt/mongodb-linux-* /opt/mongodb \
- && rm /tmp/mongodb.tgz
-ENV PATH="/opt/mongodb/bin:${PATH}"
 
 WORKDIR /app
 

@@ -2279,6 +2279,9 @@ async def send_sms(req: SmsRequest, _user: dict = Depends(get_current_user)):
         return {"ok": False, "queued": True, "message": "Twilio not configured. Add TWILIO_* env vars to enable."}
     try:
         from twilio.rest import Client as TwilioClient
+    except ImportError:
+        return {"ok": False, "queued": True, "message": "Twilio SDK not installed in this deployment"}
+    try:
         tc = TwilioClient(sid, token)
         msg = tc.messages.create(body=req.message, from_=from_num, to=req.to)
         return {"ok": True, "sid": msg.sid}

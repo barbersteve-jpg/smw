@@ -50,6 +50,9 @@ def send_sms_safe(to: str, message: str) -> dict:
         return {"ok": False, "queued": True, "reason": "Invalid destination number"}
     try:
         from twilio.rest import Client as TwilioClient
+    except ImportError:
+        return {"ok": False, "queued": True, "reason": "Twilio SDK not installed in this deployment"}
+    try:
         tc = TwilioClient(sid, token)
         msg = tc.messages.create(body=message, from_=from_num, to=to_e164)
         return {"ok": True, "sid": msg.sid, "to": to_e164}
