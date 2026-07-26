@@ -3638,3 +3638,27 @@ async def _send_invoice_payment_reminder(invoice: dict, *, stage_days: int) -> N
             await asyncio.get_running_loop().run_in_executor(None, send_sms_safe, invoice["customer_phone"], msg)
         except Exception as e:
             logging.warning(f"Reminder SMS send failed: {e}")
+
+
+# ---------------------------- Serve frontend build (SPA) ----------------------------
+# In the all-in-one deployment the FastAPI process also serves the React build.
+# API routes are registered above under /api, so this catch-all mount only sees
+# non-API paths. Unknown deep links fall back to index.html for client routing.
+FRONTEND_BUILD_DIR = Path(os.environ.get("FRONTEND_BUILD_DIR", str(ROOT_DIR.parent / "frontend" / "build")))
+if FRONTEND_BUILD_DIR.is_dir():
+    from fastapi.staticfiles import StaticFiles
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    class SPAStaticFiles(StaticFiles):
+        async def get_response(self, path: str, scope):
+            try:
+                return await super().get_response(path, scope)
+            except StarletteHTTPException as exc:
+                if exc.status_code == 404 and not path.startswith("api/") and path != "api":
+                    return await super().get_response("index.html", scope)
+                raise
+
+    app.mount("/", SPAStaticFiles(directory=str(FRONTEND_BUILD_DIR), html=True), name="frontend")
+    logging.info(f"Serving frontend build from {FRONTEND_BUILD_DIR}")
+else:
+    logging.warning(f"Frontend build dir not found at {FRONTEND_BUILD_DIR}; API-only mode")
