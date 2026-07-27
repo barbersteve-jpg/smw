@@ -9,7 +9,8 @@ RUN npm run build
 # ---- Stage 2: runtime (FastAPI serving the built frontend) ----
 # Slim image: no embedded MongoDB. Set MONGO_URL (e.g. MongoDB Atlas free tier)
 # and DB_NAME as environment variables on the hosting platform.
-FROM python:3.11-slim
+# Python 3.12 matches the pinned backend dependency versions.
+FROM python:3.12-slim
 
 WORKDIR /app
 
