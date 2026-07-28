@@ -1,6 +1,9 @@
 #!/bin/bash
 set -e
 
+echo "[entrypoint] PORT=${PORT:-8000} DB_NAME=${DB_NAME:-smw}"
+echo "[entrypoint] MONGO_URL set: $([ -n "$MONGO_URL" ] && echo yes || echo NO)"
+
 # Required env (set on the hosting platform):
 #   MONGO_URL   - e.g. mongodb+srv://user:pass@cluster0.xxxxx.mongodb.net
 # Optional:
@@ -18,4 +21,5 @@ if [ -z "$MONGO_URL" ]; then
 fi
 
 cd /app/backend
+echo "[entrypoint] starting uvicorn..."
 exec uvicorn server:app --host 0.0.0.0 --port "${PORT:-8000}"
