@@ -1,10 +1,13 @@
 # ---- Stage 1: build the React frontend ----
 FROM node:20-slim AS frontend-build
 WORKDIR /build/frontend
+# Force devDependencies to install even if the platform injects NODE_ENV=production
+# (craco/react-scripts live in devDependencies and the build needs them).
+ENV NODE_ENV=development
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --legacy-peer-deps
+RUN npm ci --legacy-peer-deps --include=dev
 COPY frontend/ ./
-RUN npm run build
+RUN NODE_ENV=production npm run build
 
 # ---- Stage 2: runtime (FastAPI serving the built frontend) ----
 # Slim image: no embedded MongoDB. Set MONGO_URL (e.g. MongoDB Atlas free tier)
@@ -18,14 +21,4 @@ WORKDIR /app
 COPY backend/requirements.txt backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 
-# App code + built frontend
-COPY backend/ backend/
-COPY --from=frontend-build /build/frontend/build frontend/build
-
-COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
-
-ENV PORT=8000
-EXPOSE 8000
-
-CMD ["/entrypoint.sh"]
+# App code +
