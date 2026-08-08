@@ -94,8 +94,17 @@ async def _ms_graph_token() -> Optional[str]:
 
 
 async def _send_owner_email(subject: str, html_body: str) -> Dict[str, Any]:
-    """Best-effort owner notification. Returns status; never raises."""
-    owner = os.environ.get("MS_FROM_ADDRESS") or os.environ.get("ADMIN_EMAIL", "")
+    """Best-effort owner notification. Returns status; never raises.
+
+    Recipient priority: OWNER_EMAIL > ADMIN_EMAIL > MS_FROM_ADDRESS. This lets
+    ops route notifications to a specific inbox (e.g. steve@simcoemobilewash.com)
+    without changing the send-from mailbox.
+    """
+    owner = (
+        os.environ.get("OWNER_EMAIL")
+        or os.environ.get("ADMIN_EMAIL")
+        or os.environ.get("MS_FROM_ADDRESS", "")
+    )
     token = await _ms_graph_token()
     if not (owner and token and os.environ.get("MS_FROM_ADDRESS")):
         return {"ok": False, "queued": True, "reason": "MS Graph not configured"}

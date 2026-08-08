@@ -4188,6 +4188,25 @@ async def demo_request(body: DemoRequestIn, background: BackgroundTasks):
         background.add_task(_forward_scoopit_lead_to_ghl, dict(doc))
     # Owner alert — text the business owner about every new lead
     background.add_task(_notify_owner_new_lead, dict(doc))
+    # Owner email — plain-language summary of the lead so Steve gets it in his inbox
+    brand_name = "Scoop It" if tid == "scoopit" else "Simcoe Mobile Wash"
+    email_rows = [
+        ("Name", doc.get("name") or ""),
+        ("Phone", doc.get("phone") or ""),
+        ("Email", doc.get("email") or ""),
+        ("Address", doc.get("address") or ""),
+        ("Message", (doc.get("message") or "").replace("\n", "<br>")),
+    ]
+    email_html = "<h2 style='margin:0 0 12px'>New " + brand_name + " lead</h2><table cellpadding='6' style='border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px'>"
+    for label, val in email_rows:
+        if val:
+            email_html += f"<tr><td style='color:#666'><b>{label}</b></td><td>{val}</td></tr>"
+    email_html += "</table>"
+    background.add_task(
+        _send_owner_email,
+        f"New {brand_name} lead — {doc.get('name') or 'Unnamed'}",
+        email_html,
+    )
     return {"ok": True, "id": doc["id"]}
 
 # ---------------------------- Admin: Leads ----------------------------
