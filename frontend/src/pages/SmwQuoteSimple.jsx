@@ -30,8 +30,8 @@ export default function SmwQuoteSimple() {
   useEffect(() => { trackEvent("quote_started", { kind: "smw_simple" }); }, []);
 
   const submit = async () => {
-    if (!name.trim() || !phone.trim() || !address.trim() || !service.trim()) {
-      toast.error("Please fill in name, phone, address, and what you need.");
+    if (!name.trim() || !phone.trim() || !email.trim() || !address.trim() || !service.trim()) {
+      toast.error("Please fill in name, email, phone, address, and what you need.");
       return;
     }
     setSubmitting(true);
@@ -126,7 +126,7 @@ export default function SmwQuoteSimple() {
 
           <div>
             <label className="font-bold text-firefox-deep text-sm block mb-1.5">
-              Email <span className="font-normal text-firefox-deep/50">(optional)</span>
+              Email *
             </label>
             <input
               value={email}
