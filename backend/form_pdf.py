@@ -205,11 +205,28 @@ def build_form_submission_pdf(
 
     # Sections
     for sec in sections or []:
-        section_flows = [Paragraph(sec.get("title", ""), section_h)]
+        # Filter out empty "option" fields so the report shows ONLY what was checked:
+        #   - checkbox fields where nothing was ticked
+        #   - toggle_grid fields with no selected options
+        # Other field types (text, textarea, date) still render even when blank
+        # so the report preserves the shape of the form.
+        rendered_fields = []
         for fld in sec.get("fields", []) or []:
-            label = fld.get("label", "")
             val = data.get(fld.get("id"))
             ftype = fld.get("type")
+            if ftype == "checkbox" and not val:
+                continue
+            if ftype == "toggle_grid" and not (isinstance(val, list) and val):
+                continue
+            rendered_fields.append((fld, val, ftype))
+
+        if not rendered_fields:
+            # Every field in this section was an unticked option → skip the header too
+            continue
+
+        section_flows = [Paragraph(sec.get("title", ""), section_h)]
+        for fld, val, ftype in rendered_fields:
+            label = fld.get("label", "")
             if ftype == "toggle_grid":
                 section_flows.append(_toggle_grid_row(label, val, value_st, pill_st, sub_st))
             else:
