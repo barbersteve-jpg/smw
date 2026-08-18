@@ -285,6 +285,8 @@ class DemoRequestIn(BaseModel):
     address: Optional[str] = ""
     billing_preference: Optional[str] = ""  # "per_visit" | "monthly"
     analytics_session_id: Optional[str] = ""
+    # Photo attachments — up to 3 image ids returned by /public/quote-photo
+    photo_ids: Optional[List[str]] = None
 
 
 class LeadStartIn(BaseModel):

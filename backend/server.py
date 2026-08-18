@@ -14,7 +14,7 @@ from datetime import datetime, timezone, timedelta, date
 import asyncio
 from typing import List, Optional, Dict, Any
 
-from fastapi import FastAPI, APIRouter, Request, Response, HTTPException, Depends, BackgroundTasks, UploadFile, File
+from fastapi import FastAPI, APIRouter, Request, Response, HTTPException, Depends, BackgroundTasks, UploadFile, File, Form
 from fastapi.responses import JSONResponse, Response as FastAPIResponse
 from starlette.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, EmailStr
@@ -4129,6 +4129,76 @@ async def _forward_scoopit_lead_to_ghl(doc: dict) -> None:
         logging.getLogger(__name__).warning("GHL forward failed lead=%s err=%s", doc.get("id"), e)
 
 
+@api.post("/public/quote-photo")
+async def upload_quote_photo(
+    file: UploadFile = File(...),
+    tenant_slug: str = Form("smw"),
+):
+    """Public endpoint — accepts up to ~8 MB image uploads from the quote form.
+
+    Stores the bytes in Emergent Object Storage and returns a `photo_id` + a
+    proxy URL that the frontend echoes back inside the demo-request payload.
+    Photos live under a per-tenant path so scoopit + smw stay isolated.
+    """
+    ct = (file.content_type or "").lower()
+    if not ct.startswith("image/"):
+        raise HTTPException(status_code=415, detail="Only image uploads are allowed.")
+    raw = await file.read()
+    if len(raw) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Image too large (max 8 MB).")
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty file.")
+
+    ext = (file.filename or "img.jpg").rsplit(".", 1)[-1].lower()
+    if ext not in {"jpg", "jpeg", "png", "webp", "heic", "heif", "gif"}:
+        ext = "jpg"
+    tid = (tenant_slug or "smw").strip().lower() or "smw"
+    photo_id = str(uuid.uuid4())
+    path = f"smw-dispatch/quote-photos/{tid}/{photo_id}.{ext}"
+
+    try:
+        import storage as _storage
+        result = _storage.put_object(path, raw, ct or "image/jpeg")
+    except Exception as e:
+        logging.exception("Quote photo upload failed")
+        raise HTTPException(status_code=502, detail=f"Storage upload failed: {e}")
+
+    doc = {
+        "id": photo_id,
+        "storage_path": result.get("path") or path,
+        "content_type": ct or "image/jpeg",
+        "size": len(raw),
+        "original_filename": (file.filename or f"{photo_id}.{ext}")[:200],
+        "tenant_id": tid,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "is_deleted": False,
+    }
+    await db.quote_photos.insert_one(doc)
+    doc.pop("_id", None)
+    return {"ok": True, "photo_id": photo_id, "url": f"/api/public/quote-photo/{photo_id}"}
+
+
+@api.get("/public/quote-photo/{photo_id}")
+async def get_quote_photo(photo_id: str):
+    """Serve a quote photo by id. Photos referenced from customer submissions
+    are meant to be shared with the admin via email + Leads dashboard, so this
+    endpoint is intentionally public (id acts as an unguessable UUID token)."""
+    doc = await db.quote_photos.find_one({"id": photo_id, "is_deleted": False}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        import storage as _storage
+        content, ct = _storage.get_object(doc["storage_path"])
+    except Exception as e:
+        logging.exception("Quote photo fetch failed")
+        raise HTTPException(status_code=502, detail=f"Storage read failed: {e}")
+    return Response(
+        content=content,
+        media_type=doc.get("content_type") or ct,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @api.post("/public/demo-request")
 async def demo_request(body: DemoRequestIn, background: BackgroundTasks):
     doc = body.model_dump()
@@ -4183,6 +4253,11 @@ async def demo_request(body: DemoRequestIn, background: BackgroundTasks):
 
     await db.demo_requests.insert_one(doc)
     doc.pop("_id", None)
+    # Cap uploaded photo references at 3 and enrich the doc for the Leads UI.
+    photo_ids = [str(p) for p in (doc.get("photo_ids") or []) if p][:3]
+    if photo_ids:
+        await db.demo_requests.update_one({"id": doc["id"]}, {"$set": {"photo_ids": photo_ids}})
+        doc["photo_ids"] = photo_ids
     # Mirror Scoop It website form submissions to GoHighLevel (fire-and-forget)
     if tid == "scoopit":
         background.add_task(_forward_scoopit_lead_to_ghl, dict(doc))
@@ -4202,6 +4277,17 @@ async def demo_request(body: DemoRequestIn, background: BackgroundTasks):
         if val:
             email_html += f"<tr><td style='color:#666'><b>{label}</b></td><td>{val}</td></tr>"
     email_html += "</table>"
+    # Photo attachments — show inline thumbnails linking to the full-size proxy URL
+    if photo_ids:
+        pub_base = (os.environ.get("PUBLIC_APP_URL") or "").rstrip("/")
+        email_html += "<h3 style='margin:20px 0 8px;font-family:Arial,sans-serif;font-size:14px'>Photos from customer</h3>"
+        for pid in photo_ids:
+            url = f"{pub_base}/api/public/quote-photo/{pid}" if pub_base else f"/api/public/quote-photo/{pid}"
+            email_html += (
+                f"<a href='{url}' target='_blank' style='display:inline-block;margin:4px'>"
+                f"<img src='{url}' alt='customer photo' style='width:220px;height:auto;border:1px solid #ddd;border-radius:6px'/>"
+                f"</a>"
+            )
     background.add_task(
         _send_owner_email,
         f"New {brand_name} lead — {doc.get('name') or 'Unnamed'}",
@@ -4330,6 +4416,14 @@ async def startup():
     await db.jobs.create_index([("owner_id", 1)])
     await db.quotes.create_index([("owner_id", 1)])
     await db.invoices.create_index([("owner_id", 1)])
+    await db.quote_photos.create_index([("id", 1)], name="quote_photo_id")
+
+    # Warm the object-storage session so the first quote-photo upload is snappy
+    try:
+        import storage as _storage
+        _storage.init_storage()
+    except Exception as e:
+        logging.warning(f"Object storage init failed (uploads will retry lazily): {e}")
 
     # Hydrate HST cache so email signatures include the right number
     try:

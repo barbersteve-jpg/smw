@@ -3,11 +3,13 @@ import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
-import { CheckCircle2, Droplets, ArrowLeft } from "lucide-react";
+import { CheckCircle2, Droplets, ArrowLeft, Camera, X, Loader2 } from "lucide-react";
 import { SITES } from "@/lib/site";
 import { getAnalyticsSessionId, trackEvent } from "@/lib/analytics";
 
 const SITE = SITES.smw;
+const MAX_PHOTOS = 3;
+const MAX_MB = 8;
 
 /**
  * Simplified Simcoe Mobile Wash lead-capture page.
@@ -26,8 +28,53 @@ export default function SmwQuoteSimple() {
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  // Uploaded photos: [{ id, url, preview }]. `url` is the API path for the admin
+  // email; `preview` is a browser blob for instant thumbnail before upload finishes.
+  const [photos, setPhotos] = useState([]);
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => { trackEvent("quote_started", { kind: "smw_simple" }); }, []);
+
+  const handleFiles = async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => f.type.startsWith("image/"));
+    if (!files.length) return;
+    const slotsLeft = MAX_PHOTOS - photos.length;
+    if (slotsLeft <= 0) {
+      toast.error(`You can attach up to ${MAX_PHOTOS} photos.`);
+      return;
+    }
+    const chosen = files.slice(0, slotsLeft);
+    setUploading(true);
+    try {
+      for (const file of chosen) {
+        if (file.size > MAX_MB * 1024 * 1024) {
+          toast.error(`${file.name}: image is over ${MAX_MB} MB.`);
+          continue;
+        }
+        const preview = URL.createObjectURL(file);
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("tenant_slug", "smw");
+        try {
+          const { data } = await api.post("/public/quote-photo", fd, { headers: { "Content-Type": "multipart/form-data" } });
+          setPhotos((prev) => [...prev, { id: data.photo_id, url: data.url, preview }]);
+        } catch (e) {
+          URL.revokeObjectURL(preview);
+          toast.error(formatApiError(e.response?.data?.detail) || `Upload failed for ${file.name}`);
+        }
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removePhoto = (id) => {
+    setPhotos((prev) => {
+      const p = prev.find((x) => x.id === id);
+      if (p?.preview) URL.revokeObjectURL(p.preview);
+      return prev.filter((x) => x.id !== id);
+    });
+  };
 
   const submit = async () => {
     if (!name.trim() || !phone.trim() || !email.trim() || !address.trim() || !service.trim()) {
@@ -44,9 +91,10 @@ export default function SmwQuoteSimple() {
         message: service.trim(),
         tenant_slug: "smw",
         analytics_session_id: getAnalyticsSessionId(),
+        photo_ids: photos.map((p) => p.id),
       });
       setDone(true);
-      trackEvent("quote_submitted", { kind: "smw_simple" });
+      trackEvent("quote_submitted", { kind: "smw_simple", photos: photos.length });
     } catch (e) {
       toast.error(formatApiError(e.response?.data?.detail) || `Submission failed. Please call us at ${SITE.phone}.`);
     } finally {
@@ -162,9 +210,60 @@ export default function SmwQuoteSimple() {
             <p className="text-xs text-firefox-deep/55 mt-1.5">The more detail, the faster we can price it accurately.</p>
           </div>
 
+          <div>
+            <label className="font-bold text-firefox-deep text-sm block mb-1.5">
+              Photos <span className="font-normal text-firefox-deep/50">(optional — up to {MAX_PHOTOS})</span>
+            </label>
+            <div className="flex flex-wrap gap-3">
+              {photos.map((p) => (
+                <div key={p.id} className="relative group" data-testid={`smw-photo-${p.id}`}>
+                  <img
+                    src={p.preview}
+                    alt="attached"
+                    className="w-24 h-24 object-cover rounded-md border-2 border-slate-200"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removePhoto(p.id)}
+                    data-testid={`smw-photo-remove-${p.id}`}
+                    className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-firefox-deep text-white flex items-center justify-center shadow-md hover:bg-destructive transition"
+                    aria-label="Remove photo"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+              {photos.length < MAX_PHOTOS && (
+                <label
+                  data-testid="smw-photo-add"
+                  className={`w-24 h-24 rounded-md border-2 border-dashed flex flex-col items-center justify-center gap-1 cursor-pointer transition ${uploading ? "opacity-60 pointer-events-none border-slate-200" : "border-slate-300 hover:border-firefox-orange hover:bg-firefox-orange/5 text-firefox-deep/60"}`}
+                >
+                  {uploading ? (
+                    <Loader2 size={20} className="animate-spin" />
+                  ) : (
+                    <>
+                      <Camera size={20} />
+                      <span className="text-[10px] font-bold uppercase tracking-wide">Add photo</span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => { handleFiles(e.target.files); e.target.value = ""; }}
+                  />
+                </label>
+              )}
+            </div>
+            <p className="text-xs text-firefox-deep/50 mt-2">
+              Pictures of the driveway, siding, or trouble spots help us quote accurately without a site visit.
+            </p>
+          </div>
+
           <button
             onClick={submit}
-            disabled={submitting}
+            disabled={submitting || uploading}
             data-testid="smw-submit"
             className="w-full py-4 rounded-md bg-firefox-orange hover:bg-firefox-orange/90 disabled:opacity-60 text-white font-bold shadow-lg shadow-firefox-orange/20"
           >

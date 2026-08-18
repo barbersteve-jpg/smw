@@ -279,6 +279,30 @@ export default function Leads() {
 
               {l.message && <p className="mt-3 text-sm text-firefox-deep/75 whitespace-pre-wrap border-t border-firefox-deep/10 pt-3">{l.message}</p>}
 
+              {Array.isArray(l.photo_ids) && l.photo_ids.length > 0 && (
+                <div
+                  className="mt-3 flex flex-wrap gap-2 border-t border-firefox-deep/10 pt-3"
+                  data-testid={`lead-photos-${l.id}`}
+                >
+                  {l.photo_ids.map((pid) => (
+                    <a
+                      key={pid}
+                      href={`${process.env.REACT_APP_BACKEND_URL}/api/public/quote-photo/${pid}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-testid={`lead-photo-${l.id}-${pid}`}
+                      className="block"
+                    >
+                      <img
+                        src={`${process.env.REACT_APP_BACKEND_URL}/api/public/quote-photo/${pid}`}
+                        alt="Customer attachment"
+                        className="w-24 h-24 object-cover rounded-md border-2 border-firefox-deep/10 hover:border-firefox-orange transition"
+                      />
+                    </a>
+                  ))}
+                </div>
+              )}
+
               <div className="mt-4 flex items-center justify-between gap-2 flex-wrap">
                 <select
                   value={l.status || "new"}
