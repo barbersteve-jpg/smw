@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import asyncio
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
@@ -526,5 +527,150 @@ def register_routes(api, get_current_user, db):  # noqa: ANN001
             projection={"_id": 0},
         )
         return {"ok": True, "log": latest}
+
+    @router.get("/backfill/status")
+    async def backfill_status(user: dict = Depends(get_current_user)):
+        """Return the current backfill job state (or the last completed run)."""
+        doc = await db.zoho_backfill_jobs.find_one(
+            {"owner_id": user["id"]}, projection={"_id": 0}
+        )
+        return doc or {"state": "idle"}
+
+    @router.post("/backfill")
+    async def backfill(user: dict = Depends(get_current_user)):
+        """Kick off a background push of every existing customer + invoice to Zoho.
+
+        Runs as a fire-and-forget asyncio task so large accounts don't time out
+        the HTTP request. Progress is written to `zoho_backfill_jobs` and the
+        frontend polls `/zoho/backfill/status` for updates. Only one active job
+        per owner at a time.
+        """
+        conn = await _get_conn(db, user["id"])
+        if not conn:
+            raise HTTPException(status_code=400, detail="Zoho is not connected.")
+
+        existing = await db.zoho_backfill_jobs.find_one(
+            {"owner_id": user["id"], "state": "running"}
+        )
+        if existing:
+            raise HTTPException(status_code=409, detail="A backfill is already running.")
+
+        # Prime the job record so the UI immediately shows "starting"
+        customer_ids = await db.customers.find(
+            {"owner_id": user["id"]}, {"_id": 0, "id": 1}
+        ).to_list(length=100000)
+        invoice_ids = await db.invoices.find(
+            {"owner_id": user["id"]}, {"_id": 0, "id": 1}
+        ).to_list(length=100000)
+        total = len(customer_ids) + len(invoice_ids)
+
+        await db.zoho_backfill_jobs.update_one(
+            {"owner_id": user["id"]},
+            {
+                "$set": {
+                    "owner_id": user["id"],
+                    "state": "running",
+                    "started_at": _now().isoformat(),
+                    "finished_at": None,
+                    "total": total,
+                    "customers_total": len(customer_ids),
+                    "invoices_total": len(invoice_ids),
+                    "customers_done": 0,
+                    "invoices_done": 0,
+                    "customers_failed": 0,
+                    "invoices_failed": 0,
+                    "last_error": None,
+                }
+            },
+            upsert=True,
+        )
+
+        async def _run() -> None:
+            c_done = c_fail = i_done = i_fail = 0
+            last_err: Optional[str] = None
+
+            async def _cancelled() -> bool:
+                doc = await db.zoho_backfill_jobs.find_one(
+                    {"owner_id": user["id"]}, {"state": 1}
+                )
+                return bool(doc and doc.get("state") == "cancelling")
+
+            try:
+                # Customers first so invoices can find their Zoho contact.
+                for row in customer_ids:
+                    if await _cancelled():
+                        break
+                    try:
+                        await sync_customer(db, user["id"], row["id"])
+                        c_done += 1
+                    except Exception as e:
+                        c_fail += 1
+                        last_err = str(e)[:300]
+                    if (c_done + c_fail) % 10 == 0:
+                        await db.zoho_backfill_jobs.update_one(
+                            {"owner_id": user["id"]},
+                            {"$set": {"customers_done": c_done, "customers_failed": c_fail, "last_error": last_err}},
+                        )
+                await db.zoho_backfill_jobs.update_one(
+                    {"owner_id": user["id"]},
+                    {"$set": {"customers_done": c_done, "customers_failed": c_fail}},
+                )
+                if await _cancelled():
+                    await db.zoho_backfill_jobs.update_one(
+                        {"owner_id": user["id"]},
+                        {"$set": {"state": "cancelled", "finished_at": _now().isoformat(), "last_error": last_err}},
+                    )
+                    return
+                # Invoices next.
+                for row in invoice_ids:
+                    if await _cancelled():
+                        break
+                    try:
+                        await sync_invoice(db, user["id"], row["id"])
+                        i_done += 1
+                    except Exception as e:
+                        i_fail += 1
+                        last_err = str(e)[:300]
+                    if (i_done + i_fail) % 10 == 0:
+                        await db.zoho_backfill_jobs.update_one(
+                            {"owner_id": user["id"]},
+                            {"$set": {"invoices_done": i_done, "invoices_failed": i_fail, "last_error": last_err}},
+                        )
+                final_state = "cancelled" if await _cancelled() else "done"
+                await db.zoho_backfill_jobs.update_one(
+                    {"owner_id": user["id"]},
+                    {
+                        "$set": {
+                            "state": final_state,
+                            "finished_at": _now().isoformat(),
+                            "invoices_done": i_done,
+                            "invoices_failed": i_fail,
+                            "last_error": last_err,
+                        }
+                    },
+                )
+            except Exception as e:
+                await db.zoho_backfill_jobs.update_one(
+                    {"owner_id": user["id"]},
+                    {
+                        "$set": {
+                            "state": "error",
+                            "finished_at": _now().isoformat(),
+                            "last_error": str(e)[:300],
+                        }
+                    },
+                )
+
+        asyncio.create_task(_run())
+        return {"ok": True, "queued": total}
+
+    @router.post("/backfill/cancel")
+    async def backfill_cancel(user: dict = Depends(get_current_user)):
+        """Signal an in-flight backfill to stop at the next iteration."""
+        await db.zoho_backfill_jobs.update_one(
+            {"owner_id": user["id"], "state": "running"},
+            {"$set": {"state": "cancelling"}},
+        )
+        return {"ok": True}
 
     api.include_router(router)
