@@ -225,6 +225,10 @@ def build_invoice_payload(inv: dict, *, zoho_contact_id: str) -> dict:
     payload: Dict[str, Any] = {
         "customer_id": zoho_contact_id,
         "line_items": line_items,
+        # Send our internal invoice number as Zoho's `invoice_number` so the user
+        # can find the invoice in Zoho by the same SMW-YYYY-#### id they see in
+        # the dashboard. `reference_number` stays as a searchable secondary field.
+        "invoice_number": inv.get("invoice_no") or "",
         "reference_number": inv.get("invoice_no") or "",
     }
     if inv.get("due_date"):
@@ -305,11 +309,20 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> None:
         zoho_contact_id = await _ensure_customer_synced(db, owner_id, customer)
         client = ZohoClient(db, owner_id)
         payload = build_invoice_payload(inv, zoho_contact_id=zoho_contact_id)
+        # `ignore_auto_number_generation=true` tells Zoho to accept the
+        # `invoice_number` we send even if the org is on auto-generate mode,
+        # so the SMW-YYYY-#### id sticks end-to-end.
+        params = {"ignore_auto_number_generation": "true"}
         if inv.get("zoho_invoice_id"):
-            await client.request("PUT", f"/invoices/{inv['zoho_invoice_id']}", json=payload)
+            await client.request(
+                "PUT",
+                f"/invoices/{inv['zoho_invoice_id']}",
+                json=payload,
+                params=params,
+            )
             op = "update"
         else:
-            resp = await client.request("POST", "/invoices", json=payload)
+            resp = await client.request("POST", "/invoices", json=payload, params=params)
             zid = (resp.get("invoice") or {}).get("invoice_id", "")
             if zid:
                 await db.invoices.update_one({"id": invoice_id}, {"$set": {"zoho_invoice_id": zid}})

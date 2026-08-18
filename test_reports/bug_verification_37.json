@@ -1,0 +1,52 @@
+{
+  "verdict": "fixed",
+  "user_reported_bug": "it shows synced with zoho but invoices are not in Zoho",
+  "summary": "No relevant testing skill found. Verified the focused Zoho invoice-number fix: payload now sends SMW invoice_no as both invoice_number and reference_number, sync_invoice passes ignore_auto_number_generation=true for both create and update, dashboard Zoho chip still renders green/red/grey correctly, and safe Zoho log/backfill routes did not crash. Zoho Books API calls were MOCKED/STUBBED; no live Zoho sync or backfill was run.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "/api/zoho/log",
+        "issue": "Singular endpoint mentioned in the review request returned 404. The implemented endpoint /api/zoho/logs returned 200 with 50 entries in preview. Add a singular alias only if /api/zoho/log is intended to be a supported contract."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/test_reports/zoho_invoice_sync_unit_iter37.py",
+    "/app/test_reports/zoho_api_live_safe_iter37.py",
+    "/app/test_reports/zoho_chip_seed_iter37.py",
+    "/app/test_reports/bug_verification_37.json",
+    "/app/test_reports/iteration_37.json"
+  ],
+  "action_items": [
+    "After deploying, run a controlled production re-sync/backfill for already-synced invoices so existing Zoho records receive the SMW invoice_number; this was intentionally not run in preview because it shares the live Zoho org.",
+    "If /api/zoho/log singular is required, add an alias to the existing /api/zoho/logs route."
+  ],
+  "critical_code_review_comments": [
+    "build_invoice_payload in /app/backend/zoho_integration.py returns invoice_number and reference_number, both set to inv['invoice_no'].",
+    "sync_invoice passes params={'ignore_auto_number_generation': 'true'} to both POST /invoices and PUT /invoices/{id}; verified with a monkey-patched ZohoClient.request and no external HTTP calls.",
+    "Live preview read-only checks: owner login succeeded, /api/invoices returned 45 SMW invoices, /api/zoho/logs returned entries, and /api/zoho/backfill/status returned without crashing.",
+    "Backfill start/cancel was verified only in a fake FastAPI app with mocked sync_customer/sync_invoice to avoid pushing to the user's live Zoho org."
+  ],
+  "updated_files": [
+    "/app/test_reports/zoho_invoice_sync_unit_iter37.py",
+    "/app/test_reports/zoho_api_live_safe_iter37.py",
+    "/app/test_reports/zoho_chip_seed_iter37.py",
+    "/app/test_reports/bug_verification_37.json",
+    "/app/test_reports/iteration_37.json"
+  ],
+  "success_rate": {
+    "backend": "95%",
+    "frontend": "100%"
+  },
+  "seed_data_creation": "Created 3 temporary QA invoices directly in MongoDB to verify Zoho chip green/red/grey rendering, then deleted all 3. No Zoho sync was triggered.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Iteration 37 focused on the Zoho invoice-number bug only. Do not run live /api/zoho/backfill in preview unless explicitly authorized; the preview is connected to Steve's live Zoho org. The working log endpoint is /api/zoho/logs, while /api/zoho/log returns 404.",
+  "rca_of_the_issue": "Root cause confirmed: previous invoice payloads lacked Zoho's invoice_number field, so Zoho auto-numbered invoices as INV-#### even though reference_number had SMW-YYYY-####. The fix sends invoice_number plus ignore_auto_number_generation=true, so future creates/updates should preserve searchable SMW invoice numbers. Existing Zoho invoices still need a controlled re-sync/backfill to be updated."
+}
