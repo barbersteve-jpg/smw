@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
-import { Plus, Trash2, Pencil, Send, ExternalLink, FileDown } from "lucide-react";
+import { Plus, Trash2, Pencil, Send, ExternalLink, FileDown, CheckCircle2, XCircle, CircleDashed } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
@@ -13,6 +13,49 @@ const KIND_BADGE = {
   prepay: "bg-firefox-orange/15 text-firefox-orange",
   standard: "bg-firefox-deep/10 text-firefox-deep/65",
 };
+
+/**
+ * Tiny inline chip showing whether an invoice was mirrored to Zoho Books.
+ *   green ✓  — `zoho_invoice_id` present (last sync succeeded)
+ *   red ✗    — a `zoho_sync_error` is stamped (last sync failed)
+ *   grey …   — never attempted yet
+ * Tooltip surfaces the Zoho invoice id or the error text so ops can debug
+ * without opening the sync log.
+ */
+function ZohoChip({ inv }) {
+  const base = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border";
+  if (inv.zoho_invoice_id) {
+    return (
+      <span
+        data-testid={`invoice-zoho-badge-${inv.id}`}
+        title={`Synced to Zoho (id ${inv.zoho_invoice_id})${inv.zoho_last_sync_at ? ` — ${new Date(inv.zoho_last_sync_at).toLocaleString()}` : ""}`}
+        className={`${base} bg-emerald-500/15 text-emerald-700 border-emerald-200`}
+      >
+        <CheckCircle2 size={10} /> Zoho ✓
+      </span>
+    );
+  }
+  if (inv.zoho_sync_error) {
+    return (
+      <span
+        data-testid={`invoice-zoho-badge-${inv.id}`}
+        title={`Zoho sync failed: ${inv.zoho_sync_error}`}
+        className={`${base} bg-red-500/15 text-red-700 border-red-200`}
+      >
+        <XCircle size={10} /> Zoho ✗
+      </span>
+    );
+  }
+  return (
+    <span
+      data-testid={`invoice-zoho-badge-${inv.id}`}
+      title="Not synced to Zoho yet"
+      className={`${base} bg-slate-100 text-slate-600 border-slate-200`}
+    >
+      <CircleDashed size={10} /> Zoho …
+    </span>
+  );
+}
 
 export default function Invoices() {
   const [items, setItems] = useState([]);
@@ -88,11 +131,11 @@ export default function Invoices() {
                   aria-label="Select all invoices"
                 />
               </th>
-              <th className="p-4">Invoice</th><th className="p-4">Customer</th><th className="p-4">Amount</th><th className="p-4">Due</th><th className="p-4">Status</th><th className="p-4 w-44"></th>
+              <th className="p-4">Invoice</th><th className="p-4">Customer</th><th className="p-4">Amount</th><th className="p-4">Due</th><th className="p-4">Zoho</th><th className="p-4">Status</th><th className="p-4 w-44"></th>
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? <tr><td colSpan={7} className="p-8 text-center text-firefox-deep/55">No invoices yet.</td></tr> :
+            {items.length === 0 ? <tr><td colSpan={8} className="p-8 text-center text-firefox-deep/55">No invoices yet.</td></tr> :
               items.map((i) => {
                 const checked = sel.isSelected(i.id);
                 return (
@@ -123,6 +166,7 @@ export default function Invoices() {
                   </td>
                   <td className="p-4 font-semibold">${(i.amount || 0).toFixed(2)} <span className="text-xs text-firefox-deep/55">{i.currency || "CAD"}</span></td>
                   <td className="p-4 text-firefox-deep/75">{i.due_date || "—"}</td>
+                  <td className="p-4"><ZohoChip inv={i} /></td>
                   <td className="p-4">
                     <div className="flex flex-col gap-1">
                       <span className={`self-start px-2 py-0.5 rounded-full text-xs font-semibold ${i.status === "paid" ? "bg-emerald-500/15 text-emerald-700" : i.status === "overdue" ? "bg-destructive/15 text-destructive" : "bg-firefox-orange/15 text-firefox-orange"}`}>{i.status}</span>

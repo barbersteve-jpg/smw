@@ -314,12 +314,29 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> None:
             if zid:
                 await db.invoices.update_one({"id": invoice_id}, {"$set": {"zoho_invoice_id": zid}})
             op = "create"
+        # Stamp success markers on the invoice so the dashboard chip can render
+        # a green ✓ without cross-collection lookups. Clears any prior error.
+        await db.invoices.update_one(
+            {"id": invoice_id},
+            {"$set": {"zoho_last_sync_at": _now().isoformat()},
+             "$unset": {"zoho_sync_error": ""}},
+        )
         await _log(db, owner_id=owner_id, entity_type="invoice", entity_id=invoice_id,
                    operation=op, status="success")
     except HTTPException as e:
+        await db.invoices.update_one(
+            {"id": invoice_id},
+            {"$set": {"zoho_sync_error": str(e.detail)[:300],
+                      "zoho_last_sync_at": _now().isoformat()}},
+        )
         await _log(db, owner_id=owner_id, entity_type="invoice", entity_id=invoice_id,
                    operation="upsert", status="failed", error=str(e.detail))
     except Exception as e:  # noqa: BLE001
+        await db.invoices.update_one(
+            {"id": invoice_id},
+            {"$set": {"zoho_sync_error": f"{type(e).__name__}: {e}"[:300],
+                      "zoho_last_sync_at": _now().isoformat()}},
+        )
         await _log(db, owner_id=owner_id, entity_type="invoice", entity_id=invoice_id,
                    operation="upsert", status="failed", error=f"{type(e).__name__}: {e}")
 
