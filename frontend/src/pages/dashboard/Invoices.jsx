@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
-import { Plus, Trash2, Pencil, Send, ExternalLink, FileDown, CheckCircle2, XCircle, CircleDashed } from "lucide-react";
+import { Plus, Trash2, Pencil, Send, ExternalLink, FileDown, CheckCircle2, XCircle, CircleDashed, RefreshCw, ChevronDown, FileText } from "lucide-react";
 import { DASH } from "@/constants/testIds";
 import { toast } from "sonner";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 import ViewActivity from "@/components/ViewActivity";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const KIND_BADGE = {
   deposit: "bg-firefox-blue/15 text-firefox-blue",
@@ -77,10 +83,14 @@ export default function Invoices() {
 
   const remove = async (id) => { if (!window.confirm("Delete?")) return; await api.delete(`/invoices/${id}`); toast.success("Deleted"); load(); };
 
-  const sendInvoice = async (inv) => {
+  const sendInvoice = async (inv, attachAccountInfo = false) => {
     try {
-      await api.post(`/invoices/${inv.id}/send`);
-      toast.success(`Sent to ${inv.customer_email || inv.customer_phone || "customer"}`);
+      const params = attachAccountInfo ? { attach_account_info: true } : {};
+      await api.post(`/invoices/${inv.id}/send`, null, { params });
+      toast.success(
+        `Sent to ${inv.customer_email || inv.customer_phone || "customer"}` +
+          (attachAccountInfo ? " (+ account info PDF)" : "")
+      );
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || "Could not send");
     }
@@ -103,7 +113,17 @@ export default function Invoices() {
           <span className="label-eyebrow text-firefox-orange">Invoices</span>
           <h1 className="font-display font-black text-3xl text-firefox-deep mt-1">Get paid</h1>
         </div>
-        <button data-testid={DASH.newInvoiceBtn} onClick={() => nav("/dashboard/invoices/new")} className="btn-primary px-4 py-2.5 rounded-md text-sm inline-flex items-center gap-2"><Plus size={16} /> New invoice</button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={load}
+            title="Reload from server (picks up any Zoho sync that finished in the background)"
+            data-testid="invoices-refresh-btn"
+            className="btn-secondary px-3 py-2.5 rounded-md text-sm inline-flex items-center gap-2"
+          >
+            <RefreshCw size={16} /> Refresh
+          </button>
+          <button data-testid={DASH.newInvoiceBtn} onClick={() => nav("/dashboard/invoices/new")} className="btn-primary px-4 py-2.5 rounded-md text-sm inline-flex items-center gap-2"><Plus size={16} /> New invoice</button>
+        </div>
       </div>
 
       <BulkDeleteBar
@@ -183,7 +203,33 @@ export default function Invoices() {
                   </td>
                   <td className="p-4 flex gap-1 items-center">
                     {i.status !== "paid" && (
-                      <button data-testid={`invoice-send-${i.id}`} onClick={() => sendInvoice(i)} title={i.sent_at ? "Resend pay link" : "Send pay link"} className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"><Send size={14} /></button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            data-testid={`invoice-send-${i.id}`}
+                            title={i.sent_at ? "Resend pay link" : "Send pay link"}
+                            className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange inline-flex items-center gap-0.5"
+                          >
+                            <Send size={14} /><ChevronDown size={10} />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-64">
+                          <DropdownMenuItem
+                            onClick={() => sendInvoice(i, false)}
+                            data-testid={`invoice-send-plain-${i.id}`}
+                          >
+                            <Send size={14} className="mr-2" />
+                            Send invoice
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => sendInvoice(i, true)}
+                            data-testid={`invoice-send-with-account-${i.id}`}
+                          >
+                            <FileText size={14} className="mr-2" />
+                            Send + attach account info PDF
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     )}
                     <a href={`${process.env.REACT_APP_BACKEND_URL}/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer" title="PDF" data-testid={`invoice-pdf-${i.id}`} className="p-2 rounded hover:bg-firefox-orange/10 text-firefox-orange"><FileDown size={14} /></a>
                     {i.public_token && (

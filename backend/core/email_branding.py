@@ -135,12 +135,15 @@ async def _send_customer_email(
     html_body: str,
     attachment_bytes: Optional[bytes] = None,
     attachment_name: str = "quote.pdf",
+    extra_attachments: Optional[list] = None,
 ) -> Dict[str, Any]:
-    """Best-effort customer email, optionally with a PDF attachment."""
+    """Best-effort customer email, optionally with a PDF attachment plus any
+    number of extra file attachments (used for the SMW account-info PDF)."""
     return await send_email_with_attachment(
         to=to_address,
         subject=subject,
         html_body=_with_signature(html_body),
         attachment_bytes=attachment_bytes,
         attachment_name=attachment_name,
+        extra_attachments=extra_attachments,
     )

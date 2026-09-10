@@ -1,0 +1,29 @@
+{
+  "summary": "Iteration 39 verification: (a) sync_invoice/sync_customer bool return + three-shape handling, (b) backfill counters correctly split done/failed based on return value (fixes the iter38 grey-chip regression), (c) _fetch_account_info_pdf caches PDF bytes across calls, (d) _dispatch_invoice attaches Account Info PDF only when attach_account_info=True, (e) Frontend invoice Send dropdown exposes both plain and with-account items. All 12 pytest cases pass; no real Zoho or MS Graph traffic emitted.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter39_zoho_and_account_info.py",
+    "/app/backend/tests/conftest.py",
+    "/app/test_reports/pytest/iter39_results.xml",
+    "/app/test_reports/iter39_send_dropdown.jpeg"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py is 4700+ lines — recommend splitting invoice/estimate/dispatch helpers into a `services/invoices.py` module. Already flagged in previous iterations.",
+    "_ACCOUNT_INFO_PDF_CACHE is a module-level dict without a lock. Acceptable for single-process uvicorn but note the race if the app ever runs multi-worker — first-writer-wins is fine, worth a comment.",
+    "sync_invoice / sync_customer catch bare Exception (BLE001) and swallow — return False path is correct, but consider adding a monotonic retry counter in zoho_sync_log to avoid infinite grey chips on transient network errors.",
+    "Backfill last_error surface only stores the *last* failed entity's error; if the first 100 fail identically and the 101st succeeds, the UI shows no error. Consider aggregating failure reasons or keeping first_error too."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter39_zoho_and_account_info.py",
+    "/app/backend/tests/conftest.py"
+  ],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100%"},
+  "test_credentials": "steve@simcoemobilewash.com / Harman68# (owner)",
+  "seed_data_creation": "None — used FakeCollection in-memory doubles for all Mongo IO in unit tests.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iteration 39 pytest file at /app/backend/tests/test_iter39_zoho_and_account_info.py covers the sync helpers' bool-return contract, backfill counter accuracy, PDF cache, and _dispatch_invoice attach flag. It monkey-patches ZohoClient.request and _send_customer_email so it is safe to re-run against the live preview env. Run with: `pytest tests/test_iter39_zoho_and_account_info.py -o asyncio_mode=auto`. Frontend dropdown verified visually — do NOT click any Send option because it triggers real MS Graph email to Steve's real customers.",
+  "rca of the issue": "Iteration 38 regression root cause: sync_invoice raised HTTPException on the 'no invoice_id' branch, which sync_payment/schedule_invoice_sync callers caught but the backfill loop's `try/except Exception` treated as 'done' after logging — because the previous version returned None regardless. Iter39 fix converts both sync_invoice and sync_customer to bool-returning functions that swallow HTTPException internally and stamp zoho_sync_error / log status='failed'. Backfill _run() now increments c_fail/i_fail when the return value is False. Verified end-to-end by mocking ZohoClient.request to return {} and observing invoices_failed=2 (not 0) in test_backfill_counters_all_fail."
+}

@@ -256,12 +256,16 @@ async def _ensure_customer_synced(db, owner_id: str, customer: dict) -> str:
     return cid
 
 
-async def sync_customer(db, owner_id: str, customer_id: str) -> None:
+async def sync_customer(db, owner_id: str, customer_id: str) -> bool:
+    """Push a customer to Zoho. Returns True on success (contact_id stamped),
+    False on skip/failure. Never raises — safe for both background tasks and
+    the backfill loop, which uses the return value to increment its done/failed
+    counters accurately."""
     if not await _get_conn(db, owner_id):
-        return  # silently skip if not connected
+        return False  # silently skip if not connected
     c = await db.customers.find_one({"id": customer_id, "owner_id": owner_id})
     if not c:
-        return
+        return False
     client = ZohoClient(db, owner_id)
     try:
         if c.get("zoho_contact_id"):
@@ -269,27 +273,38 @@ async def sync_customer(db, owner_id: str, customer_id: str) -> None:
                                  json=build_contact_payload(c))
             await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
                        operation="update", status="success")
-        else:
-            resp = await client.request("POST", "/contacts", json=build_contact_payload(c))
-            cid = (resp.get("contact") or {}).get("contact_id", "")
-            if cid:
-                await db.customers.update_one({"id": customer_id}, {"$set": {"zoho_contact_id": cid}})
+            return True
+        resp = await client.request("POST", "/contacts", json=build_contact_payload(c))
+        cid = (resp.get("contact") or {}).get("contact_id") or (resp.get("contact_id") or "")
+        if not cid:
             await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
-                       operation="create", status="success", details={"zoho_contact_id": cid})
+                       operation="create", status="failed",
+                       error=f"Zoho create contact returned no id (shape: {list(resp.keys())})")
+            return False
+        await db.customers.update_one({"id": customer_id}, {"$set": {"zoho_contact_id": cid}})
+        await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
+                   operation="create", status="success", details={"zoho_contact_id": cid})
+        return True
     except HTTPException as e:
         await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
                    operation="upsert", status="failed", error=str(e.detail))
+        return False
     except Exception as e:  # noqa: BLE001
         await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
                    operation="upsert", status="failed", error=f"{type(e).__name__}: {e}")
+        return False
 
 
-async def sync_invoice(db, owner_id: str, invoice_id: str) -> None:
+async def sync_invoice(db, owner_id: str, invoice_id: str) -> bool:
+    """Push an invoice to Zoho. Returns True on success (zoho_invoice_id
+    stamped or updated cleanly), False on skip/failure. The backfill loop uses
+    the return value to increment its done/failed counters accurately; the
+    schedule_invoice_sync background task callers ignore it."""
     if not await _get_conn(db, owner_id):
-        return
+        return False
     inv = await db.invoices.find_one({"id": invoice_id, "owner_id": owner_id})
     if not inv:
-        return
+        return False
     try:
         # Find or sync the customer first
         customer = None
@@ -323,9 +338,16 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> None:
             op = "update"
         else:
             resp = await client.request("POST", "/invoices", json=payload, params=params)
-            zid = (resp.get("invoice") or {}).get("invoice_id", "")
-            if zid:
-                await db.invoices.update_one({"id": invoice_id}, {"$set": {"zoho_invoice_id": zid}})
+            # Zoho's shape can be `{"invoice": {...}}` or occasionally flatter on
+            # certain endpoints — try both so we never silently drop the id.
+            invoice_obj = resp.get("invoice") if isinstance(resp.get("invoice"), dict) else resp
+            zid = (invoice_obj or {}).get("invoice_id") or (invoice_obj or {}).get("id") or ""
+            if not zid:
+                # 2xx without an invoice_id is an integration-level failure — raise
+                # so the chip flips red instead of staying grey (and the backfill
+                # counter increments `failed` instead of `done`).
+                raise HTTPException(status_code=502, detail=f"Zoho create returned no invoice_id (shape: {list(resp.keys())})")
+            await db.invoices.update_one({"id": invoice_id}, {"$set": {"zoho_invoice_id": zid}})
             op = "create"
         # Stamp success markers on the invoice so the dashboard chip can render
         # a green ✓ without cross-collection lookups. Clears any prior error.
@@ -336,6 +358,7 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> None:
         )
         await _log(db, owner_id=owner_id, entity_type="invoice", entity_id=invoice_id,
                    operation=op, status="success")
+        return True
     except HTTPException as e:
         await db.invoices.update_one(
             {"id": invoice_id},
@@ -344,6 +367,7 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> None:
         )
         await _log(db, owner_id=owner_id, entity_type="invoice", entity_id=invoice_id,
                    operation="upsert", status="failed", error=str(e.detail))
+        return False
     except Exception as e:  # noqa: BLE001
         await db.invoices.update_one(
             {"id": invoice_id},
@@ -352,6 +376,7 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> None:
         )
         await _log(db, owner_id=owner_id, entity_type="invoice", entity_id=invoice_id,
                    operation="upsert", status="failed", error=f"{type(e).__name__}: {e}")
+        return False
 
 
 async def sync_payment(db, owner_id: str, invoice_id: str) -> None:
@@ -631,8 +656,17 @@ def register_routes(api, get_current_user, db):  # noqa: ANN001
                     if await _cancelled():
                         break
                     try:
-                        await sync_customer(db, user["id"], row["id"])
-                        c_done += 1
+                        ok = await sync_customer(db, user["id"], row["id"])
+                        if ok:
+                            c_done += 1
+                        else:
+                            c_fail += 1
+                            snap = await db.zoho_sync_log.find_one(
+                                {"owner_id": user["id"], "entity_id": row["id"], "status": "failed"},
+                                sort=[("attempted_at", -1)], projection={"error": 1},
+                            )
+                            if snap and snap.get("error"):
+                                last_err = snap["error"][:300]
                     except Exception as e:
                         c_fail += 1
                         last_err = str(e)[:300]
@@ -656,8 +690,16 @@ def register_routes(api, get_current_user, db):  # noqa: ANN001
                     if await _cancelled():
                         break
                     try:
-                        await sync_invoice(db, user["id"], row["id"])
-                        i_done += 1
+                        ok = await sync_invoice(db, user["id"], row["id"])
+                        if ok:
+                            i_done += 1
+                        else:
+                            i_fail += 1
+                            snap = await db.invoices.find_one(
+                                {"id": row["id"]}, {"zoho_sync_error": 1},
+                            )
+                            if snap and snap.get("zoho_sync_error"):
+                                last_err = snap["zoho_sync_error"][:300]
                     except Exception as e:
                         i_fail += 1
                         last_err = str(e)[:300]

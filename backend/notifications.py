@@ -90,8 +90,13 @@ async def send_email_with_attachment(
     attachment_name: str = "quote.pdf",
     attachment_mime: str = "application/pdf",
     cc: Optional[Iterable[str]] = None,
+    extra_attachments: Optional[Iterable[dict]] = None,
 ) -> dict:
     """Send an HTML email via Microsoft Graph with an optional file attachment.
+
+    `extra_attachments` — iterable of dicts `{name, mime, bytes}` for a second
+    (or more) file. Used to bolt a static "Account Info" PDF onto invoices
+    without disturbing the primary invoice-PDF pipeline.
 
     Never raises — returns {"ok": True} or {"ok": False, "reason": ...}.
     """
@@ -108,13 +113,26 @@ async def send_email_with_attachment(
     }
     if cc:
         message["ccRecipients"] = [{"emailAddress": {"address": a}} for a in cc if a]
+    attachments = []
     if attachment_bytes:
-        message["attachments"] = [{
+        attachments.append({
             "@odata.type": "#microsoft.graph.fileAttachment",
             "name": attachment_name,
             "contentType": attachment_mime,
             "contentBytes": base64.b64encode(attachment_bytes).decode("ascii"),
-        }]
+        })
+    for extra in (extra_attachments or []):
+        raw = extra.get("bytes")
+        if not raw:
+            continue
+        attachments.append({
+            "@odata.type": "#microsoft.graph.fileAttachment",
+            "name": extra.get("name") or "attachment.pdf",
+            "contentType": extra.get("mime") or "application/pdf",
+            "contentBytes": base64.b64encode(raw).decode("ascii"),
+        })
+    if attachments:
+        message["attachments"] = attachments
 
     try:
         async with httpx.AsyncClient(timeout=30) as cx:

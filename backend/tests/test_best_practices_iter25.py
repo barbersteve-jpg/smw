@@ -345,7 +345,6 @@ class TestInvoicePaymentReminders:
         # a fresh client inside this test's asyncio.run() loop.
         from motor.motor_asyncio import AsyncIOMotorClient
         from server import _process_invoice_payment_reminders
-        import asyncio
 
         iid = f"TEST_iter25_reminder_{uuid.uuid4().hex[:8]}"
         now = datetime.now(timezone.utc)

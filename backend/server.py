@@ -1789,7 +1789,32 @@ async def _attach_doc_refs(doc: dict, kind: str) -> dict:
     return doc
 
 
-async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
+_ACCOUNT_INFO_PDF_CACHE: dict = {"bytes": None, "url": None}
+
+
+async def _fetch_account_info_pdf() -> Optional[bytes]:
+    """Fetch and process-lifetime-cache the SMW Account Info PDF referenced by
+    the ACCOUNT_INFO_PDF_URL env var. Returns None if the env var is unset or
+    the fetch fails — caller must handle."""
+    url = (os.environ.get("ACCOUNT_INFO_PDF_URL") or "").strip()
+    if not url:
+        return None
+    if _ACCOUNT_INFO_PDF_CACHE.get("bytes") and _ACCOUNT_INFO_PDF_CACHE.get("url") == url:
+        return _ACCOUNT_INFO_PDF_CACHE["bytes"]
+    try:
+        import httpx as _httpx
+        async with _httpx.AsyncClient(timeout=20) as cx:
+            r = await cx.get(url)
+            r.raise_for_status()
+            _ACCOUNT_INFO_PDF_CACHE["bytes"] = r.content
+            _ACCOUNT_INFO_PDF_CACHE["url"] = url
+            return r.content
+    except Exception as e:
+        logging.warning(f"Account info PDF fetch failed: {e}")
+        return None
+
+
+async def _dispatch_invoice(invoice: dict, background: BackgroundTasks, *, attach_account_info: bool = False) -> dict:
     """Email + SMS the customer with the public Pay-now link. Best-effort."""
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
     pay_url = f"{frontend}/invoice/{invoice['id']}?token={invoice['public_token']}" if frontend else ""
@@ -1803,6 +1828,17 @@ async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
         logging.warning(f"Invoice PDF build failed: {e}")
         pdf_bytes = None
     pdf_name = f"SMW-Invoice-{invoice.get('invoice_no','').replace('/', '-')}.pdf"
+    # Optionally attach the SMW Account Info PDF for new customers who need
+    # the mailing address / e-Transfer setup docs alongside their first invoice.
+    extras: list = []
+    if attach_account_info:
+        acct_pdf = await _fetch_account_info_pdf()
+        if acct_pdf:
+            extras.append({
+                "name": "Simcoe Mobile Wash — Account Info.pdf",
+                "mime": "application/pdf",
+                "bytes": acct_pdf,
+            })
     if invoice.get("customer_email"):
         background.add_task(
             _send_customer_email,
@@ -1811,6 +1847,7 @@ async def _dispatch_invoice(invoice: dict, background: BackgroundTasks) -> dict:
             _customer_invoice_html(invoice=invoice, pay_url=pay_url),
             pdf_bytes,
             pdf_name,
+            extras or None,
         )
     if invoice.get("customer_phone"):
         kind = invoice.get("kind", "standard")
@@ -1859,7 +1896,7 @@ async def public_invoice_pdf(iid: str, token: str):
 
 
 @api.post("/invoices/{iid}/send")
-async def send_invoice(iid: str, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+async def send_invoice(iid: str, background: BackgroundTasks, attach_account_info: bool = False, user: dict = Depends(get_current_user)):
     inv = await db.invoices.find_one({"id": iid, "owner_id": user["id"]}, {"_id": 0})
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
@@ -1892,7 +1929,7 @@ async def send_invoice(iid: str, background: BackgroundTasks, user: dict = Depen
         # backfill for any legacy invoice
         inv["public_token"] = secrets.token_urlsafe(24)
         await db.invoices.update_one({"id": iid}, {"$set": {"public_token": inv["public_token"]}})
-    out = await _dispatch_invoice(inv, background)
+    out = await _dispatch_invoice(inv, background, attach_account_info=attach_account_info)
     # Mirror estimates: flip draft/unpaid → sent and stamp sent_at
     upd = {"sent_at": datetime.now(timezone.utc).isoformat()}
     if (inv.get("status") or "").lower() in ("draft", "unpaid"):
