@@ -1,0 +1,26 @@
+{
+  "summary": "Iteration 40 verification: The 'Attach Account Info PDF' checkbox on the InvoiceEditor page (both /dashboard/invoices/new and /dashboard/invoices/{id}/edit) is now correctly wired through BOTH send code paths — 'Save & send' and 'Send to customer'. Backend regression from iter39 fully intact (bool-return sync helpers, backfill counters, _fetch_account_info_pdf cache, _dispatch_invoice attach flag). New backend test verifies the /api/invoices/{id}/send endpoint forwards the attach_account_info query param through to _dispatch_invoice with proper True/False/omit-default semantics. Playwright end-to-end confirmed both editor send paths and list-page dropdown regression. Zero real MS Graph or Zoho traffic emitted (routes intercepted + dispatch monkey-patched).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter40_invoice_send_attach_flag.py",
+    "/app/backend/tests/test_iter39_zoho_and_account_info.py",
+    "/app/test_reports/pytest/iter40_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "InvoiceEditor.jsx line 158: params only sent when checkbox is true. Consider always sending explicit attach_account_info=false so backend request logs show intent; harmless either way since FastAPI defaults to False.",
+    "server.py is 4700+ lines — still recommend splitting invoice/estimate/dispatch helpers into a services module (repeated from iter39).",
+    "_ACCOUNT_INFO_PDF_CACHE mutation is unguarded; acceptable for single-worker uvicorn preview but note race if scaled multi-worker."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter40_invoice_send_attach_flag.py"
+  ],
+  "success_rate": {"backend": "100% (13/13 — 12 iter39 regression + 1 new iter40)", "frontend": "100% (5/5 playwright checks)"},
+  "test_credentials": "steve@simcoemobilewash.com / Harman68# (owner)",
+  "seed_data_creation": "One draft invoice created via the UI (Save & send flow) under the tenant of the picked test customer with customer_email=test@example.com. The /api/invoices/*/send route was fulfilled with a mocked 200 response so NO real email fired. Invoice id d5988db2-... left in the preview DB (Scoop It workspace); safe to leave, or main agent can delete.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Run backend regression with: `cd /app/backend && python -m pytest tests/test_iter40_invoice_send_attach_flag.py tests/test_iter39_zoho_and_account_info.py -o asyncio_mode=auto -v`. All 13 pass in ~1s. Frontend Playwright covers: (1) checkbox present on /new and /edit, (2) Save&send unchecked → POST without flag, (3) Send-to-customer checked → POST with attach_account_info=true, (4) Send-to-customer unchecked → POST without flag, (5) list-page dropdown from iter39 still exposes invoice-send-plain-{id} and invoice-send-with-account-{id} testids. Always intercept /api/invoices/*/send in Playwright to avoid real customer email.",
+  "rca of the issue": "Iter39 fix only wired attach_account_info into the Invoices.jsx list-page dropdown (invoice-send-plain-{id} vs invoice-send-with-account-{id}). But InvoiceEditor.jsx has two other send call sites: submit(e,'send') at line 152 and the Send-to-customer button onClick at line 191. Both POSTed to /api/invoices/{id}/send with NO params, so user's checked-checkbox intent was silently dropped when sending from the editor page. Fix (verified): added attachAccountInfo React state + sticky-footer checkbox with data-testid=attach-account-info-checkbox, and BOTH send paths now pass `{ params: attachAccountInfo ? { attach_account_info: true } : {} }`. Verified via network-route interception in Playwright that the query string is present on CHECKED submits and absent on UNCHECKED submits from both call sites."
+}

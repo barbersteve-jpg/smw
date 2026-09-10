@@ -34,6 +34,10 @@ export default function InvoiceEditor() {
   });
   const [saved, setSaved] = useState(null);
   const [saving, setSaving] = useState(false);
+  // "Attach account info PDF" toggle — persisted on the send API call so a new
+  // customer receives the mailing address + e-Transfer instructions alongside
+  // their first invoice. Sticky on the same session for convenience.
+  const [attachAccountInfo, setAttachAccountInfo] = useState(false);
 
   useEffect(() => {
     api.get("/customers").then((r) => setCustomers(r.data));
@@ -150,8 +154,10 @@ export default function InvoiceEditor() {
       setSaved(data);
       toast.success(isNew ? `Created ${data.invoice_no}` : "Invoice saved");
       if (action === "send") {
-        await api.post(`/invoices/${data.id}/send`);
-        toast.success(`Sent to ${data.customer_email || "customer"}`);
+        await api.post(`/invoices/${data.id}/send`, null, {
+          params: attachAccountInfo ? { attach_account_info: true } : {},
+        });
+        toast.success(`Sent to ${data.customer_email || "customer"}` + (attachAccountInfo ? " (+ account info)" : ""));
       }
       if (returnToProfileId) nav(`/dashboard/customers/${returnToProfileId}`);
       else nav(`/dashboard/invoices/${data.id}/edit`, { replace: true });
@@ -186,9 +192,11 @@ export default function InvoiceEditor() {
                     const wasSent = !!saved.sent_at || saved.status === "sent";
                     if (!window.confirm(`${wasSent ? "Resend" : "Send"} ${saved.invoice_no} to the customer?`)) return;
                     try {
-                      await api.post(`/invoices/${saved.id}/send`);
+                      await api.post(`/invoices/${saved.id}/send`, null, {
+                        params: attachAccountInfo ? { attach_account_info: true } : {},
+                      });
                       setSaved((s) => ({ ...s, status: s.status === "draft" ? "sent" : s.status, sent_at: new Date().toISOString() }));
-                      toast.success(wasSent ? "Invoice resent to customer" : "Invoice sent to customer");
+                      toast.success((wasSent ? "Invoice resent to customer" : "Invoice sent to customer") + (attachAccountInfo ? " (+ account info)" : ""));
                     } catch (err) {
                       toast.error(formatApiError(err.response?.data?.detail) || "Send failed — does the customer have an email?");
                     }
@@ -279,10 +287,23 @@ export default function InvoiceEditor() {
         </label>
       </section>
 
-      <div className="sticky bottom-0 -mx-6 px-6 py-4 bg-white border-t border-firefox-deep/10 flex justify-end gap-2 z-30">
+      <div className="sticky bottom-0 -mx-6 px-6 py-4 bg-white border-t border-firefox-deep/10 flex justify-end items-center gap-3 flex-wrap z-30">
+        <label
+          className="flex items-center gap-2 mr-auto text-sm text-firefox-deep/80 cursor-pointer select-none"
+          data-testid="attach-account-info-label"
+        >
+          <input
+            type="checkbox"
+            checked={attachAccountInfo}
+            onChange={(e) => setAttachAccountInfo(e.target.checked)}
+            data-testid="attach-account-info-checkbox"
+            className="w-4 h-4 accent-firefox-orange"
+          />
+          <span>Attach <b>Account Info PDF</b> (banking &amp; e-Transfer)</span>
+        </label>
         <button type="button" onClick={() => nav("/dashboard/invoices")} className="btn-secondary px-4 py-2 rounded-md font-bold">Cancel</button>
         <button type="button" disabled={saving} onClick={(e) => submit(e, "save")} className="btn-secondary px-4 py-2 rounded-md font-bold" data-testid="invoice-save-btn">{saving ? "Saving…" : (isNew ? "Save draft" : "Save changes")}</button>
-        <button type="button" disabled={saving} onClick={(e) => submit(e, "send")} className="btn-primary px-5 py-2 rounded-md font-bold inline-flex items-center gap-2" data-testid="invoice-save-send-btn"><Send size={14} /> Save & send</button>
+        <button type="button" disabled={saving} onClick={(e) => submit(e, "send")} className="btn-primary px-5 py-2 rounded-md font-bold inline-flex items-center gap-2" data-testid="invoice-save-send-btn"><Send size={14} /> Save &amp; send</button>
       </div>
     </form>
   );
