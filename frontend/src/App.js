@@ -8,6 +8,7 @@ import { Toaster } from "@/components/ui/sonner";
 import Landing from "@/pages/Landing";
 import Quote from "@/pages/Quote";
 import SmwQuoteSimple from "@/pages/SmwQuoteSimple";
+import FallCleanUp from "@/pages/FallCleanUp";
 import ScoopitLanding from "@/pages/scoopit/ScoopitLanding";
 import ScoopitQuote from "@/pages/scoopit/ScoopitQuote";
 import ScoopitCityPage from "@/pages/scoopit/ScoopitCityPage";
@@ -62,6 +63,7 @@ function App() {
           <Routes>
             <Route path="/" element={getActiveSite().slug === "scoopit" ? <ScoopitLanding /> : <Landing />} />
             <Route path="/quote" element={getActiveSite().slug === "scoopit" ? <ScoopitQuote /> : <SmwQuoteSimple />} />
+            <Route path="/fall-cleanup" element={<FallCleanUp />} />
             <Route path="/quote/full" element={<Quote />} />
             <Route path="/quote/approve/:id" element={<QuoteApprove />} />
             <Route path="/invoice/:id" element={<Invoice />} />
