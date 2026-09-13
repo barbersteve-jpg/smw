@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { X, Leaf, Clock } from "lucide-react";
+import { X, Clock } from "lucide-react";
 
 const STORAGE_KEY = "smw-fall-cleanup-popup-seen-v1";
 
@@ -67,15 +67,20 @@ export default function FallCleanUpPopup() {
           <X size={18} />
         </button>
 
-        {/* Orange gradient header w/ leaf icon */}
+        {/* Green gradient header with Simcoe Clean logo */}
         <div
           className="text-white px-8 pt-10 pb-8 text-center"
-          style={{ background: "linear-gradient(135deg, #FF7139 0%, #E66000 100%)" }}
+          style={{ background: "linear-gradient(135deg, #22c55e 0%, #15803d 100%)" }}
         >
-          <div className="w-16 h-16 mx-auto rounded-full bg-white/20 backdrop-blur flex items-center justify-center mb-4">
-            <Leaf size={30} className="text-white" />
+          <div className="w-24 h-24 mx-auto rounded-full bg-white flex items-center justify-center mb-4 shadow-lg p-2">
+            <img
+              src="/images/simcoe-clean-logo.webp"
+              alt="Simcoe Clean"
+              className="w-full h-full object-contain"
+              data-testid="fall-cleanup-popup-logo"
+            />
           </div>
-          <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-white/85 mb-2">
+          <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-white/90 mb-2">
             Now offering
           </div>
           <h2
@@ -100,7 +105,10 @@ export default function FallCleanUpPopup() {
             href="/fall-cleanup"
             onClick={close}
             data-testid="fall-cleanup-popup-cta"
-            className="block w-full py-4 rounded-md bg-firefox-orange hover:bg-firefox-orange/90 text-white font-black text-lg shadow-lg shadow-firefox-orange/20 transition"
+            className="block w-full py-4 rounded-md text-white font-black text-lg shadow-lg transition"
+            style={{ backgroundColor: "#16a34a", boxShadow: "0 10px 25px -10px rgba(34,197,94,0.6)" }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#15803d")}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#16a34a")}
           >
             Book NOW
           </a>

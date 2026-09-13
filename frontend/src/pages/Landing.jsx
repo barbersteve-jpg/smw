@@ -7,6 +7,7 @@ import ServiceArea from "@/components/marketing/ServiceArea";
 import FAQSection from "@/components/marketing/FAQSection";
 import Footer from "@/components/marketing/Footer";
 import FallCleanUpPopup from "@/components/marketing/FallCleanUpPopup";
+import FallCleanUpSection from "@/components/marketing/FallCleanUpSection";
 
 export default function Landing() {
   return (
@@ -15,6 +16,7 @@ export default function Landing() {
       <MarketingNav />
       <Hero />
       <SocialProof />
+      <FallCleanUpSection />
       <FeatureBento />
       <Testimonials />
       <ServiceArea />
