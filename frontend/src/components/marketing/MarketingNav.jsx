@@ -23,6 +23,14 @@ export default function MarketingNav() {
           <a href="#area" data-testid={NAV.pricing} className="hover:text-firefox-orange transition">Service area</a>
           <a href="#reviews" className="hover:text-firefox-orange transition">Reviews</a>
           <a href="#faq" className="hover:text-firefox-orange transition">FAQ</a>
+          <a
+            href="/fall-cleanup"
+            data-testid="nav-fall-cleanup"
+            className="inline-flex items-center gap-1.5 hover:text-firefox-orange transition"
+          >
+            Fall Clean Up
+            <span className="text-[9px] font-bold uppercase tracking-widest bg-firefox-orange text-white px-1.5 py-0.5 rounded-full">New</span>
+          </a>
           <a href="/quote" className="hover:text-firefox-orange transition">Get a quote</a>
         </nav>
         <div className="flex items-center gap-3">
