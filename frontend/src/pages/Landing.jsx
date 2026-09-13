@@ -6,10 +6,12 @@ import Testimonials from "@/components/marketing/Testimonials";
 import ServiceArea from "@/components/marketing/ServiceArea";
 import FAQSection from "@/components/marketing/FAQSection";
 import Footer from "@/components/marketing/Footer";
+import FallCleanUpPopup from "@/components/marketing/FallCleanUpPopup";
 
 export default function Landing() {
   return (
     <div className="min-h-screen bg-background">
+      <FallCleanUpPopup />
       <MarketingNav />
       <Hero />
       <SocialProof />
