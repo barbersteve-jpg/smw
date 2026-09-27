@@ -246,7 +246,11 @@ export default function CustomerProfile() {
             </Link>
           )} />
           <RecentList title="Recent invoices" rows={invoices.slice(0, 5)} empty="No invoices yet" renderRow={(i) => (
-            <Link to={`/dashboard/invoices`} className="flex items-center justify-between gap-3 py-2.5 px-3 rounded-lg hover:bg-firefox-deep/[0.03]">
+            <Link
+              to={`/dashboard/invoices/${i.id}/edit`}
+              data-testid={`customer-profile-invoice-${i.id}`}
+              className="flex items-center justify-between gap-3 py-2.5 px-3 rounded-lg hover:bg-firefox-deep/[0.03]"
+            >
               <div className="min-w-0">
                 <div className="font-semibold text-firefox-deep truncate">#{i.invoice_no || i.id.slice(0, 6)}</div>
                 <div className="text-xs text-firefox-deep/55">{(i.created_at || "").slice(0, 10)} · {i.status}</div>
@@ -274,7 +278,13 @@ export default function CustomerProfile() {
       )} />}
       {tab === "invoices" && <ItemTable rows={invoices} empty="No invoices yet" columns={["#", "Created", "Status", "Amount"]} render={(i) => (
         <tr key={i.id} className="border-t border-firefox-deep/10">
-          <td className="p-3"><Link to={`/dashboard/invoices`} className="font-semibold text-firefox-deep hover:underline">#{i.invoice_no || i.id.slice(0, 6)}</Link></td>
+          <td className="p-3">
+            <Link
+              to={`/dashboard/invoices/${i.id}/edit`}
+              data-testid={`customer-profile-invoice-row-${i.id}`}
+              className="font-semibold text-firefox-deep hover:underline"
+            >#{i.invoice_no || i.id.slice(0, 6)}</Link>
+          </td>
           <td className="p-3 text-firefox-deep/65 text-sm">{(i.created_at || "").slice(0, 10)}</td>
           <td className="p-3"><span className={`text-xs font-bold uppercase tracking-wide px-2 py-0.5 rounded ${i.status === "paid" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>{i.status}</span></td>
           <td className="p-3 text-firefox-blue font-semibold">{fmtMoney(i.amount)}</td>
