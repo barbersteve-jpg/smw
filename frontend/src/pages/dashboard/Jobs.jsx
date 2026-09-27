@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
 import { toDatetimeLocalInput, toDateInput } from "@/lib/dates";
+import useFocusScroll from "@/hooks/useFocusScroll";
 
 const EMPTY = { title: "", customer_id: "", customer_name: "", description: "", scheduled_at: "", status: "scheduled", price: 0, address: "", service_address: null, service_address_key: "", staff_ids: [], recurrence: "none", recurrence_until: "", lead_id: "", line_items: [] };
 const STATUSES = ["unscheduled", "scheduled", "in_progress", "completed", "cancelled"];
@@ -97,6 +98,7 @@ export default function Jobs() {
     return out;
   }, [items]);
   const visible = showOccurrences ? items : parents;
+  useFocusScroll(visible);
 
   const upd = (k) => (e) => setForm((s) => ({ ...s, [k]: e.target.value }));
 
@@ -363,7 +365,7 @@ export default function Jobs() {
                 const occ = childrenByParent[j.id] || [];
                 const checked = sel.isSelected(j.id);
                 return (
-                  <tr key={j.id} className={`border-t border-firefox-deep/10 ${j.parent_job_id ? "bg-firefox-deep/[0.02]" : ""} ${checked ? "bg-firefox-orange/[0.04]" : ""}`}>
+                  <tr key={j.id} data-focus-id={j.id} data-testid={`job-row-${j.id}`} className={`border-t border-firefox-deep/10 ${j.parent_job_id ? "bg-firefox-deep/[0.02]" : ""} ${checked ? "bg-firefox-orange/[0.04]" : ""}`}>
                     <td className="p-4">
                       <input
                         type="checkbox"

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
+import useFocusScroll from "@/hooks/useFocusScroll";
 
 const STATUSES = ["new", "contact_only", "contacted", "quoted", "booked", "lost"];
 const STATUS_LABEL = {
@@ -130,6 +131,7 @@ export default function Leads() {
     [items, filter],
   );
   const sel = useBulkSelection(visible);
+  useFocusScroll(visible);
 
   // Per-status counts drive the filter chip badges (so "ABANDONED · 3" screams
   // for attention on the leads page whenever a visitor bails mid-quote).
@@ -218,7 +220,7 @@ export default function Leads() {
           {visible.map((l) => {
             const checked = sel.isSelected(l.id);
             return (
-            <article key={l.id} className={`rounded-xl border bg-white p-5 transition ${checked ? "border-firefox-orange ring-1 ring-firefox-orange/30" : "border-firefox-deep/10"}`}>
+            <article key={l.id} data-focus-id={l.id} data-testid={`lead-card-${l.id}`} className={`rounded-xl border bg-white p-5 transition ${checked ? "border-firefox-orange ring-1 ring-firefox-orange/30" : "border-firefox-deep/10"}`}>
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <input

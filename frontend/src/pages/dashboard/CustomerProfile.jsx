@@ -237,7 +237,11 @@ export default function CustomerProfile() {
       {tab === "overview" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <RecentList title="Recent jobs" rows={jobs.slice(0, 5)} empty="No jobs yet" renderRow={(j) => (
-            <Link to={`/dashboard/jobs?focus=${j.id}`} className="flex items-center justify-between gap-3 py-2.5 px-3 rounded-lg hover:bg-firefox-deep/[0.03]">
+            <Link
+              to={`/dashboard/jobs?focus=${j.id}`}
+              data-testid={`customer-profile-job-${j.id}`}
+              className="flex items-center justify-between gap-3 py-2.5 px-3 rounded-lg hover:bg-firefox-deep/[0.03]"
+            >
               <div className="min-w-0">
                 <div className="font-semibold text-firefox-deep truncate">{j.title}</div>
                 <div className="text-xs text-firefox-deep/55">{fmtLocalDate(j.scheduled_at)}{j.scheduled_at && ` · ${fmtLocalTime(j.scheduled_at)}`}</div>
@@ -262,7 +266,13 @@ export default function CustomerProfile() {
       )}
       {tab === "jobs" && <ItemTable rows={jobs} empty="No jobs yet" columns={["Title", "Scheduled", "Status", "Amount"]} render={(j) => (
         <tr key={j.id} className="border-t border-firefox-deep/10">
-          <td className="p-3"><Link to={`/dashboard/jobs?focus=${j.id}`} className="font-semibold text-firefox-deep hover:underline">{j.title}</Link></td>
+          <td className="p-3">
+            <Link
+              to={`/dashboard/jobs?focus=${j.id}`}
+              data-testid={`customer-profile-job-row-${j.id}`}
+              className="font-semibold text-firefox-deep hover:underline"
+            >{j.title}</Link>
+          </td>
           <td className="p-3 text-firefox-deep/65 text-sm whitespace-nowrap">{j.scheduled_at ? `${fmtLocalDate(j.scheduled_at)} · ${fmtLocalTime(j.scheduled_at)}` : "—"}</td>
           <td className="p-3"><span className="text-xs font-bold uppercase tracking-wide px-2 py-0.5 rounded bg-firefox-deep/10 text-firefox-deep">{j.status}</span></td>
           <td className="p-3 text-firefox-blue font-semibold">{fmtMoney(j.price)}</td>
@@ -270,7 +280,13 @@ export default function CustomerProfile() {
       )} />}
       {tab === "estimates" && <ItemTable rows={estimates} empty="No estimates yet" columns={["Title", "Created", "Status", "Amount"]} render={(e) => (
         <tr key={e.id} className="border-t border-firefox-deep/10">
-          <td className="p-3"><Link to={`/dashboard/estimates`} className="font-semibold text-firefox-deep hover:underline">{e.title || `Estimate #${e.estimate_no || e.id.slice(0, 6)}`}</Link></td>
+          <td className="p-3">
+            <Link
+              to={`/dashboard/estimates/${e.id}`}
+              data-testid={`customer-profile-estimate-row-${e.id}`}
+              className="font-semibold text-firefox-deep hover:underline"
+            >{e.title || `Estimate #${e.estimate_no || e.id.slice(0, 6)}`}</Link>
+          </td>
           <td className="p-3 text-firefox-deep/65 text-sm">{(e.created_at || "").slice(0, 10)}</td>
           <td className="p-3"><span className="text-xs font-bold uppercase tracking-wide px-2 py-0.5 rounded bg-firefox-deep/10 text-firefox-deep">{e.status}</span></td>
           <td className="p-3 text-firefox-blue font-semibold">{fmtMoney(e.total || e.amount)}</td>
@@ -291,7 +307,12 @@ export default function CustomerProfile() {
         </tr>
       )} />}
       {tab === "leads" && <ItemTable rows={leads} empty="No leads" columns={["Source", "Created", "Status", "Notes"]} render={(l) => (
-        <tr key={l.id} className="border-t border-firefox-deep/10">
+        <tr
+          key={l.id}
+          onClick={() => nav(`/dashboard/leads?focus=${l.id}`)}
+          data-testid={`customer-profile-lead-row-${l.id}`}
+          className="border-t border-firefox-deep/10 cursor-pointer hover:bg-firefox-deep/[0.03]"
+        >
           <td className="p-3 font-semibold text-firefox-deep">{l.source || "—"}</td>
           <td className="p-3 text-firefox-deep/65 text-sm">{(l.created_at || "").slice(0, 10)}</td>
           <td className="p-3"><span className="text-xs font-bold uppercase tracking-wide px-2 py-0.5 rounded bg-firefox-deep/10 text-firefox-deep">{l.status}</span></td>
