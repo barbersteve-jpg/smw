@@ -1938,6 +1938,187 @@ async def send_invoice(iid: str, background: BackgroundTasks, attach_account_inf
     return {"ok": True, **out}
 
 
+# ---------------------------- Customer statement ----------------------------
+class StatementIn(BaseModel):
+    start: Optional[str] = None
+    end: Optional[str] = None
+    outstanding_only: bool = False
+    to: Optional[str] = None  # optional override recipient (defaults to customer.email)
+
+
+async def _get_customer_scoped(cid: str, user: dict) -> dict:
+    """Return the customer visible to this user (same rules as GET /customers/{cid})."""
+    allowed = user.get("tenant_ids") or []
+    if user.get("active_tenant_id") and user["active_tenant_id"] not in allowed:
+        allowed = allowed + [user["active_tenant_id"]]
+    if not allowed:
+        allowed = [DEFAULT_TENANT_ID]
+    c = await db.customers.find_one(
+        {"id": cid, "$or": [{"owner_id": user["id"]}, {"tenant_id": {"$in": allowed}}]},
+        {"_id": 0},
+    )
+    if not c:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return c
+
+
+def _in_range(inv: dict, start: Optional[str], end: Optional[str]) -> bool:
+    """Filter invoices by created_at date (ISO string). Inclusive on both ends."""
+    d = (inv.get("created_at") or "")[:10]
+    if not d:
+        return True
+    if start and d < start:
+        return False
+    if end and d > end:
+        return False
+    return True
+
+
+async def _fetch_statement_invoices(customer: dict, start: Optional[str], end: Optional[str], outstanding_only: bool) -> list:
+    q = {"customer_id": customer["id"]}
+    invs = await db.invoices.find(q, {"_id": 0}).to_list(1000)
+    invs = [i for i in invs if _in_range(i, start, end)]
+    if outstanding_only:
+        invs = [i for i in invs if (i.get("status") or "").lower() != "paid"]
+    invs.sort(key=lambda x: (x.get("created_at") or ""))
+    return invs
+
+
+def _statement_html(*, customer: dict, invoices: list, period_label: str, brand_name: str, outstanding_only: bool) -> str:
+    name = customer.get("business_name") or customer.get("name") or "there"
+    first = str(name).split(" ")[0] if name else "there"
+    total = sum(float(i.get("amount") or 0) for i in invoices)
+    paid = sum(float(i.get("amount") or 0) for i in invoices if (i.get("status") or "").lower() == "paid")
+    balance = round(total - paid, 2)
+    rows_html = ""
+    for i in invoices[:12]:  # keep the email compact; PDF has the full list
+        status = (i.get("status") or "draft").lower()
+        rows_html += (
+            f"<tr>"
+            f"<td style='padding:6px 8px;border-bottom:1px solid #E5E7EB;color:#0A192F'>#{i.get('invoice_no') or (i.get('id') or '')[:6]}</td>"
+            f"<td style='padding:6px 8px;border-bottom:1px solid #E5E7EB;color:#6B7280;font-size:12px'>{(i.get('created_at') or '')[:10] or '—'}</td>"
+            f"<td style='padding:6px 8px;border-bottom:1px solid #E5E7EB;color:#0A192F;font-weight:600;text-transform:uppercase;font-size:11px'>{status}</td>"
+            f"<td style='padding:6px 8px;border-bottom:1px solid #E5E7EB;text-align:right;color:#0A192F;font-weight:700'>${float(i.get('amount') or 0):,.2f}</td>"
+            f"</tr>"
+        )
+    if not invoices:
+        rows_html = "<tr><td colspan='4' style='padding:16px;text-align:center;color:#6B7280'>No invoices in this period.</td></tr>"
+    extra_row = ""
+    if len(invoices) > 12:
+        extra_row = f"<tr><td colspan='4' style='padding:8px;text-align:center;color:#6B7280;font-size:12px'>+ {len(invoices) - 12} more — see attached PDF for the full list</td></tr>"
+    scope_line = "Outstanding invoices only" if outstanding_only else "All invoices"
+    return f"""
+    <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A192F;background:#F5F7FA;padding:24px">
+      <div style="max-width:600px;margin:0 auto;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E5E7EB">
+        <div style="background:#0A192F;padding:24px 28px;color:#FFFFFF">
+          <div style="color:rgba(255,255,255,0.7);font-size:11px;letter-spacing:0.14em;text-transform:uppercase">Account Statement</div>
+          <div style="font-size:18px;font-weight:700;margin-top:4px">{brand_name}</div>
+          <div style="color:rgba(255,255,255,0.7);font-size:12px;margin-top:6px">{period_label} · {scope_line}</div>
+        </div>
+        <div style="padding:24px 28px">
+          <p style="margin:0 0 6px;font-size:16px">Hi {first},</p>
+          <p style="margin:0 0 16px;color:#4B5563;line-height:1.5">Please find your account statement below. A branded PDF copy is attached for your records.</p>
+          <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:13px">
+            <thead>
+              <tr style="background:#F9FAFB">
+                <th style="text-align:left;padding:8px;color:#6B7280;font-weight:700;font-size:11px;letter-spacing:0.06em;text-transform:uppercase">Invoice</th>
+                <th style="text-align:left;padding:8px;color:#6B7280;font-weight:700;font-size:11px;letter-spacing:0.06em;text-transform:uppercase">Date</th>
+                <th style="text-align:left;padding:8px;color:#6B7280;font-weight:700;font-size:11px;letter-spacing:0.06em;text-transform:uppercase">Status</th>
+                <th style="text-align:right;padding:8px;color:#6B7280;font-weight:700;font-size:11px;letter-spacing:0.06em;text-transform:uppercase">Amount</th>
+              </tr>
+            </thead>
+            <tbody>{rows_html}{extra_row}</tbody>
+          </table>
+          <table style="width:100%;border-collapse:collapse;margin-top:18px">
+            <tr><td style="padding:4px 8px;color:#6B7280">Billed</td><td style="padding:4px 8px;text-align:right;color:#0A192F;font-weight:600">${total:,.2f}</td></tr>
+            <tr><td style="padding:4px 8px;color:#6B7280">Paid</td><td style="padding:4px 8px;text-align:right;color:#16A34A;font-weight:600">${paid:,.2f}</td></tr>
+            <tr><td style="padding:10px 8px;border-top:2px solid #0A192F;font-size:15px;font-weight:800">Balance due</td><td style="padding:10px 8px;border-top:2px solid #0A192F;text-align:right;font-size:20px;font-weight:800;color:#FF7139">${balance:,.2f}</td></tr>
+          </table>
+          <p style="margin:18px 0 0;color:#6B7280;font-size:12px">Questions about this statement? Just reply to this email — we'll sort it out fast.</p>
+        </div>
+      </div>
+    </div>
+    """
+
+
+@api.get("/customers/{cid}/statement/pdf")
+async def customer_statement_pdf(
+    cid: str,
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    outstanding_only: bool = False,
+    user: dict = Depends(get_current_user),
+):
+    """Admin preview: render the customer statement as an inline PDF."""
+    from statement_pdf import build_statement_pdf as _build_stmt
+    customer = await _get_customer_scoped(cid, user)
+    invoices = await _fetch_statement_invoices(customer, start, end, outstanding_only)
+    hst_no = await _hst_for_doc({"tenant_id": customer.get("tenant_id") or DEFAULT_TENANT_ID})
+    branding = await _branding_for({"tenant_id": customer.get("tenant_id") or DEFAULT_TENANT_ID})
+    pdf_bytes = _build_stmt(
+        customer=customer, invoices=invoices,
+        period_start=start, period_end=end,
+        hst_number=hst_no, branding=branding,
+        outstanding_only=outstanding_only,
+    )
+    brand = await _doc_brand_slug({"tenant_id": customer.get("tenant_id") or DEFAULT_TENANT_ID})
+    safe_name = "".join(ch for ch in (customer.get("name") or "customer") if ch.isalnum() or ch in "-_") or "customer"
+    return FastAPIResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{brand}-Statement-{safe_name}.pdf"'},
+    )
+
+
+@api.post("/customers/{cid}/statement/send")
+async def send_customer_statement(cid: str, body: StatementIn, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+    """Email the customer a branded statement (PDF attached, HTML summary in body)."""
+    from statement_pdf import build_statement_pdf as _build_stmt
+    customer = await _get_customer_scoped(cid, user)
+    to_addr = (body.to or customer.get("email") or "").strip()
+    if not to_addr:
+        raise HTTPException(status_code=400, detail="Customer has no email on file — add one or pass an override recipient")
+    invoices = await _fetch_statement_invoices(customer, body.start, body.end, body.outstanding_only)
+    tid = customer.get("tenant_id") or DEFAULT_TENANT_ID
+    hst_no = await _hst_for_doc({"tenant_id": tid})
+    branding = await _branding_for({"tenant_id": tid})
+    brand_name = (branding or {}).get("name") or "Simcoe Mobile Wash"
+    pdf_bytes = _build_stmt(
+        customer=customer, invoices=invoices,
+        period_start=body.start, period_end=body.end,
+        hst_number=hst_no, branding=branding,
+        outstanding_only=body.outstanding_only,
+    )
+    period_label = f"{(body.start or 'All time')} – {(body.end or 'today')}"
+    subj = f"{brand_name} — Account statement ({period_label})"
+    balance = round(sum(float(i.get("amount") or 0) for i in invoices if (i.get("status") or "").lower() != "paid"), 2)
+    if balance > 0:
+        subj = f"{brand_name} — Account statement: ${balance:,.2f} outstanding"
+    brand_slug = await _doc_brand_slug({"tenant_id": tid})
+    safe_name = "".join(ch for ch in (customer.get("name") or "customer") if ch.isalnum() or ch in "-_") or "customer"
+    pdf_name = f"{brand_slug}-Statement-{safe_name}.pdf"
+    html = _statement_html(
+        customer=customer, invoices=invoices,
+        period_label=period_label, brand_name=brand_name,
+        outstanding_only=body.outstanding_only,
+    )
+    background.add_task(_send_customer_email, to_addr, subj, html, pdf_bytes, pdf_name, None)
+    # Stamp customer with the last statement send timestamp for audit/UI.
+    await db.customers.update_one(
+        {"id": cid},
+        {"$set": {"last_statement_sent_at": datetime.now(timezone.utc).isoformat(),
+                  "last_statement_sent_to": to_addr}},
+    )
+    return {
+        "ok": True,
+        "to": to_addr,
+        "invoice_count": len(invoices),
+        "balance": balance,
+        "period_start": body.start,
+        "period_end": body.end,
+    }
+
+
 @api.post("/leads/{lead_id}/payment-request")
 async def request_lead_payment(lead_id: str, body: PaymentRequestIn, background: BackgroundTasks, user: dict = Depends(require_admin)):
     """Admin asks the customer to prepay (full) or pay a deposit on an approved quote."""

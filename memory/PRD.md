@@ -1,5 +1,16 @@
 # Simcoe Mobile Wash — Product Notes
 
+## Latest changes (2026-02 — Email Customer Statement)
+- **What**: New "Email Statement" action on the Customer Profile page. Owner picks a date range (YTD default; presets for Last 90 days, Last 12 months, All time), toggles "Outstanding only", optionally overrides the recipient email, then previews the branded PDF or sends it via Microsoft Graph.
+- **Files**:
+  - `backend/statement_pdf.py` — new branded statement PDF (reuses `pdf_common` for consistent SMW/Scoop It look). Renders header/party blocks, invoice list (Invoice / Date / Due / Status / Amount / Balance), and a summary block (Invoices count, Billed, Paid, Balance due).
+  - `backend/server.py` — new endpoints: `GET /api/customers/{cid}/statement/pdf` (admin preview, inline PDF) and `POST /api/customers/{cid}/statement/send` (queues Microsoft Graph email with PDF attached, stamps `last_statement_sent_at/to` on the customer doc).
+  - `frontend/src/components/dashboard/EmailStatementModal.jsx` — new modal with presets, date pickers, outstanding-only toggle, recipient override, Preview PDF (blob → new tab), Send.
+  - `frontend/src/pages/dashboard/CustomerProfile.jsx` — new "Email statement" button in header, wired to modal.
+- **Tenant-aware**: uses `_branding_for` / `_hst_for_doc` / `_doc_brand_slug` so SMW customers get SMW branding + HST, Scoop It customers get Scoop It branding, no HST leakage.
+- **Verified**: curl smoke test returned 200 with a 135 KB PDF; send endpoint returned `{ok:true, invoice_count, balance}`. Modal opens cleanly on customer profile (playwright screenshot).
+
+
 ## Latest changes (2026-07-06 — Work Order "not scheduled" status)
 - **Symptom**: WOs auto-created from approved leads without a date (`scheduled_at=None`) were showing status="scheduled" in the WO list — misleading, since they still need a date + staff assigned.
 - **Fix**:

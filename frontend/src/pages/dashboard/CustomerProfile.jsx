@@ -5,11 +5,12 @@ import { toast } from "sonner";
 import {
   ArrowLeft, Mail, Phone, MapPin, Building2, Home, Pencil, Trash2,
   Briefcase, FileText, Receipt, ClipboardList, Sparkles, DollarSign,
-  Calendar, ExternalLink,
+  Calendar, ExternalLink, Send,
 } from "lucide-react";
 import { fmtLocalDate, fmtLocalTime } from "@/lib/dates";
 import { mapsSearchUrl } from "@/lib/maps";
 import MonthlyBillingCard from "@/components/dashboard/MonthlyBillingCard";
+import EmailStatementModal from "@/components/dashboard/EmailStatementModal";
 
 const fmtMoney = (n) => `$${Number(n || 0).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -30,6 +31,7 @@ export default function CustomerProfile() {
   const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("overview");
+  const [statementOpen, setStatementOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -96,6 +98,7 @@ export default function CustomerProfile() {
   const billingLine = [billing.street, billing.suite, billing.city, billing.province, billing.postal_code].filter(Boolean).join(", ") || customer.address || "";
 
   return (
+    <>
     <div className="space-y-6" data-testid="customer-profile-page">
       <Link to="/dashboard/customers" className="inline-flex items-center gap-1.5 text-sm font-semibold text-firefox-deep/65 hover:text-firefox-orange" data-testid="customer-profile-back">
         <ArrowLeft size={14} /> Back to customers
@@ -136,6 +139,14 @@ export default function CustomerProfile() {
             title="Create a new invoice for this customer"
           >
             <Receipt size={13} /> New invoice
+          </button>
+          <button
+            onClick={() => setStatementOpen(true)}
+            data-testid="customer-profile-email-statement"
+            className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5"
+            title="Email an account statement to this customer"
+          >
+            <Send size={13} /> Email statement
           </button>
           <button onClick={() => nav(`/dashboard/customers?edit=${id}`)} data-testid="customer-profile-edit" className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5">
             <Pencil size={13} /> Edit
@@ -330,6 +341,13 @@ export default function CustomerProfile() {
         </tr>
       )} />}
     </div>
+    <EmailStatementModal
+      open={statementOpen}
+      onClose={() => setStatementOpen(false)}
+      customerId={id}
+      defaultEmail={customer.email || ""}
+    />
+    </>
   );
 }
 
