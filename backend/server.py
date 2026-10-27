@@ -837,6 +837,102 @@ async def list_form_submissions(user: dict = Depends(get_current_user), customer
     return docs
 
 
+@api.get("/form-submissions/wash-report")
+async def wash_report(
+    user: dict = Depends(get_current_user),
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    customer_id: Optional[str] = None,
+):
+    """Flatten form submissions into one row per cleaned unit.
+
+    For each submission in the date range:
+      - walk every section of the embedded `form_snapshot`
+      - for each `toggle_grid` field, iterate the options the tech actually
+        TICKED (``submission.data[field_id]``) — options NOT in the array
+        are skipped per the user's requirement ("do not include those not
+        cleaned").
+
+    Section ``title`` is the vehicle TYPE (e.g. "Straight Trucks"); the
+    toggle_grid option is the unit NUMBER. The field ``f_date`` is used as
+    the service date when present (falls back to ``submitted_at``).
+    """
+    q = _scope(user)
+    if customer_id:
+        q["customer_id"] = customer_id
+    # Date filtering happens on service date below (not submitted_at), so we
+    # fetch broadly and filter in Python. For typical fleet log volumes this
+    # stays well under 10k rows.
+    subs = await db.form_submissions.find(q, {"_id": 0}).sort("submitted_at", -1).to_list(5000)
+
+    rows: List[Dict[str, Any]] = []
+    for s in subs:
+        data = s.get("data") or {}
+        snap = s.get("form_snapshot") or {}
+        # Pick service date: prefer any field whose id starts with "f_date" or type=="date",
+        # fall back to submitted_at (date part).
+        service_date = ""
+        for sec in snap.get("sections") or []:
+            for f in sec.get("fields") or []:
+                if f.get("type") == "date":
+                    v = data.get(f.get("id"))
+                    if v:
+                        service_date = str(v)[:10]
+                        break
+            if service_date:
+                break
+        if not service_date:
+            service_date = (s.get("submitted_at") or "")[:10]
+        if start and service_date < start:
+            continue
+        if end and service_date > end:
+            continue
+
+        for sec in snap.get("sections") or []:
+            vehicle_type = (sec.get("title") or "").strip() or "Other"
+            for f in sec.get("fields") or []:
+                if f.get("type") != "toggle_grid":
+                    continue
+                cleaned_values = data.get(f.get("id")) or []
+                if not isinstance(cleaned_values, list):
+                    continue
+                for unit in cleaned_values:
+                    unit_str = str(unit).strip()
+                    if not unit_str:
+                        continue
+                    rows.append({
+                        "service_date": service_date,
+                        "submission_id": s.get("id"),
+                        "customer_id": s.get("customer_id"),
+                        "customer_name": s.get("customer_name") or "",
+                        "tech_name": s.get("tech_name") or "",
+                        "vehicle_type": vehicle_type,
+                        "field_label": (f.get("label") or "").strip(),
+                        "unit": unit_str,
+                        "form_title": s.get("form_title") or snap.get("title") or "",
+                    })
+    # Sort newest service date first, then by type/unit for stability
+    rows.sort(key=lambda r: (r["service_date"], r["vehicle_type"], r["unit"]), reverse=True)
+
+    # Build a type → count summary so the UI can show "Straight Trucks: 42" chips
+    summary: Dict[str, int] = {}
+    for r in rows:
+        summary[r["vehicle_type"]] = summary.get(r["vehicle_type"], 0) + 1
+    summary_sorted = sorted(
+        [{"vehicle_type": k, "count": v} for k, v in summary.items()],
+        key=lambda x: x["count"],
+        reverse=True,
+    )
+
+    return {
+        "rows": rows,
+        "summary": summary_sorted,
+        "total": len(rows),
+        "start": start,
+        "end": end,
+    }
+
+
 @api.get("/form-submissions/{sid}")
 async def get_form_submission(sid: str, user: dict = Depends(get_current_user)):
     doc = await db.form_submissions.find_one({"id": sid, "owner_id": user["id"]}, {"_id": 0})

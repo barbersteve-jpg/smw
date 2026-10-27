@@ -1,5 +1,13 @@
 # Simcoe Mobile Wash — Product Notes
 
+## Latest changes (2026-02 — Wash Report on Forms)
+- **What**: New "Wash Report" tab on the Forms page lets owners pick a date range and see every vehicle actually cleaned. Shows one row per cleaned unit (Date, Customer, Vehicle Type, Unit #, Tech, Form). Skips options the tech didn't tick, per the user's requirement.
+- **Files**:
+  - `backend/server.py` — new `GET /api/form-submissions/wash-report?start=&end=&customer_id=` (registered BEFORE `/{sid}` so path doesn't collide). Walks each submission's `form_snapshot`, finds `toggle_grid` fields, emits one row per OPTION present in `data[field_id]`. Service date pulled from first `date` field in the snapshot (fallback to `submitted_at`).
+  - `frontend/src/pages/dashboard/Forms.jsx` — new third tab "Wash Report", mounts the new `WashReportTab` component. Date pickers with presets (7/30/90/365 days), customer filter, summary cards (Total + top 3 vehicle types), detail table, CSV export.
+- **Verified**: curl returned 39 cleaned units (37 Straight Trucks + 2 Work performed) across 23 submissions in the DB; narrow date filter (Feb 2026) returned 36 as expected. UI screenshot confirmed all pieces render correctly.
+
+
 ## Latest changes (2026-02 — Marketing campaigns for seasonal deals)
 - **What**: Owner can create, test-send, and broadcast CASL-compliant email campaigns to a filtered segment of SMW customers. Audience filters: customer kind (residential/commercial/fleet), skip-outstanding-balance toggle, tag match. Each send is stored with sent/failed counts; status chip updates live (polling every 15 s).
 - **Files**:

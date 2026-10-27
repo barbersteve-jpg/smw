@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
-import { Plus, Trash2, ClipboardList, ExternalLink, Eye, FileDown, ArrowLeft, GripVertical, Search } from "lucide-react";
+import { Plus, Trash2, ClipboardList, ExternalLink, Eye, FileDown, ArrowLeft, GripVertical, Search, Truck, Calendar } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useBulkSelection } from "@/hooks/useBulkSelection";
 import BulkDeleteBar from "@/components/dashboard/BulkDeleteBar";
@@ -337,9 +337,10 @@ export default function Forms() {
         {[
           { key: "customers", label: "Customers", count: fleetCustomers.length },
           { key: "submissions", label: "Submissions", count: submissions.length },
+          { key: "report", label: "Wash Report", count: null },
         ].map((t) => (
           <button key={t.key} onClick={() => setTab(t.key)} data-testid={`forms-tab-${t.key}`} className={`px-4 py-2.5 text-sm font-bold border-b-2 -mb-px transition ${tab === t.key ? "border-firefox-orange text-firefox-deep" : "border-transparent text-firefox-deep/55 hover:text-firefox-deep"}`}>
-            {t.label} <span className="ml-1 text-xs text-firefox-deep/45">({t.count})</span>
+            {t.label} {t.count !== null && <span className="ml-1 text-xs text-firefox-deep/45">({t.count})</span>}
           </button>
         ))}
       </div>
@@ -431,7 +432,7 @@ export default function Forms() {
           </table>
         </div>
         </>
-      ) : (
+      ) : tab === "submissions" ? (
         <div className="space-y-3">
         <BulkDeleteBar
           count={sel.count}
@@ -509,7 +510,9 @@ export default function Forms() {
           </table>
         </div>
         </div>
-      )}
+      ) : null}
+
+      {tab === "report" && <WashReportTab customers={fleetCustomers} />}
 
       <Dialog open={!!viewing} onOpenChange={(o) => !o && setViewing(null)}>
         <DialogContent className="max-w-2xl">
@@ -522,6 +525,157 @@ export default function Forms() {
     </div>
   );
 }
+
+function WashReportTab({ customers }) {
+  const defaultEnd = new Date().toISOString().slice(0, 10);
+  const defaultStart = (() => { const d = new Date(); d.setDate(d.getDate() - 30); return d.toISOString().slice(0, 10); })();
+  const [start, setStart] = useState(defaultStart);
+  const [end, setEnd] = useState(defaultEnd);
+  const [customerId, setCustomerId] = useState("");
+  const [report, setReport] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (start) params.set("start", start);
+      if (end) params.set("end", end);
+      if (customerId) params.set("customer_id", customerId);
+      const { data } = await api.get(`/form-submissions/wash-report?${params.toString()}`);
+      setReport(data);
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Could not load report");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Auto-load on first render with the 30-day default so the owner sees data instantly.
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+
+  const applyPreset = (days) => {
+    const today = new Date();
+    const s = new Date(); s.setDate(today.getDate() - days);
+    setStart(s.toISOString().slice(0, 10));
+    setEnd(today.toISOString().slice(0, 10));
+  };
+
+  const downloadCsv = () => {
+    if (!report?.rows?.length) return;
+    const header = ["Service Date", "Customer", "Vehicle Type", "Unit #", "Technician", "Form"];
+    const esc = (v) => {
+      const s = (v ?? "").toString();
+      return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [header.join(",")].concat(
+      report.rows.map((r) => [r.service_date, r.customer_name, r.vehicle_type, r.unit, r.tech_name, r.form_title].map(esc).join(","))
+    );
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `wash-report_${start || "all"}_${end || "today"}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+
+  return (
+    <div className="space-y-5" data-testid="wash-report-tab">
+      <div className="rounded-xl border border-firefox-deep/10 bg-white p-4 space-y-3">
+        <div className="flex flex-wrap gap-2">
+          {[{ k: 7, l: "Last 7 days" }, { k: 30, l: "Last 30 days" }, { k: 90, l: "Last 90 days" }, { k: 365, l: "Last year" }].map((p) => (
+            <button key={p.k} type="button" onClick={() => applyPreset(p.k)} data-testid={`wash-report-preset-${p.k}`}
+              className="px-3 py-1.5 rounded-full text-xs font-bold border border-firefox-deep/15 bg-firefox-deep/5 hover:bg-firefox-orange/10 hover:border-firefox-orange/40 text-firefox-deep transition">
+              {p.l}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <label className="block">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-firefox-deep/60">Start</span>
+            <input type="date" value={start} onChange={(e) => setStart(e.target.value)} data-testid="wash-report-start" className="mt-1 w-full px-3 py-2 rounded-md border border-firefox-deep/15 text-sm" />
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-firefox-deep/60">End</span>
+            <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} data-testid="wash-report-end" className="mt-1 w-full px-3 py-2 rounded-md border border-firefox-deep/15 text-sm" />
+          </label>
+          <label className="block md:col-span-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-firefox-deep/60">Customer (optional)</span>
+            <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} data-testid="wash-report-customer" className="mt-1 w-full px-3 py-2 rounded-md border border-firefox-deep/15 text-sm bg-white">
+              <option value="">All customers</option>
+              {customers.map((c) => (<option key={c.id} value={c.id}>{c.name || c.business_name}</option>))}
+            </select>
+          </label>
+        </div>
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <button type="button" onClick={load} disabled={loading} data-testid="wash-report-run" className="btn-primary px-4 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60">
+            {loading ? "Running…" : "Run report"}
+          </button>
+          <button type="button" onClick={downloadCsv} disabled={!report?.rows?.length} data-testid="wash-report-csv" className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40">
+            <FileDown size={13} /> Export CSV
+          </button>
+        </div>
+      </div>
+
+      {report && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="rounded-xl border border-firefox-deep/10 bg-white p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-firefox-deep/55">Total cleaned</div>
+            <div className="text-3xl font-extrabold text-firefox-orange mt-1" data-testid="wash-report-total">{report.total.toLocaleString()}</div>
+            <div className="text-xs text-firefox-deep/55 mt-0.5">units in range</div>
+          </div>
+          {report.summary.slice(0, 3).map((s) => (
+            <div key={s.vehicle_type} className="rounded-xl border border-firefox-deep/10 bg-white p-4">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-firefox-deep/55 flex items-center gap-1"><Truck size={11} /> {s.vehicle_type}</div>
+              <div className="text-3xl font-extrabold text-firefox-deep mt-1">{s.count.toLocaleString()}</div>
+              <div className="text-xs text-firefox-deep/55 mt-0.5">units cleaned</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
+            <tr>
+              <th className="p-3"><Calendar size={12} className="inline mr-1" />Date</th>
+              <th className="p-3">Customer</th>
+              <th className="p-3">Vehicle Type</th>
+              <th className="p-3">Unit #</th>
+              <th className="p-3">Technician</th>
+              <th className="p-3">Form</th>
+            </tr>
+          </thead>
+          <tbody>
+            {!report ? (
+              <tr><td colSpan={6} className="p-10 text-center text-firefox-deep/50">Pick a date range and click <b>Run report</b>.</td></tr>
+            ) : report.rows.length === 0 ? (
+              <tr><td colSpan={6} className="p-10 text-center text-firefox-deep/55">No vehicles cleaned in this range.</td></tr>
+            ) : report.rows.map((r, idx) => (
+              <tr key={`${r.submission_id}-${r.vehicle_type}-${r.unit}-${idx}`} className="border-t border-firefox-deep/10 hover:bg-firefox-deep/[0.02]" data-testid={`wash-report-row-${idx}`}>
+                <td className="p-3 font-mono text-xs text-firefox-deep">{r.service_date}</td>
+                <td className="p-3 font-semibold text-firefox-deep">
+                  {r.customer_id ? <Link to={`/dashboard/customers/${r.customer_id}`} className="hover:underline decoration-firefox-orange/60">{r.customer_name}</Link> : r.customer_name}
+                </td>
+                <td className="p-3 text-firefox-deep/80">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-firefox-blue/10 text-firefox-blue text-xs font-bold">
+                    <Truck size={11} /> {r.vehicle_type}
+                  </span>
+                </td>
+                <td className="p-3 font-mono font-bold text-firefox-deep">#{r.unit}</td>
+                <td className="p-3 text-firefox-deep/75">{r.tech_name || "—"}</td>
+                <td className="p-3 text-firefox-deep/60 text-xs">{r.form_title}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+
 
 function SubmissionView({ id }) {
   const [data, setData] = useState(null);
