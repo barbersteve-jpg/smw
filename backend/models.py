@@ -248,6 +248,7 @@ class InvoiceIn(BaseModel):
     line_items: List[Dict[str, Any]] = []
     due_date: Optional[str] = None
     notes: Optional[str] = ""
+    po_number: Optional[str] = ""
     discount_code: Optional[str] = ""
     discount_code_type: Optional[str] = ""
     discount_code_value: Optional[float] = 0

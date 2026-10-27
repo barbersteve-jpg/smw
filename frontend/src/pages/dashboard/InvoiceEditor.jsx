@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ArrowLeft, FileDown, Plus, Send } from "lucide-react";
 import ViewActivity from "@/components/ViewActivity";
 import { LineItemRow, PromoCodeRow } from "./estimates/EstimateParts";
+import { useTenant } from "@/context/TenantContext";
 
 const EMPTY_LI = { item_id: "", name: "", description: "", qty: 1, price: 0, discount_amount: 0, tax_percent: 13 };
 
@@ -24,12 +25,14 @@ export default function InvoiceEditor() {
 
   const [customers, setCustomers] = useState([]);
   const [items, setItems] = useState([]);
+  const { activeTenantId } = useTenant();
   const [form, setForm] = useState({
     customer_id: "", customer_name: "", customer_email: "", customer_phone: "",
     job_id: "", lead_id: "",
     kind: "standard", status: "draft", due_date: "",
     line_items: [{ ...EMPTY_LI, _k: newKey() }],
     notes: "",
+    po_number: "",
     discount_code: "", discount_code_type: "", discount_code_value: 0,
   });
   const [saved, setSaved] = useState(null);
@@ -64,6 +67,7 @@ export default function InvoiceEditor() {
       due_date: data.due_date || "",
       line_items: lines,
       notes: data.notes || "",
+      po_number: data.po_number || "",
       discount_code: data.discount_code || "",
       discount_code_type: data.discount_code_type || "",
       discount_code_value: data.discount_code_value || 0,
@@ -242,6 +246,25 @@ export default function InvoiceEditor() {
             <span className="text-sm font-bold text-firefox-deep">Due date <span className="text-firefox-deep/45 font-normal">(optional)</span></span>
             <input type="date" value={form.due_date || ""} onChange={(e) => setForm((s) => ({ ...s, due_date: e.target.value }))} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15" data-testid="invoice-due-date" />
           </label>
+          {(() => {
+            // PO number is an SMW-only field (commercial A/P teams match invoices to their PO).
+            // Shown on new invoices created inside the SMW workspace and on saved invoices stamped `tenant_id === "smw"`.
+            const tid = saved?.tenant_id || activeTenantId || "smw";
+            if (tid !== "smw") return null;
+            return (
+              <label className="block">
+                <span className="text-sm font-bold text-firefox-deep">PO number <span className="text-firefox-deep/45 font-normal">(optional)</span></span>
+                <input
+                  type="text"
+                  value={form.po_number || ""}
+                  onChange={(e) => setForm((s) => ({ ...s, po_number: e.target.value }))}
+                  placeholder="e.g. 12345"
+                  className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15"
+                  data-testid="invoice-po-number"
+                />
+              </label>
+            );
+          })()}
           <label className="block">
             <span className="text-sm font-bold text-firefox-deep">Status</span>
             <select value={form.status} onChange={(e) => setForm((s) => ({ ...s, status: e.target.value }))} className="mt-1.5 w-full px-3 py-2.5 rounded-md border border-firefox-deep/15 bg-white font-semibold" data-testid="invoice-status">

@@ -59,6 +59,10 @@ def _header_lines(inv: Dict[str, Any], st: Dict[str, ParagraphStyle]) -> List[Pa
         Paragraph(f"Issued: <b>{_fmt_date(inv.get('created_at'))}</b>", ParagraphStyle("er3", parent=normal, textColor=INK, fontSize=10, leading=12, alignment=2)),
     ]
     ref_style = ParagraphStyle("er_ref", parent=normal, textColor=MUTED, fontSize=8, leading=10, alignment=2)
+    if inv.get("po_number"):
+        # SMW customers sometimes supply a PO number; show it in the header when
+        # present so A/P teams can match the invoice to their system.
+        lines.append(Paragraph(f"PO: <b>{inv.get('po_number')}</b>", ParagraphStyle("er_po", parent=normal, textColor=INK, fontSize=10, leading=12, alignment=2)))
     if inv.get("work_order_no"):
         lines.append(Paragraph(f"Work order: <b>{inv.get('work_order_no')}</b>", ref_style))
     if inv.get("ref_estimate_no"):
