@@ -1,5 +1,19 @@
 # Simcoe Mobile Wash — Product Notes
 
+## Latest changes (2026-02 — Marketing campaigns for seasonal deals)
+- **What**: Owner can create, test-send, and broadcast CASL-compliant email campaigns to a filtered segment of SMW customers. Audience filters: customer kind (residential/commercial/fleet), skip-outstanding-balance toggle, tag match. Each send is stored with sent/failed counts; status chip updates live (polling every 15 s).
+- **Files**:
+  - `backend/routes/marketing.py` — new router. Endpoints: `GET/POST /api/marketing/campaigns`, `GET/PUT/DELETE /api/marketing/campaigns/{cid}`, `POST /api/marketing/campaigns/{cid}/audience/preview`, `POST /api/marketing/campaigns/{cid}/test-send`, `POST /api/marketing/campaigns/{cid}/send`, and the public `GET /api/unsubscribe?cid=&token=` (HMAC-signed, HTML response).
+  - `backend/server.py` — mount `marketing_router` + `marketing_public_router`.
+  - `frontend/src/pages/dashboard/Marketing.jsx` — campaigns list + full-featured editor modal (name/subject/preview/body/audience + preview + test send + send-to-all).
+  - `frontend/src/App.js` — `/dashboard/marketing` route.
+  - `frontend/src/components/dashboard/DashboardLayout.jsx` — new "Marketing" sidebar link (SMW workspace only, hidden on Scoop It via `smwOnly` flag).
+- **Compliance**: Branded email shell adds mailing address + Unsubscribe link to every send; unsubscribes flip `email_opt_out=true` on the customer and are honored on every subsequent campaign (verified: 611 → 610 after one test unsubscribe).
+- **Tenant lock**: All endpoints 403 unless `active_tenant_id == "smw"`; recipient query is pinned to `tenant_id=smw` + `email_opt_out != true`.
+- **Collections**: new `campaigns` collection (schema: id, owner_id, tenant_id, name, subject, preview_text, body_html, audience, status, recipient_count, sent_count, failed_count, created_at, sent_at). Customer gets optional `email_opt_out` + `email_opt_out_at` fields.
+- **Verified**: curl create → audience preview returned 611 matching customers → unsubscribe flow → audience dropped to 610 → playwright screenshot confirmed editor and audience preview render correctly.
+
+
 ## Latest changes (2026-02 — Email Customer Statement)
 - **What**: New "Email Statement" action on the Customer Profile page. Owner picks a date range (YTD default; presets for Last 90 days, Last 12 months, All time), toggles "Outstanding only", optionally overrides the recipient email, then previews the branded PDF or sends it via Microsoft Graph.
 - **Files**:

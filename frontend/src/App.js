@@ -50,6 +50,7 @@ import PartnerRateCard from "@/pages/PartnerRateCard";
 import Analytics from "@/pages/dashboard/Analytics";
 import ShareLinks from "@/pages/dashboard/ShareLinks";
 import DiscountCodes from "@/pages/dashboard/DiscountCodes";
+import Marketing from "@/pages/dashboard/Marketing";
 import AnalyticsProvider from "@/components/AnalyticsProvider";
 
 function App() {
@@ -111,6 +112,7 @@ function App() {
                 <Route path="analytics" element={<Analytics />} />
                 <Route path="share-links" element={<ShareLinks />} />
                 <Route path="discount-codes" element={<DiscountCodes />} />
+                <Route path="marketing" element={<Marketing />} />
                 <Route path="settings" element={<Settings />} />
               </Route>
             </Route>

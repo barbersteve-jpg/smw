@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Users, Briefcase, Receipt, CalendarDays, CreditCard, Settings, LogOut, Droplets, Inbox, Tag, HardHat, ClipboardList, Package, ScrollText, Handshake, Phone, LineChart, Share2, BadgePercent } from "lucide-react";
+import { LayoutDashboard, Users, Briefcase, Receipt, CalendarDays, CreditCard, Settings, LogOut, Droplets, Inbox, Tag, HardHat, ClipboardList, Package, ScrollText, Handshake, Phone, LineChart, Share2, BadgePercent, Megaphone } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { DASH, AUTH } from "@/constants/testIds";
 import { Toaster } from "@/components/ui/sonner";
@@ -25,6 +25,7 @@ const NAV = [
   { to: "/dashboard/analytics", label: "Analytics", icon: LineChart, key: "analytics" },
   { to: "/dashboard/share-links", label: "Share Links", icon: Share2, key: "share-links" },
   { to: "/dashboard/discount-codes", label: "Promo Codes", icon: BadgePercent, key: "discount-codes" },
+  { to: "/dashboard/marketing", label: "Marketing", icon: Megaphone, key: "marketing", smwOnly: true },
   { to: "/dashboard/settings", label: "Settings", icon: Settings, key: "settings" },
 ];
 
@@ -51,7 +52,9 @@ export default function DashboardLayout() {
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-auto">
           {[...NAV.slice(0, 8),
             ...(activeTenant?.id === "scoopit" ? [{ to: "/dashboard/monthly-billing", label: "Monthly Billing", icon: CreditCard, key: "monthly-billing" }] : []),
-            ...NAV.slice(8)].map((n) => (
+            ...NAV.slice(8)]
+            .filter((n) => !n.smwOnly || (activeTenant?.id || "smw") === "smw")
+            .map((n) => (
             <NavLink
               key={n.key}
               to={n.to}
