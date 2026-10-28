@@ -534,6 +534,7 @@ function WashReportTab({ customers }) {
   const [customerId, setCustomerId] = useState("");
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [grouped, setGrouped] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -580,6 +581,36 @@ function WashReportTab({ customers }) {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
+  // Collapse rows into one card per visit when `grouped` is on. Preserves
+  // service_date / tech / customer / notes (shared across rows), and lists each
+  // cleaned unit grouped by vehicle_type so a visit cleaning 10 trucks + 2 trailers
+  // reads naturally.
+  const visits = useMemo(() => {
+    if (!report?.rows?.length) return [];
+    const bySub = new Map();
+    for (const r of report.rows) {
+      let v = bySub.get(r.submission_id);
+      if (!v) {
+        v = {
+          submission_id: r.submission_id,
+          service_date: r.service_date,
+          customer_id: r.customer_id,
+          customer_name: r.customer_name,
+          tech_name: r.tech_name,
+          form_title: r.form_title,
+          notes: r.notes,
+          byType: new Map(),
+          totalUnits: 0,
+        };
+        bySub.set(r.submission_id, v);
+      }
+      if (!v.byType.has(r.vehicle_type)) v.byType.set(r.vehicle_type, []);
+      v.byType.get(r.vehicle_type).push(r.unit);
+      v.totalUnits += 1;
+    }
+    return Array.from(bySub.values()).sort((a, b) => (a.service_date < b.service_date ? 1 : -1));
+  }, [report]);
+
   return (
     <div className="space-y-5" data-testid="wash-report-tab">
       <div className="rounded-xl border border-firefox-deep/10 bg-white p-4 space-y-3">
@@ -612,9 +643,21 @@ function WashReportTab({ customers }) {
           <button type="button" onClick={load} disabled={loading} data-testid="wash-report-run" className="btn-primary px-4 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60">
             {loading ? "Running…" : "Run report"}
           </button>
-          <button type="button" onClick={downloadCsv} disabled={!report?.rows?.length} data-testid="wash-report-csv" className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40">
-            <FileDown size={13} /> Export CSV
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-full border border-firefox-deep/15 bg-white overflow-hidden text-[11px] font-bold" data-testid="wash-report-view-toggle">
+              <button type="button" onClick={() => setGrouped(false)} data-testid="wash-report-view-rows"
+                className={`px-3 py-1.5 transition ${!grouped ? "bg-firefox-deep text-white" : "text-firefox-deep/60 hover:text-firefox-deep"}`}>
+                Each unit
+              </button>
+              <button type="button" onClick={() => setGrouped(true)} data-testid="wash-report-view-grouped"
+                className={`px-3 py-1.5 transition ${grouped ? "bg-firefox-deep text-white" : "text-firefox-deep/60 hover:text-firefox-deep"}`}>
+                Group by visit
+              </button>
+            </div>
+            <button type="button" onClick={downloadCsv} disabled={!report?.rows?.length} data-testid="wash-report-csv" className="btn-secondary px-3 py-2 rounded-md text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40">
+              <FileDown size={13} /> Export CSV
+            </button>
+          </div>
         </div>
       </div>
 
@@ -635,6 +678,7 @@ function WashReportTab({ customers }) {
         </div>
       )}
 
+      {!grouped && (
       <div className="rounded-xl border border-firefox-deep/10 bg-white overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-firefox-deep/[0.03] text-firefox-deep/65 text-left">
@@ -675,6 +719,65 @@ function WashReportTab({ customers }) {
           </tbody>
         </table>
       </div>
+      )}
+
+      {grouped && (
+        <div className="space-y-3" data-testid="wash-report-visits">
+          {!report ? (
+            <div className="rounded-xl border border-firefox-deep/10 bg-white p-10 text-center text-firefox-deep/50">Pick a date range and click <b>Run report</b>.</div>
+          ) : visits.length === 0 ? (
+            <div className="rounded-xl border border-firefox-deep/10 bg-white p-10 text-center text-firefox-deep/55">No vehicles cleaned in this range.</div>
+          ) : visits.map((v) => (
+            <div key={v.submission_id} className="rounded-xl border border-firefox-deep/10 bg-white p-4" data-testid={`wash-report-visit-${v.submission_id}`}>
+              <div className="flex items-start justify-between flex-wrap gap-2">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs text-firefox-deep/60 bg-firefox-deep/5 px-2 py-0.5 rounded">
+                      <Calendar size={10} className="inline mr-1" />{v.service_date}
+                    </span>
+                    <span className="font-extrabold text-firefox-deep text-base">
+                      {v.customer_id ? (
+                        <Link to={`/dashboard/customers/${v.customer_id}`} className="hover:underline decoration-firefox-orange/60">{v.customer_name}</Link>
+                      ) : v.customer_name}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-firefox-deep/55 mt-0.5">
+                    {v.form_title}{v.tech_name ? ` · Tech: ${v.tech_name}` : ""}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-2xl font-extrabold text-firefox-orange leading-none">{v.totalUnits}</div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-firefox-deep/55">unit{v.totalUnits === 1 ? "" : "s"} cleaned</div>
+                </div>
+              </div>
+
+              <div className="mt-3 space-y-2">
+                {Array.from(v.byType.entries()).map(([type, units]) => (
+                  <div key={type} className="flex items-start gap-3">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-firefox-blue/10 text-firefox-blue text-xs font-bold shrink-0 mt-0.5">
+                      <Truck size={11} /> {type}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5 flex-1">
+                      {units.map((u, idx) => (
+                        <span key={`${type}-${u}-${idx}`} className="font-mono text-xs font-bold text-firefox-deep bg-firefox-deep/5 border border-firefox-deep/10 px-2 py-0.5 rounded">
+                          #{u}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {v.notes && (
+                <div className="mt-3 pt-3 border-t border-firefox-deep/10 text-xs text-firefox-deep/75">
+                  <span className="font-bold text-firefox-deep/55 uppercase tracking-wider text-[10px] mr-1">Notes</span>
+                  {v.notes}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
