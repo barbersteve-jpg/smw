@@ -890,16 +890,49 @@ async def wash_report(
 
         for sec in snap.get("sections") or []:
             vehicle_type = (sec.get("title") or "").strip() or "Other"
-            for f in sec.get("fields") or []:
-                if f.get("type") != "toggle_grid":
-                    continue
-                cleaned_values = data.get(f.get("id")) or []
-                if not isinstance(cleaned_values, list):
-                    continue
-                for unit in cleaned_values:
-                    unit_str = str(unit).strip()
-                    if not unit_str:
+            fields = sec.get("fields") or []
+            # Count checkbox fields in this section. A single standalone checkbox is
+            # almost always a confirmation ("Arrived on time ✓"), NOT a unit. A section
+            # with 2+ checkbox fields is the one-checkbox-per-unit pattern (FK Machinery,
+            # some Barrie Welding variants) — in that case each ticked checkbox LABEL is
+            # a cleaned unit. This mirrors FormFiller.jsx's grouping heuristic.
+            checkbox_count = sum(1 for f in fields if f.get("type") == "checkbox")
+            treat_checkbox_as_unit = checkbox_count >= 2
+            for f in fields:
+                ftype = f.get("type")
+                field_label = (f.get("label") or "").strip()
+                fid = f.get("id")
+
+                if ftype == "toggle_grid":
+                    cleaned_values = data.get(fid) or []
+                    if not isinstance(cleaned_values, list):
                         continue
+                    for unit in cleaned_values:
+                        unit_str = str(unit).strip()
+                        if not unit_str:
+                            continue
+                        rows.append({
+                            "service_date": service_date,
+                            "submission_id": s.get("id"),
+                            "customer_id": s.get("customer_id"),
+                            "customer_name": s.get("customer_name") or "",
+                            "tech_name": s.get("tech_name") or "",
+                            "vehicle_type": vehicle_type,
+                            "field_label": field_label,
+                            "unit": unit_str,
+                            "form_title": s.get("form_title") or snap.get("title") or "",
+                        })
+
+                elif ftype == "checkbox":
+                    # One-checkbox-per-unit style: the checkbox LABEL is the unit identifier.
+                    # Skip when NOT ticked ("do not include those not cleaned") and skip
+                    # standalone confirmation checkboxes (section has only 1 checkbox).
+                    if not treat_checkbox_as_unit:
+                        continue
+                    val = data.get(fid)
+                    if not val:
+                        continue
+                    unit_str = field_label or "✓"
                     rows.append({
                         "service_date": service_date,
                         "submission_id": s.get("id"),
@@ -907,7 +940,7 @@ async def wash_report(
                         "customer_name": s.get("customer_name") or "",
                         "tech_name": s.get("tech_name") or "",
                         "vehicle_type": vehicle_type,
-                        "field_label": (f.get("label") or "").strip(),
+                        "field_label": field_label,
                         "unit": unit_str,
                         "form_title": s.get("form_title") or snap.get("title") or "",
                     })
