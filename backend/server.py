@@ -888,6 +888,22 @@ async def wash_report(
         if end and service_date > end:
             continue
 
+        # Aggregate every notes/text field across the whole form so each cleaned-unit row
+        # carries the tech's comments for the visit. Format "<Field label>: <value>" and
+        # join with " · " to keep CSV rows single-line.
+        notes_parts: List[str] = []
+        for sec_n in snap.get("sections") or []:
+            for f_n in sec_n.get("fields") or []:
+                if f_n.get("type") in ("text", "textarea"):
+                    v = data.get(f_n.get("id"))
+                    if v is None or (isinstance(v, str) and not v.strip()):
+                        continue
+                    lbl = (f_n.get("label") or "").strip()
+                    val = str(v).strip().replace("\n", " ").replace("\r", " ")
+                    notes_parts.append(f"{lbl}: {val}" if lbl else val)
+        notes_combined = " · ".join(notes_parts)
+
+
         for sec in snap.get("sections") or []:
             vehicle_type = (sec.get("title") or "").strip() or "Other"
             fields = sec.get("fields") or []
@@ -921,6 +937,7 @@ async def wash_report(
                             "field_label": field_label,
                             "unit": unit_str,
                             "form_title": s.get("form_title") or snap.get("title") or "",
+                            "notes": notes_combined,
                         })
 
                 elif ftype == "checkbox":
@@ -943,6 +960,7 @@ async def wash_report(
                         "field_label": field_label,
                         "unit": unit_str,
                         "form_title": s.get("form_title") or snap.get("title") or "",
+                        "notes": notes_combined,
                     })
     # Sort newest service date first, then by type/unit for stability
     rows.sort(key=lambda r: (r["service_date"], r["vehicle_type"], r["unit"]), reverse=True)

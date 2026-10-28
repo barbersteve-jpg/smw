@@ -563,13 +563,13 @@ function WashReportTab({ customers }) {
 
   const downloadCsv = () => {
     if (!report?.rows?.length) return;
-    const header = ["Service Date", "Customer", "Vehicle Type", "Unit #", "Technician", "Form"];
+    const header = ["Service Date", "Customer", "Vehicle Type", "Unit #", "Technician", "Form", "Notes"];
     const esc = (v) => {
       const s = (v ?? "").toString();
       return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const lines = [header.join(",")].concat(
-      report.rows.map((r) => [r.service_date, r.customer_name, r.vehicle_type, r.unit, r.tech_name, r.form_title].map(esc).join(","))
+      report.rows.map((r) => [r.service_date, r.customer_name, r.vehicle_type, r.unit, r.tech_name, r.form_title, r.notes].map(esc).join(","))
     );
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -645,13 +645,14 @@ function WashReportTab({ customers }) {
               <th className="p-3">Unit #</th>
               <th className="p-3">Technician</th>
               <th className="p-3">Form</th>
+              <th className="p-3">Notes</th>
             </tr>
           </thead>
           <tbody>
             {!report ? (
-              <tr><td colSpan={6} className="p-10 text-center text-firefox-deep/50">Pick a date range and click <b>Run report</b>.</td></tr>
+              <tr><td colSpan={7} className="p-10 text-center text-firefox-deep/50">Pick a date range and click <b>Run report</b>.</td></tr>
             ) : report.rows.length === 0 ? (
-              <tr><td colSpan={6} className="p-10 text-center text-firefox-deep/55">No vehicles cleaned in this range.</td></tr>
+              <tr><td colSpan={7} className="p-10 text-center text-firefox-deep/55">No vehicles cleaned in this range.</td></tr>
             ) : report.rows.map((r, idx) => (
               <tr key={`${r.submission_id}-${r.vehicle_type}-${r.unit}-${idx}`} className="border-t border-firefox-deep/10 hover:bg-firefox-deep/[0.02]" data-testid={`wash-report-row-${idx}`}>
                 <td className="p-3 font-mono text-xs text-firefox-deep">{r.service_date}</td>
@@ -666,6 +667,9 @@ function WashReportTab({ customers }) {
                 <td className="p-3 font-mono font-bold text-firefox-deep">#{r.unit}</td>
                 <td className="p-3 text-firefox-deep/75">{r.tech_name || "—"}</td>
                 <td className="p-3 text-firefox-deep/60 text-xs">{r.form_title}</td>
+                <td className="p-3 text-firefox-deep/75 text-xs max-w-[280px]" title={r.notes || ""}>
+                  <div className="line-clamp-2">{r.notes || <span className="text-firefox-deep/30">—</span>}</div>
+                </td>
               </tr>
             ))}
           </tbody>
