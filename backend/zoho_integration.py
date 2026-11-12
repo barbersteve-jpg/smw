@@ -15,6 +15,7 @@ Public surface used by server.py:
 from __future__ import annotations
 
 import os
+import logging
 import secrets
 import asyncio
 from datetime import datetime, timezone, timedelta
@@ -72,6 +73,45 @@ async def _log(db, *, owner_id: str, entity_type: str, entity_id: str, operation
 
 async def _get_conn(db, owner_id: str) -> Optional[dict]:
     return await db.zoho_connections.find_one({"owner_id": owner_id})
+
+
+async def _get_or_fetch_hst_tax_id(db, owner_id: str) -> Optional[str]:
+    """Look up (and cache per-owner) the Zoho HST `tax_id` so invoice line items
+    can reference the organization's configured tax by id. Using `tax_id` is
+    required for Canadian orgs — passing `tax_percentage` alone triggers the
+    "Tax information is required" error when the contact has no tax_treatment.
+
+    Match strategy: find a tax whose name contains "HST"/"GST" at the
+    configured rate (``HST_RATE``). Cached on the ``zoho_connections`` doc as
+    ``hst_tax_id`` so we only hit /settings/taxes once per owner.
+    """
+    conn = await _get_conn(db, owner_id)
+    if not conn:
+        return None
+    cached = conn.get("hst_tax_id")
+    if cached:
+        return cached
+    try:
+        client = ZohoClient(db, owner_id)
+        resp = await client.request("GET", "/settings/taxes")
+        taxes = resp.get("taxes") or []
+        # Prefer exact-rate HST, then any HST/GST at the rate, then first taxable entry at the rate.
+        candidates = [t for t in taxes if float(t.get("tax_percentage") or 0) == HST_RATE]
+        hst = next((t for t in candidates if "HST" in (t.get("tax_name") or "").upper()), None)
+        if not hst:
+            hst = next((t for t in candidates if any(x in (t.get("tax_name") or "").upper() for x in ("HST", "GST"))), None)
+        if not hst and candidates:
+            hst = candidates[0]
+        tax_id = (hst or {}).get("tax_id")
+        if tax_id:
+            await db.zoho_connections.update_one(
+                {"owner_id": owner_id},
+                {"$set": {"hst_tax_id": tax_id, "hst_tax_name": hst.get("tax_name")}},
+            )
+        return tax_id
+    except Exception as e:  # noqa: BLE001
+        logging.warning(f"Could not fetch HST tax_id from Zoho: {e}")
+        return None
 
 
 # ----------------------------- OAuth client -------------------------------
@@ -150,7 +190,7 @@ def _split_name(c: dict) -> tuple[str, str]:
     return (parts[0] if parts else ""), (parts[1] if len(parts) > 1 else "")
 
 
-def build_contact_payload(c: dict) -> dict:
+def build_contact_payload(c: dict, *, hst_tax_id: Optional[str] = None) -> dict:
     kind = (c.get("kind") or "residential").lower()
     is_com = kind in ("commercial", "fleet")
     biz = (c.get("business_name") or "").strip()
@@ -195,18 +235,30 @@ def build_contact_payload(c: dict) -> dict:
         "billing_address": billing,
         "shipping_address": billing,
         "contact_persons": contact_persons,
+        # Zoho Canada rejects invoices for contacts that don't have a default tax
+        # attached (error 110818). Associate the org's configured HST so every
+        # new/updated contact can be invoiced immediately.
+        "is_taxable": True,
     }
+    if hst_tax_id:
+        payload["tax_id"] = hst_tax_id
     if c.get("notes"):
         payload["notes"] = c["notes"][:500]
     return {k: v for k, v in payload.items() if v not in (None, "", [])}
 
 
-def build_invoice_payload(inv: dict, *, zoho_contact_id: str) -> dict:
+def build_invoice_payload(inv: dict, *, zoho_contact_id: str, hst_tax_id: Optional[str] = None) -> dict:
     """Convert our invoice doc → Zoho Books invoice payload. Our invoices are
     single-amount (no line items in the model), so we represent them as a single
-    line. HST is 13% in Ontario (zoho will split tax + subtotal)."""
+    line. HST is 13% in Ontario (zoho will split tax + subtotal).
+
+    When ``hst_tax_id`` is provided we reference Zoho's configured HST by id —
+    required for Canadian organizations whose contacts don't have a tax_treatment
+    field set (Zoho error 110818). Falls back to ``tax_percentage`` when the
+    lookup failed, matching the pre-fix behavior for backward-compat with any
+    non-CA org that happens to connect."""
     amount = float(inv.get("amount") or 0)
-    # Our `amount` is the gross. Zoho wants pre-tax `rate` + a tax_percentage.
+    # Our `amount` is the gross. Zoho wants pre-tax `rate` + a tax reference.
     # Subtotal = amount / 1.13, rounded to 2 dp.
     rate = round(amount / (1 + HST_RATE / 100.0), 2) if amount > 0 else 0.0
     desc = (
@@ -215,13 +267,17 @@ def build_invoice_payload(inv: dict, *, zoho_contact_id: str) -> dict:
         or f"{(inv.get('kind') or 'standard').title()} invoice"
         or "Power washing service"
     )
-    line_items = [{
+    line: Dict[str, Any] = {
         "name": desc[:100],
         "description": desc[:500],
         "quantity": 1,
         "rate": rate,
-        "tax_percentage": HST_RATE,
-    }]
+    }
+    if hst_tax_id:
+        line["tax_id"] = hst_tax_id
+    else:
+        line["tax_percentage"] = HST_RATE
+    line_items = [line]
     payload: Dict[str, Any] = {
         "customer_id": zoho_contact_id,
         "line_items": line_items,
@@ -245,8 +301,9 @@ async def _ensure_customer_synced(db, owner_id: str, customer: dict) -> str:
     """Get-or-create Zoho contact for the given customer. Returns Zoho contact_id."""
     if customer.get("zoho_contact_id"):
         return customer["zoho_contact_id"]
+    hst_tax_id = await _get_or_fetch_hst_tax_id(db, owner_id)
     client = ZohoClient(db, owner_id)
-    resp = await client.request("POST", "/contacts", json=build_contact_payload(customer))
+    resp = await client.request("POST", "/contacts", json=build_contact_payload(customer, hst_tax_id=hst_tax_id))
     cid = (resp.get("contact") or {}).get("contact_id", "")
     if not cid:
         raise HTTPException(status_code=502, detail=f"Zoho create contact returned no id: {resp}")
@@ -267,14 +324,15 @@ async def sync_customer(db, owner_id: str, customer_id: str) -> bool:
     if not c:
         return False
     client = ZohoClient(db, owner_id)
+    hst_tax_id = await _get_or_fetch_hst_tax_id(db, owner_id)
     try:
         if c.get("zoho_contact_id"):
             await client.request("PUT", f"/contacts/{c['zoho_contact_id']}",
-                                 json=build_contact_payload(c))
+                                 json=build_contact_payload(c, hst_tax_id=hst_tax_id))
             await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
                        operation="update", status="success")
             return True
-        resp = await client.request("POST", "/contacts", json=build_contact_payload(c))
+        resp = await client.request("POST", "/contacts", json=build_contact_payload(c, hst_tax_id=hst_tax_id))
         cid = (resp.get("contact") or {}).get("contact_id") or (resp.get("contact_id") or "")
         if not cid:
             await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
@@ -322,8 +380,23 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> bool:
                 "billing_address": {},
             }
         zoho_contact_id = await _ensure_customer_synced(db, owner_id, customer)
+        hst_tax_id = await _get_or_fetch_hst_tax_id(db, owner_id)
+        # Belt-and-braces for Zoho CA: ensure the existing contact has the HST
+        # tax_id attached. Contacts created before this fix was shipped have
+        # `tax_id: ""` and cause error 110818 even when the invoice line item
+        # already references `tax_id`. One PUT per invoice sync is cheap.
+        if hst_tax_id and customer.get("id") and not str(customer.get("id", "")).startswith("adhoc-"):
+            try:
+                tmp_client = ZohoClient(db, owner_id)
+                await tmp_client.request(
+                    "PUT",
+                    f"/contacts/{zoho_contact_id}",
+                    json=build_contact_payload(customer, hst_tax_id=hst_tax_id),
+                )
+            except Exception as e:  # noqa: BLE001
+                logging.warning(f"Could not patch Zoho contact tax_id: {e}")
         client = ZohoClient(db, owner_id)
-        payload = build_invoice_payload(inv, zoho_contact_id=zoho_contact_id)
+        payload = build_invoice_payload(inv, zoho_contact_id=zoho_contact_id, hst_tax_id=hst_tax_id)
         # `ignore_auto_number_generation=true` tells Zoho to accept the
         # `invoice_number` we send even if the org is on auto-generate mode,
         # so the SMW-YYYY-#### id sticks end-to-end.
@@ -582,6 +655,22 @@ def register_routes(api, get_current_user, db):  # noqa: ANN001
             projection={"_id": 0},
         )
         return {"ok": True, "log": latest}
+
+    @router.post("/sync/invoice/{invoice_id}")
+    async def retry_invoice_sync(invoice_id: str, user: dict = Depends(get_current_user)):
+        """Retry a Zoho Books invoice push on demand — used by the red "sync failed"
+        chip on the Invoices page. Returns the latest log entry so the UI can flip
+        the chip green on success or show the new error on failure."""
+        inv = await db.invoices.find_one({"id": invoice_id, "owner_id": user["id"]})
+        if not inv:
+            raise HTTPException(status_code=404, detail="Invoice not found")
+        ok = await sync_invoice(db, user["id"], invoice_id)
+        latest = await db.zoho_sync_log.find_one(
+            {"owner_id": user["id"], "entity_id": invoice_id},
+            sort=[("attempted_at", -1)],
+            projection={"_id": 0},
+        )
+        return {"ok": ok, "log": latest}
 
     @router.get("/backfill/status")
     async def backfill_status(user: dict = Depends(get_current_user)):
