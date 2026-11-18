@@ -115,6 +115,32 @@ export default function Invoices() {
         </div>
         <div className="flex items-center gap-2">
           <button
+            onClick={async () => {
+              if (!window.confirm("Retry Zoho sync for every invoice currently marked red/failed?\n\nSafe to re-run — Zoho will UPDATE existing invoices instead of creating duplicates.")) return;
+              const t = toast.loading("Retrying failed Zoho syncs…");
+              try {
+                const { data } = await api.post("/zoho/retry-all-failed");
+                toast.dismiss(t);
+                if (data.attempted === 0) {
+                  toast.success("Nothing to retry — no failed invoices.");
+                } else if (data.still_failing === 0) {
+                  toast.success(`All ${data.succeeded} invoice${data.succeeded === 1 ? "" : "s"} re-synced ✓`);
+                } else {
+                  toast.warning(`${data.succeeded} fixed, ${data.still_failing} still failing — hover red chips for details`);
+                }
+                load();
+              } catch (e) {
+                toast.dismiss(t);
+                toast.error(formatApiError(e.response?.data?.detail) || "Retry failed");
+              }
+            }}
+            title="Re-push every red/failed invoice to Zoho (idempotent — won't create duplicates)"
+            data-testid="invoices-retry-zoho-btn"
+            className="btn-secondary px-3 py-2.5 rounded-md text-sm inline-flex items-center gap-2"
+          >
+            <RefreshCw size={16} /> Retry failed Zoho
+          </button>
+          <button
             onClick={load}
             title="Reload from server (picks up any Zoho sync that finished in the background)"
             data-testid="invoices-refresh-btn"

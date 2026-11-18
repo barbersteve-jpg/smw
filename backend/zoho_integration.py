@@ -672,6 +672,40 @@ def register_routes(api, get_current_user, db):  # noqa: ANN001
         )
         return {"ok": ok, "log": latest}
 
+    @router.post("/retry-all-failed")
+    async def retry_all_failed(user: dict = Depends(get_current_user)):
+        """One-time admin sweep: re-push every invoice that currently carries a
+        `zoho_sync_error`. Safe to re-run — ``sync_invoice`` is idempotent
+        (PUT when ``zoho_invoice_id`` exists, POST when it doesn't)."""
+        failed = await db.invoices.find(
+            {"owner_id": user["id"], "zoho_sync_error": {"$exists": True, "$ne": ""}},
+            {"_id": 0, "id": 1, "invoice_no": 1},
+        ).to_list(5000)
+        ok_count = 0
+        fail_count = 0
+        still_failing: List[dict] = []
+        for inv in failed:
+            try:
+                ok = await sync_invoice(db, user["id"], inv["id"])
+            except Exception:  # noqa: BLE001
+                ok = False
+            if ok:
+                ok_count += 1
+            else:
+                fail_count += 1
+                fresh = await db.invoices.find_one({"id": inv["id"]}, {"_id": 0, "zoho_sync_error": 1})
+                still_failing.append({
+                    "invoice_no": inv.get("invoice_no") or inv["id"][:8],
+                    "error": ((fresh or {}).get("zoho_sync_error") or "")[:200],
+                })
+        return {
+            "ok": True,
+            "attempted": len(failed),
+            "succeeded": ok_count,
+            "still_failing": fail_count,
+            "errors": still_failing[:20],  # cap for response size
+        }
+
     @router.get("/backfill/status")
     async def backfill_status(user: dict = Depends(get_current_user)):
         """Return the current backfill job state (or the last completed run)."""
