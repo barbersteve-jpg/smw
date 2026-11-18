@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { useTenant } from "@/context/TenantContext";
 import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { DASH } from "@/constants/testIds";
@@ -9,6 +10,10 @@ import ApiAccessCard from "@/components/dashboard/ApiAccessCard";
 
 export default function Settings() {
   const { user } = useAuth();
+  const { activeTenantId } = useTenant();
+  // Zoho Books is wired to the SMW accounting org only — hide its card on
+  // Scoop It so the owner can't accidentally trigger a sync against the wrong books.
+  const isSMW = (activeTenantId || "smw") === "smw";
   const [sms, setSms] = useState({ to: "", message: "" });
   const [email, setEmail] = useState({ to: "", subject: "", body: "" });
   const [deposit, setDeposit] = useState({ percent: 25, currency: "CAD", tax_rate: 0.13, hst_number: "", min_quote: 240, loaded: false });
@@ -80,7 +85,7 @@ export default function Settings() {
         </div>
       </section>
 
-      <ZohoIntegrationCard />
+      {isSMW && <ZohoIntegrationCard />}
       <ApiAccessCard />
       <CompaniesCard />
 

@@ -75,6 +75,20 @@ async def _get_conn(db, owner_id: str) -> Optional[dict]:
     return await db.zoho_connections.find_one({"owner_id": owner_id})
 
 
+# Only SMW customers/invoices sync to Zoho. Scoop It runs on separate accounting
+# and must never push into the SMW Zoho org. Centralised here so every entry
+# point (BG task, on-demand retry, backfill, sweep) honours the same rule.
+ZOHO_TENANT = "smw"
+
+
+async def _tenant_allowed(db, collection: str, doc_id: str) -> bool:
+    coll = getattr(db, collection)
+    doc = await coll.find_one({"id": doc_id}, {"_id": 0, "tenant_id": 1})
+    if not doc:
+        return False
+    return (doc.get("tenant_id") or "smw") == ZOHO_TENANT
+
+
 async def _get_or_fetch_hst_tax_id(db, owner_id: str) -> Optional[str]:
     """Look up (and cache per-owner) the Zoho HST `tax_id` so invoice line items
     can reference the organization's configured tax by id. Using `tax_id` is
@@ -323,6 +337,8 @@ async def sync_customer(db, owner_id: str, customer_id: str) -> bool:
     c = await db.customers.find_one({"id": customer_id, "owner_id": owner_id})
     if not c:
         return False
+    if (c.get("tenant_id") or "smw") != ZOHO_TENANT:
+        return False  # Zoho sync is SMW-only
     client = ZohoClient(db, owner_id)
     hst_tax_id = await _get_or_fetch_hst_tax_id(db, owner_id)
     try:
@@ -363,6 +379,8 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> bool:
     inv = await db.invoices.find_one({"id": invoice_id, "owner_id": owner_id})
     if not inv:
         return False
+    if (inv.get("tenant_id") or "smw") != ZOHO_TENANT:
+        return False  # Zoho sync is SMW-only
     try:
         # Find or sync the customer first
         customer = None
@@ -678,7 +696,13 @@ def register_routes(api, get_current_user, db):  # noqa: ANN001
         `zoho_sync_error`. Safe to re-run — ``sync_invoice`` is idempotent
         (PUT when ``zoho_invoice_id`` exists, POST when it doesn't)."""
         failed = await db.invoices.find(
-            {"owner_id": user["id"], "zoho_sync_error": {"$exists": True, "$ne": ""}},
+            {
+                "owner_id": user["id"],
+                "zoho_sync_error": {"$exists": True, "$ne": ""},
+                # Zoho sync is SMW-only; never sweep Scoop It invoices into the
+                # SMW Zoho org even if they got an error chip in the past.
+                "tenant_id": ZOHO_TENANT,
+            },
             {"_id": 0, "id": 1, "invoice_no": 1},
         ).to_list(5000)
         ok_count = 0
@@ -733,12 +757,13 @@ def register_routes(api, get_current_user, db):  # noqa: ANN001
         if existing:
             raise HTTPException(status_code=409, detail="A backfill is already running.")
 
-        # Prime the job record so the UI immediately shows "starting"
+        # Prime the job record so the UI immediately shows "starting". Zoho
+        # sync is SMW-only so we scope the backfill to the SMW tenant.
         customer_ids = await db.customers.find(
-            {"owner_id": user["id"]}, {"_id": 0, "id": 1}
+            {"owner_id": user["id"], "tenant_id": ZOHO_TENANT}, {"_id": 0, "id": 1}
         ).to_list(length=100000)
         invoice_ids = await db.invoices.find(
-            {"owner_id": user["id"]}, {"_id": 0, "id": 1}
+            {"owner_id": user["id"], "tenant_id": ZOHO_TENANT}, {"_id": 0, "id": 1}
         ).to_list(length=100000)
         total = len(customer_ids) + len(invoice_ids)
 

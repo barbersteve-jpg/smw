@@ -13,6 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useTenant } from "@/context/TenantContext";
 
 const KIND_BADGE = {
   deposit: "bg-firefox-blue/15 text-firefox-blue",
@@ -66,6 +67,11 @@ function ZohoChip({ inv }) {
 export default function Invoices() {
   const [items, setItems] = useState([]);
   const nav = useNavigate();
+  const { activeTenantId } = useTenant();
+  // Zoho Books is wired to the SMW accounting org only. Scoop It runs on
+  // separate books, so we hide every Zoho artifact (chip column, sweep
+  // button) while the owner is inside the Scoop It workspace.
+  const isSMW = (activeTenantId || "smw") === "smw";
 
   const load = async () => {
     const { data } = await api.get("/invoices");
@@ -114,6 +120,7 @@ export default function Invoices() {
           <h1 className="font-display font-black text-3xl text-firefox-deep mt-1">Get paid</h1>
         </div>
         <div className="flex items-center gap-2">
+          {isSMW && (
           <button
             onClick={async () => {
               if (!window.confirm("Retry Zoho sync for every invoice currently marked red/failed?\n\nSafe to re-run — Zoho will UPDATE existing invoices instead of creating duplicates.")) return;
@@ -140,6 +147,7 @@ export default function Invoices() {
           >
             <RefreshCw size={16} /> Retry failed Zoho
           </button>
+          )}
           <button
             onClick={load}
             title="Reload from server (picks up any Zoho sync that finished in the background)"
@@ -177,7 +185,7 @@ export default function Invoices() {
                   aria-label="Select all invoices"
                 />
               </th>
-              <th className="p-4">Invoice</th><th className="p-4">Customer</th><th className="p-4">Amount</th><th className="p-4">Due</th><th className="p-4">Zoho</th><th className="p-4">Status</th><th className="p-4 w-44"></th>
+              <th className="p-4">Invoice</th><th className="p-4">Customer</th><th className="p-4">Amount</th><th className="p-4">Due</th>{isSMW && <th className="p-4">Zoho</th>}<th className="p-4">Status</th><th className="p-4 w-44"></th>
             </tr>
           </thead>
           <tbody>
@@ -212,7 +220,7 @@ export default function Invoices() {
                   </td>
                   <td className="p-4 font-semibold">${(i.amount || 0).toFixed(2)} <span className="text-xs text-firefox-deep/55">{i.currency || "CAD"}</span></td>
                   <td className="p-4 text-firefox-deep/75">{i.due_date || "—"}</td>
-                  <td className="p-4"><ZohoChip inv={i} /></td>
+                  {isSMW && <td className="p-4"><ZohoChip inv={i} /></td>}
                   <td className="p-4">
                     <div className="flex flex-col gap-1">
                       <span className={`self-start px-2 py-0.5 rounded-full text-xs font-semibold ${i.status === "paid" ? "bg-emerald-500/15 text-emerald-700" : i.status === "overdue" ? "bg-destructive/15 text-destructive" : "bg-firefox-orange/15 text-firefox-orange"}`}>{i.status}</span>
