@@ -75,6 +75,16 @@ async def _get_conn(db, owner_id: str) -> Optional[dict]:
     return await db.zoho_connections.find_one({"owner_id": owner_id})
 
 
+def _is_zoho_contact_missing(e: "HTTPException") -> bool:
+    """True when Zoho says the contact id is no longer valid (deleted on their
+    side). Our stored `zoho_contact_id` is stale and must be re-created."""
+    detail = str(getattr(e, "detail", "")).lower()
+    return (
+        getattr(e, "status_code", 0) in (404, 502)
+        and ("not accessible" in detail or "deleted" in detail or '"code":1002' in detail)
+    )
+
+
 # Only SMW customers/invoices sync to Zoho. Scoop It runs on separate accounting
 # and must never push into the SMW Zoho org. Centralised here so every entry
 # point (BG task, on-demand retry, backfill, sweep) honours the same rule.
@@ -343,11 +353,22 @@ async def sync_customer(db, owner_id: str, customer_id: str) -> bool:
     hst_tax_id = await _get_or_fetch_hst_tax_id(db, owner_id)
     try:
         if c.get("zoho_contact_id"):
-            await client.request("PUT", f"/contacts/{c['zoho_contact_id']}",
-                                 json=build_contact_payload(c, hst_tax_id=hst_tax_id))
-            await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
-                       operation="update", status="success")
-            return True
+            try:
+                await client.request("PUT", f"/contacts/{c['zoho_contact_id']}",
+                                     json=build_contact_payload(c, hst_tax_id=hst_tax_id))
+                await _log(db, owner_id=owner_id, entity_type="customer", entity_id=customer_id,
+                           operation="update", status="success")
+                return True
+            except HTTPException as e:
+                # Stale Zoho contact id (deleted on their side): clear the local
+                # pointer and fall through to the create branch so the sync
+                # self-heals instead of failing forever.
+                if not _is_zoho_contact_missing(e):
+                    raise
+                await db.customers.update_one(
+                    {"id": customer_id}, {"$unset": {"zoho_contact_id": ""}}
+                )
+                c = {**c, "zoho_contact_id": None}
         resp = await client.request("POST", "/contacts", json=build_contact_payload(c, hst_tax_id=hst_tax_id))
         cid = (resp.get("contact") or {}).get("contact_id") or (resp.get("contact_id") or "")
         if not cid:
@@ -411,6 +432,19 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> bool:
                     f"/contacts/{zoho_contact_id}",
                     json=build_contact_payload(customer, hst_tax_id=hst_tax_id),
                 )
+            except HTTPException as e:
+                # 404 "Contact not accessible / deleted" — our zoho_contact_id
+                # is stale (the contact was removed from Zoho). Wipe the
+                # stale id and re-create the contact fresh.
+                if _is_zoho_contact_missing(e):
+                    await db.customers.update_one(
+                        {"id": customer["id"]},
+                        {"$unset": {"zoho_contact_id": ""}},
+                    )
+                    customer = {**customer, "zoho_contact_id": None}
+                    zoho_contact_id = await _ensure_customer_synced(db, owner_id, customer)
+                else:
+                    logging.warning(f"Could not patch Zoho contact tax_id: {e.detail}")
             except Exception as e:  # noqa: BLE001
                 logging.warning(f"Could not patch Zoho contact tax_id: {e}")
         client = ZohoClient(db, owner_id)
@@ -420,12 +454,18 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> bool:
         # so the SMW-YYYY-#### id sticks end-to-end.
         params = {"ignore_auto_number_generation": "true"}
         if inv.get("zoho_invoice_id"):
-            await client.request(
-                "PUT",
-                f"/invoices/{inv['zoho_invoice_id']}",
-                json=payload,
-                params=params,
-            )
+            # Zoho locks sent/paid/overdue invoices from content edits (error
+            # 110701 "Please enter the reason for updating a sent invoice.").
+            # When our local status has already moved past draft, trust that
+            # the line items are correct and only run the status transition.
+            local_status = (inv.get("status") or "draft").lower()
+            if local_status == "draft":
+                await client.request(
+                    "PUT",
+                    f"/invoices/{inv['zoho_invoice_id']}",
+                    json=payload,
+                    params=params,
+                )
             op = "update"
         else:
             resp = await client.request("POST", "/invoices", json=payload, params=params)
@@ -447,6 +487,9 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> bool:
             {"$set": {"zoho_last_sync_at": _now().isoformat()},
              "$unset": {"zoho_sync_error": ""}},
         )
+        # Push the invoice status (draft / sent / overdue / paid / void) to Zoho
+        # so the two systems stay in lock-step after every edit.
+        await _sync_invoice_status(db, owner_id, invoice_id)
         await _log(db, owner_id=owner_id, entity_type="invoice", entity_id=invoice_id,
                    operation=op, status="success")
         return True
@@ -468,6 +511,59 @@ async def sync_invoice(db, owner_id: str, invoice_id: str) -> bool:
         await _log(db, owner_id=owner_id, entity_type="invoice", entity_id=invoice_id,
                    operation="upsert", status="failed", error=f"{type(e).__name__}: {e}")
         return False
+
+
+async def _sync_invoice_status(db, owner_id: str, invoice_id: str) -> None:
+    """Transition the Zoho invoice into the state that matches our local status.
+
+    Map:
+      - ``draft``                    → leave as draft (no API call)
+      - ``sent``/``unpaid``/``overdue`` → POST /invoices/{id}/status/sent
+      - ``paid``                     → mark sent (if still draft) + record a full
+                                       payment via sync_payment
+      - ``void``                     → POST /invoices/{id}/status/void
+
+    Every call is best-effort: a transition failure is logged and swallowed so
+    it never masks the primary invoice upsert success.
+    """
+    inv = await db.invoices.find_one(
+        {"id": invoice_id, "owner_id": owner_id},
+        {"_id": 0, "zoho_invoice_id": 1, "status": 1, "zoho_last_status_pushed": 1},
+    )
+    if not inv or not inv.get("zoho_invoice_id"):
+        return
+    status = (inv.get("status") or "draft").lower()
+    client = ZohoClient(db, owner_id)
+    try:
+        # Zoho auto-flags invoices as overdue based on the due date — we still
+        # transition "overdue" to "sent" so Zoho picks up the state and recomputes.
+        if status in ("sent", "unpaid", "overdue", "paid"):
+            await client.request("POST", f"/invoices/{inv['zoho_invoice_id']}/status/sent")
+        elif status == "void":
+            await client.request("POST", f"/invoices/{inv['zoho_invoice_id']}/status/void")
+        # else draft → do nothing, Zoho keeps it as draft
+    except Exception as e:  # noqa: BLE001
+        # Zoho returns 400 if the invoice is already in the requested state —
+        # that's fine, log at debug level and move on.
+        msg = str(e)
+        if "already" not in msg.lower():
+            logging.warning(f"Zoho status transition failed for {invoice_id}: {e}")
+
+    # Record what we pushed regardless of whether Zoho "already in state" fired,
+    # so the next sync for a different state can transition correctly.
+    await db.invoices.update_one(
+        {"id": invoice_id},
+        {"$set": {"zoho_last_status_pushed": status,
+                  "zoho_last_status_pushed_at": _now().isoformat()}},
+    )
+
+    # If we just marked paid locally, record the payment in Zoho too so the
+    # Zoho invoice balance goes to zero. Guard against double-recording on
+    # rapid paid → unpaid → paid flips by comparing against the last pushed stamp.
+    if status == "paid":
+        prev_stamp = (inv.get("zoho_last_status_pushed") or "")
+        if prev_stamp != "paid":
+            await sync_payment(db, owner_id, invoice_id)
 
 
 async def sync_payment(db, owner_id: str, invoice_id: str) -> None:
